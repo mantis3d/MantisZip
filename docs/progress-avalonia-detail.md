@@ -6,6 +6,16 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-11-13** — 计划：输入控件可编辑态视觉区分（issue #86）
+  - **新计划**：`.omo/plans/未开始/input-control-surface.md`（6-9h 主体 + 2-4h 守卫与死代码清理），已按规则 1 登记进 `docs/PLAN.md`（A 档「阶段（待定版本号）」小节，排在 v0.5.8 之前）。产品代码落 `alpha`。
+  - **实测推翻 issue 措辞**：issue 说「颜色接近」，本机像素实测是**五态同一值**——TextBox 可编辑 / 禁用 / 只读 / 悬停 / 焦点在浅色全为 `#F5F5F5`、深色全为 `#1E1E1E`，NumericUpDown 同样。故验收口径按「四态须一眼可辨」定，而非「拉开一点色差」。
+  - **根因（视觉树 + 像素双证）**：`src/MantisZip.UI.Avalonia/App.axaml:353` 的全局 `Style Selector="ScrollViewer"` 把 `Background` 设成 `ThemeWindowBgBrush`，命中 TextBox / NumericUpDown / AutoCompleteBox / MaskedTextBox 模板内部的 `ScrollViewer#PART_ScrollViewer`，涂在真正画底色的 `Border#PART_BorderElement` 之上；Fluent 的 `TextControlBackgroundDisabled` 又涂在更内层的无名 `Border`，同样被盖住。连带后果：`App.axaml:67-70` 那条本意给输入框设底色的样式**从上线起就没生效过**。
+  - **修法（配方逐项实测）**：一条 `TextBox /template/ ScrollViewer { Background=Transparent }` 同时修好五类输入控件（含 `PasswordChar` 密码框）；新增 4 个主题键 `ThemeInputBgBrush` / `ThemeInputBorderBrush` / `ThemeInputHoverBgBrush` / `ThemeInputDisabledBgBrush`；浅色阶梯整体压暗一档（窗 `#F5F5F5→#EFEFEF`、头 `#F0F0F0→#EAEAEA`、卡 `#FFFFFF→#F7F7F7`），使「输入 vs 卡片」由 1.00 提到 1.07、输入边框对比度达 WCAG 1.4.11 的 3:1（`#8C8C8C` vs `#F7F7F7` = 3.14）。深色阶梯**不动**（现状 1.13 / 3.57 已达标，只把输入底 `#2A2A2A→#2E2E2E`）。
+  - **三条被实测否掉的弯路**（记入计划 §2.4 以免重走）：删全局 ScrollViewer 样式不可行（37 处容器靠它上色）；逐控件设 `Background` 对 TextBox / NumericUpDown **完全无效**（模板不读该属性）；`:readonly` 伪类在 Avalonia 12 **不设置**（`Classes` 为空数组），故内联只读框只能显式挂新增的 `Classes="flush"`（已定位 9 处）。
+  - **CI 边界（实测）**：测试工程的 `TestAppBuilder` 用 `AppBuilder.Configure<Application>()`，加载不到产品 `App.axaml` 的 `Styles`（`AvaloniaXamlLoader.Load(App.axaml)` 返回 `Styles.Count = 0`；`new App()` + `Load(instance)` 抛 `XamlLoadException: No precompiled XAML`）⇒ **像素断言进不了 CI**，改为「主题字典契约测试」（可直接 `AvaloniaXamlLoader.Load` 两份主题，138 键，`TryGetResource` 可读）+ 静态守卫 `inputbg`，像素核对走探针手跑留档。
+  - **存量债**：全仓给输入控件显式设 `Background` 共 62 处（TextBox 37 / ComboBox 17 / NumericUpDown 7 / AutoCompleteBox 1）；其中 TextBox 与 NumericUpDown 的 44 处是上面那条实测结论下的**死代码**，守卫上线前须先删或进豁免表。
+  - **关联**：`ThemeSurfaceBgBrush` 200 处引用、`ThemeWindowBgBrush` 104 处、`ThemeHeaderBgBrush` 23 处——改这三个键即全应用一起变，正是 issue 要的「一处修改」。硬编码白 27 处中唯一会被压梯伤到的是 `Views/PreviewPanel.axaml:589` 的 PPTX 幻灯片画布，**保持纯白不动**（纸面语义）。
+
 **2026-11-09** — 合并：`beta` → `plans`（v0.5.6 显示层改进与除错工作回流）
   - **方式**：`git merge beta`；冲突 3 个文件且全为文档（`RELEASE_NOTES.md` / `docs/PROGRESS.md` / `docs/progress-avalonia-detail.md`），产品代码与三份 `strings.*.json` 自动合并、无冲突。
   - **冲突解法**：三处都按「两侧全留 + 按日期重排」处理 —— 里程碑与历史设计方案索引各保留 beta 的 11-08 / 11-07 / 11-05 / 11-04 行与本分支的 11-04 冲突时策略行（同日条目把 v0.5.7 那条排在 v0.5.6 之后）；详细记录把「嵌套解压计划」（11-05）与「冲突时: 实时策略」（11-04）分别插回对应日期段；`RELEASE_NOTES.md` 的「压缩设置窗的预览树显示实时计数」取 beta 版措辞（多出「树一边扫描一边长出条目」半句，与本分支代码行为一致）。

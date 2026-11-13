@@ -115,6 +115,21 @@
 >
 > **明确不做**：CHM 阅读器（首页 + TOC 侧栏，D 档单独立项）、新增 HTML 安全开关（沿用现有 `AllowJavaScript` / `AllowExternalResources`）、`WebResourceRequested` 网络层拦截。
 
+### 阶段（待定版本号）—— 输入控件可编辑态视觉区分（插队，约 8-13h）
+
+> **2026-11-13 插队立项**：来自 issue #86（`可编辑输入框使用区别于禁用态的底色（全应用）`）。判据第 3 条命中——实测「可编辑 / 禁用 / 只读 / 悬停 / 焦点」**五态同一像素值**（浅 `#F5F5F5`、深 `#1E1E1E`），用户按 Windows 习惯把灰底读成 Disabled 是必然结果，不是观感偏好。
+>
+> **⚠️ 开工前必须确认（规则 2）**：版本号归属未定（并入当前 v0.5.7 / 单开新阶段号需改 6 处版本号）；守卫与 44 处死代码是否与视觉修复同批，见设计文档 §9。
+
+| 功能 | 设计文档 | 难度 | 工时 | 说明 |
+|---|---|:--:|:--:|---|
+| 输入控件可编辑态与禁用态视觉区分 | [input-control-surface.md](.omo/plans/未开始/input-control-surface.md) | 🟡中 | 6-9h | 根因是 `App.axaml:353` 的全局 `Style Selector="ScrollViewer"` 命中输入控件模板内部那个 ScrollViewer，盖住了 `Border#PART_BorderElement`（`App.axaml:67-70` 那条本该设底色的样式因此从上线起就没生效过）。修法：一条 `TextBox /template/ ScrollViewer { Background=Transparent }` 同时修好 TextBox / NumericUpDown / AutoCompleteBox / MaskedTextBox / 密码框 + 新增 4 个输入态主题键 + 浅色阶梯整体压暗一档（窗 `#F5F5F5→#EFEFEF`、卡 `#FFFFFF→#F7F7F7`），使「输入 vs 卡片」从 1.00 提到 1.07、边框对比度达 WCAG 3:1。顺带处理 9 处内联无边框只读框（新增 `Classes="flush"`） |
+| 样式守卫 `inputbg`（规则 4）+ 死代码清理 | 同上 §6.2 | 🟢低 | 2-4h | 守卫：`App.axaml` 必须留有「ScrollViewer 透明 + disabled 底色」两条（被误删即失败）+ 输入控件标签上禁止逐控件设 `Background`/`BorderBrush`（豁免表双向核对）。前置：全仓 62 处显式 `Background` 里 TextBox 37 / NumericUpDown 7 是**实测无效的死代码**，须先删或进豁免表，否则守卫一上线就红 |
+
+> **本阶段验收口径**：压缩设置窗「输出路径 / 档案名」等输入框在浅深两主题下「可编辑 / 悬停 / 焦点 / 禁用」四态一眼可辨，且禁用态仍是灰；进度窗状态行、错误摘要、地址栏编辑态等高亮语境仍是「隐形文字」而不是白块；PPTX 预览画布仍为纯白；主窗口列表 / 预览面板 / 设置页在压暗后没有出现同色断层。
+>
+> **明确不做**：输入控件配色的设置项或主题预设、`ThemeButtonBg`/`ThemeBorder`/强调色改动、「禁用态整块隐藏」改造、`App.axaml` 样式组织重构。
+
 ### 阶段 v0.5.8 —— 拖拽收尾与碎片清仓（约 17-24h）
 
 > **2026-11-04 重排**：`drag-drop-direct-extract` 自 2026-10-30 起挂在「7/10」，是唯一带「拖了没反应」风险的半成品（`DragPreviewPopup.cs` 至今不存在）。碎片清仓同时收到这里，避免小活池越攒越久。
