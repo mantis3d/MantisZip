@@ -1,4 +1,7 @@
 ﻿{
+  "Progress_Stats_Before": "壓縮前",
+  "Progress_Stats_After": "壓縮後",
+  "Progress_Stats_Ratio": "壓縮率",
   "FileFilter_BuiltInPreset_Image": "📷 僅圖片",
   "FileFilter_BuiltInPreset_Audio": "🎵 僅音訊",
   "FileFilter_BuiltInPreset_Video": "🎬 僅視訊",

@@ -823,7 +823,31 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 
 | 批次 | 状态 | 提交 | 门禁（build / test / 真机 / 文档） | 备注 |
 |---|---|---|---|---|
-| 批 1 完整档视觉改造 | ⏸ 等待排期 | — | — | 前置：无 |
+| 批 1 完整档视觉改造 | ✅ 已完成（2026-11-30） | 见下方「批 1 实施记录」 | build ✅ 0 警告 / test ✅ 全绿（+18 转换器例 +3 VM 例）/ 真机 ✅ 10 帧（进行中 24% + 完成态满宽）/ 文档 ✅ 规则 3 双档 + 本表 | 前置：无；**中间态有意保留**（三档仍靠独立总条，批 2 删） |
 | 批 2 五档统一 | ⏸ 等待排期 | — | — | 前置：批 1 |
 | 批 3 列表过滤与窄窗 | ⏸ 等待排期 | — | — | 前置：批 1 / 批 2 |
 | 收尾 T9 真机全量取证 | ⏸ 等待排期 | — | — | 前置：批 3 |
+
+### 批 1 实施记录（2026-11-30）
+
+**代码量**：新建 2 个源文件 + 1 个测试文件；`ProgressWindow.axaml` 卡片区 **290 行 → 13 × 11 行**；`ProgressViewModel.cs` 2762 → 2868 行。
+
+| 任务 | 落点 | 实际做法与偏差 |
+|---|---|---|
+| T10 | 🆕 `Controls/StatCard.cs`（约 330 行） | **放弃 `ControlTheme`/`DataTemplate`，改「构造函数搭视觉树 + 类名驱动样式」**：自定义命名空间的模板选择器失败模式是运行期控件完全不可见，类名写法编译期即可验证。`StyleKeyOverride => typeof(Button)` 以继承全局 Button 模板；画刷解析吸收原 `DashBrushConverter` 的破折号语义。 |
+| T16 | `ProgressViewModel.cs` + 卡片区 | 13 张卡三行；新增「压缩前 / 压缩后 / 压缩率」三张（`📥` `📤` `🗜`）；`ShowStatsTotalSizeCard` 让「总大小」与「压缩前」互斥；`#76` 退化为显示 / 隐藏三张。**偏差**：新增 11 个 VM 属性 + 2 个集中通知方法（`NotifyCompressionStatCards` / `NotifyArchiveCard`，共 7 处调用点）。 |
+| T5 | `Window.Styles` | `MinWidth` 80 → 72；四档字号 16 / 11 / 15 / 13 → **14 / 10.5 / 13 / 11.5**，全部集中在 `Button.statCard` 一处。 |
+| T3 | `:779` 卡片行容器 | `StackPanel` → `WrapPanel` + `ItemSpacing={SpacingXxs}` / `LineSpacing={SpacingXs}`。**计划 §2.4 早先写的「WrapPanel 没有 Spacing 属性」是错的**，已核对 `Avalonia.Controls.xml`（六个属性齐全）。 |
+| T1 | 🆕 `Converters/ProgressFillBrushConverter.cs` | 4-stop 渐变；`isIndeterminate` 优先于 `StatusKind`；`ClampPercent` 先判 NaN/Infinity（`Math.Clamp` 对 NaN 原样穿过）；六态配色与 alpha 按 2026-11-28 原型定稿。 |
+| T2 | `StatsCardsPanel.Background` + 总条 | `MultiBinding` 四元组，**第四项 `ActualThemeVariant` 必须显式给**（换肤只换 `MergedDictionaries`，否则底纹停在旧配色）；T4a 用 `BoolInvertConverter` 只在完整档隐藏总条。 |
+| T8a | 🆕 `ProgressFillBrushConverterTests.cs` | 18 例：六态配色 + alpha / 深色调色 / 0%·31%·100% 截断 / 越界三值（-10、150、NaN）/ 4-stop 结构与端点 / `Preparing` 兜底 / `Convert` 数组契约 / `ConvertBack` 抛异常。 |
+
+**计划外顺带修的两处信息重复**（真机截图发现，属 issue #81 B 项）：
+1. 段 2 的「🗜 压缩 30.01 MB (100%)」与「压缩率」卡三处同数字 ⇒ 新增 `ShowOverallCompressionMeta => HasOverallCompression && !IsFullDensity`。
+2. 段 3 的「压缩后 30.01 MB」与「压缩后」卡重复 ⇒ 新增 `ShowCompletionCompressedMeta => !IsFullDensity && !string.IsNullOrEmpty(CompletionCompressedText)`。
+两个分隔符 `ShowChannelMetaSeparator` / `ShowSpeedMetaSeparator` 同步改用新属性，否则会留下悬空的「·」。
+
+**计划外顺带修的一个回退**：完成态「已处理」卡第三行从「30 MB」倒退回「0 B」—— 引擎收尾的最后一次上报只带 `TotalBytes` / `TotalCompressedBytes`，`ProcessedBytes` 为 0，而原代码无条件覆盖 `StatsProcessedSize`。改为 `if (p.ProcessedBytes > 0)` 才写（与「总大小」卡「只写不清」同口径）。
+
+**真机记录**：`--compress-quick` 30 MB 目录，10 帧截图（`$env:TEMP\proto-shot\t16\p1..p10.png`）。进度窗启动后约 2.5s 才 `IsWindowVisible`，之前只有 360×108 的 `MantisZipNativeSplash`；窗口类名 `Avalonia-<guid>`、初始 1440×759 → 稳定 802×480 → 完成态 802×595。进行中底纹铺到 24%（浅蓝）、完成态满宽淡绿（`#4CAF50` @20%）、13 张卡三行齐备、独立总条消失。
+

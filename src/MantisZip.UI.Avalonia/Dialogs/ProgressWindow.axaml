@@ -4,6 +4,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:MantisZip.UI.Avalonia.Converters"
+        xmlns:controls="clr-namespace:MantisZip.UI.Avalonia.Controls"
         x:Class="MantisZip.UI.Avalonia.Dialogs.ProgressWindow"
         x:CompileBindings="False"
         Title="{Binding WindowTitle}"
@@ -37,7 +38,69 @@
          与 RatioToWidthConverter 同理：该键此前只在 MainWindow / CompressSettingsWindow 局部定义，
          本窗口作用域内引用不到会运行期解析失败，必须在此补齐。 -->
     <converters:BoolInvertConverter x:Key="BoolInvertConverter"/>
+    <!-- 卡片行底纹进度条：MultiBinding [PercentComplete, IsIndeterminate, StatusKind, ThemeVariant]
+         → 4-stop LinearGradientBrush（实色截断到进度位置，其余透明）。六态配色见计划 §2.2。 -->
+    <converters:ProgressFillBrushConverter x:Key="ProgressFillBrush"/>
   </Window.Resources>
+
+  <!-- 统计卡外观（三行同构卡，见 Controls/StatCard.cs）。
+       放在窗口作用域而不是 App.axaml：只有进度窗用这种卡，且它需要与
+       本窗口的紧凑度资源（BorderRadius / 字号）保持一致。
+       只读卡 IsHitTestVisible=False，不会进入 hover/pressed；
+       列表档的可点过滤卡（Filter 非 None）由 StatCard 自己挂 clickable 类。 -->
+  <Window.Styles>
+    <!-- 基础：透明底、1px 透明边框保持三行高度稳定（选中态只换色不改边框宽度，避免文字抖动） -->
+    <Style Selector="Button.statCard">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="{DynamicResource BorderRadius}" />
+      <Setter Property="Padding" Value="1,2" />
+      <Setter Property="MinWidth" Value="72" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- 可点过滤卡：手型指针 + 悬停/按下的浅底（与普通按钮同源，避免自造色） -->
+    <Style Selector="Button.statCard.clickable">
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.statCard.clickable:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ThemeButtonHoverBrush}" />
+    </Style>
+    <Style Selector="Button.statCard.clickable:pressed">
+      <Setter Property="Background" Value="{DynamicResource ThemeButtonPressedBrush}" />
+    </Style>
+    <!-- 当前选中的过滤卡：强调色描边 + 表面底，一眼看出「现在只显示这一类」 -->
+    <Style Selector="Button.statCard.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ThemeSurfaceBgBrush}" />
+    </Style>
+    <!--
+      卡片内部三行的度量（Controls/StatCard.cs 只挂类名，尺寸全在这里）。
+      字号四档比改造前各降 1-2px（图标 16→14 / 标题 11→10.5 / 数值 15→13 / 副值 13→11.5），
+      配合 MinWidth 80→72 让 9 张卡能压进一行（方案 §2.4）。
+      Spacing 用紧凑度资源，不写死数值（规则 5）。
+    -->
+    <Style Selector="StackPanel.cardStack">
+      <Setter Property="Spacing" Value="{DynamicResource SpacingXxs}" />
+    </Style>
+    <Style Selector="StackPanel.cardHead">
+      <Setter Property="Spacing" Value="{DynamicResource SpacingXxs}" />
+    </Style>
+    <Style Selector="TextBlock.cardIcon">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="TextBlock.cardTitle">
+      <Setter Property="FontSize" Value="10.5" />
+    </Style>
+    <Style Selector="TextBlock.cardValue">
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBlock.cardSub">
+      <Setter Property="FontSize" Value="11.5" />
+    </Style>
+  </Window.Styles>
 
   <!-- 根容器：7 行布局（原型对齐后结构）。
        行距固定绑定紧凑度资源 SpacingXs——间距唯一来源是全局紧凑度（CompactnessMode），
@@ -697,309 +760,205 @@
           </StackPanel>
         </Grid>
 
-        <!-- 统计卡容器（仅「完整」档显示）：SurfaceBg 底 + 圆角，内含 5 个三行统计卡 + 并行度后置单行元素 -->
+        <!-- 统计卡容器（仅「完整」档显示）：内含 10 张三行统计卡 + 并行度后置单行元素。
+             底纹进度条铺在这块 Border 的 Background 上（4-stop 渐变，实色截断到 PercentComplete）：
+             卡片本身透明，所以底纹看起来是「一根铺在卡片后面的进度条」。
+             ThemeVariant 必须显式进 MultiBinding —— 换肤只替换 MergedDictionaries，
+             百分比与状态都不变，不带主题就收不到重算通知、底纹会停在旧配色。 -->
         <Border x:Name="StatsCardsPanel"
                 IsVisible="{Binding IsFullDensity}"
-                Background="{DynamicResource ThemeSurfaceBgBrush}"
                 CornerRadius="{DynamicResource BorderRadius}"
                 Padding="{DynamicResource SpacingSmThk}">
+          <Border.Background>
+            <MultiBinding Converter="{StaticResource ProgressFillBrush}">
+              <Binding Path="PercentComplete"/>
+              <Binding Path="IsIndeterminate"/>
+              <Binding Path="StatusKind"/>
+              <Binding Path="ActualThemeVariant" RelativeSource="{RelativeSource AncestorType=Window}"/>
+            </MultiBinding>
+          </Border.Background>
           <!-- 竖排两段：段 1 文件统计卡行 + 段 2 并行度后置元素（并行度非文件统计，移出卡片行） -->
           <StackPanel Orientation="Vertical">
 
-            <!-- 段 1：文件统计卡行（9 张三行卡：扫描 / 压缩包 / 已处理 / 已压缩 / 仅存储 / 跳过 / 出错 / 已覆盖 / 总大小，
-                 按上报情况显隐；并行度不在此行——非文件统计，见段 2） -->
-            <StackPanel Orientation="Horizontal"
-                        Spacing="{DynamicResource SpacingLg}"
-                        HorizontalAlignment="Center">
+            <!-- 段 1：文件统计卡行（最多 13 张三行同构卡，全部是 Controls/StatCard.cs；
+                 顺序：扫描 / 压缩包 / 已处理 / 暂存 / 已压缩 / 仅存储 / 跳过 / 出错 / 已覆盖
+                       / 总大小 / 压缩前 / 压缩后 / 压缩率，按上报情况显隐。
+                 口径（§2.12）：分子恒为「多少个文件」、分母恒为「多大」——
+                 例外是「总大小 / 压缩前 / 压缩后 / 压缩率」四张，主信息本身就是字节数，
+                 所以大小放第二行、条目数放第三行。
+                 「总大小」与「压缩前」互斥：压缩结论回填后总大小让位给压缩前三张（VM 的 ShowStatsTotalSizeCard）。
+                 并行度不在此行——非文件统计，见段 2。
+                 卡外观（MinWidth=72 / 边框 / hover / 选中态）集中在 Window.Styles 的 Button.statCard，
+                 改卡宽或字号只改那一处，不要再往单张卡上写属性。 -->
+            <!-- WrapPanel 而不是 StackPanel：13 张卡全亮时在 800 宽下必然换行（984px > 可用 718px），
+                 用 StackPanel 会横向溢出被 ClipToBounds 硬切。
+                 ItemSpacing / LineSpacing 是 Avalonia 12 的依赖属性（WPF 的 WrapPanel 没有），
+                 可直接绑紧凑度资源，不必给子项挂 Margin（方案 §2.4 已纠正早先「没有 Spacing 属性」的误判）。
+                 SpacingXxs = 2/4/6（紧凑/标准/宽松），9 张卡在 800 宽下都不换行（可用宽 718px）。 -->
+            <WrapPanel Orientation="Horizontal"
+                       ItemSpacing="{DynamicResource SpacingXxs}"
+                       LineSpacing="{DynamicResource SpacingXs}"
+                       HorizontalAlignment="Center">
 
-              <!-- 卡 -1：扫描（🔍；扫描阶段其它卡都还没有数据，这张卡正好填住卡片行，
-                   否则完整档扫描时卡片区只剩一块空底色）— 三行同构：图标+标题 / 已发现文件数 / 已扫描大小 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding HasScanCount}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="🔍" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeProgressFillBrush}"/>
-                  <TextBlock Text="{Binding ScanCardLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：已发现文件数（数量行，与其它卡同构） -->
-                <TextBlock Text="{Binding ScanCardCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-                <!-- 行 3：已扫描大小（— 灰 / 真实值强调色，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding ScanCardSize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding ScanCardSize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeTextPrimaryBrush}"/>
-              </StackPanel>
+              <!-- 卡 1：扫描（扫描阶段其它卡都还没有数据，这张卡正好填住卡片行，否则完整档扫描时卡片区只剩一块空底色）
+                   — 已发现文件数 / 已扫描大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="🔍"
+                                   Title="{Binding ScanCardLabel}"
+                                   Value="{Binding ScanCardCount}"
+                                   SubValue="{Binding ScanCardSize}"
+                                   IconBrushKey="ThemeProgressFillBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   SubValueBrushKey="ThemeTextPrimaryBrush"
+                                   IsVisible="{Binding HasScanCount}" />
 
-              <!-- 卡 0：压缩包（📦；"压缩包 1/1" 原为进度条下方独立一行，完整档挪进卡片与其它统计并列）
-                   — 三行同构：图标+标题 / 当前档案序号（数量行） / 档案总数（"共 N 个"；压缩包无尺寸可报，这一行放总数） -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding HasStatsArchive}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="📦" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                  <TextBlock Text="{Binding StatsArchiveLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：当前档案序号（正在处理第几个，与其它卡的「数量」行同构） -->
-                <TextBlock Text="{Binding StatsArchiveCurrent}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-                <!-- 行 3：档案总数（"共 N 个"，灰显次级色，与其它卡「文件大小」行同位） -->
-                <TextBlock Text="{Binding StatsArchiveTotal}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-              </StackPanel>
+              <!-- 卡 2：压缩包（第二行 当前/总数，第三行 当前包大小；扫描/单包时整卡隐藏） -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="📦"
+                                   Title="{Binding StatsArchiveLabel}"
+                                   Value="{Binding StatsArchiveProgress}"
+                                   SubValue="{Binding StatsArchiveSize}"
+                                   IconBrushKey="ThemeTextSecondaryBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   SubValueBrushKey="ThemeTextSecondaryBrush"
+                                   IsVisible="{Binding HasStatsArchive}" />
 
-              <!-- 卡 1：已处理（✅；引擎上报后才出现）— 三行：图标+标题横排 / 文件数量 / 文件大小（未上报字节时 — 灰显）；MinWidth 锁定卡宽防止文字长度变化导致相邻卡跳动 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding StatsProcessedText, Converter={StaticResource StringNotEmpty}}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="✅" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                  <TextBlock Text="{Binding StatsProcessedLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：文件数量（已处理数纯计数，方案 A 去分母——比例由总进度条承担） -->
-                <TextBlock Text="{Binding StatsProcessedCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                <!-- 行 3：文件大小（— 灰 / 真实值绿，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsProcessedSize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsProcessedSize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeStatusSuccessBrush}"/>
-              </StackPanel>
+              <!-- 卡 3：已处理（引擎上报后才出现）— 数量 / 累计大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="✅"
+                                   Title="{Binding StatsProcessedLabel}"
+                                   Value="{Binding StatsProcessedCount}"
+                                   SubValue="{Binding StatsProcessedSize}"
+                                   IconBrushKey="ThemeStatusSuccessBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusSuccessBrush"
+                                   SubValueBrushKey="ThemeStatusSuccessBrush"
+                                   IsVisible="{Binding StatsProcessedText, Converter={StaticResource StringNotEmpty}}" />
 
-              <!-- 卡 1a：暂存（📥；仅 7z solid 批量解压两段式上报）— 三行同构：图标+标题 / 待落地条目数 / 待落地字节
-                   口径 = 「已解码到暂存目录、还没移动到最终位置」的条目数：解码段递增、移动段递减，
-                   全部落地后归零 → 整卡隐藏。没有这张卡时，解码段唯一会动的只有进度条，
-                   用户会觉得「第二部分什么都没发生」。 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding HasStatsStaged}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="📥" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeProgressFillBrush}"/>
-                  <TextBlock Text="{Binding StatsStagedLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：待落地条目数（数量行，与其它卡同构） -->
-                <TextBlock Text="{Binding StatsStagedCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeProgressFillBrush}"/>
-                <!-- 行 3：待落地字节（— 灰 / 真实值强调色，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsStagedSize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsStagedSize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeProgressFillBrush}"/>
-              </StackPanel>
+              <!-- 卡 4：暂存（7z 固实包解码暂存，仅解压流程出现）— 暂存条目数 / 大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="📥"
+                                   Title="{Binding StatsStagedLabel}"
+                                   Value="{Binding StatsStagedCount}"
+                                   SubValue="{Binding StatsStagedSize}"
+                                   IconBrushKey="ThemeProgressFillBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeProgressFillBrush"
+                                   SubValueBrushKey="ThemeProgressFillBrush"
+                                   IsVisible="{Binding HasStatsStaged}" />
 
-              <!-- 卡 1b：已压缩（🗜；仅「自适应 ZIP」上报分类构成时出现）— 三行同构：图标+标题 / 文件数量 / 文件大小
-                   口径 = 构成（本次有多少文件需要压缩），不随进度变化，进度由「已处理」卡承担 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding StatsCompressedText, Converter={StaticResource StringNotEmpty}}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="🗜" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                  <TextBlock Text="{Binding StatsCompressedLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：文件数量（构成口径） -->
-                <TextBlock Text="{Binding StatsCompressedCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                <!-- 行 3：文件大小合计（— 灰 / 真实值绿，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsCompressedSize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsCompressedSize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeStatusSuccessBrush}"/>
-              </StackPanel>
+              <!-- 卡 5：已压缩（自适应 ZIP 走压缩的条目）— 条目数 / 压缩后大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="🗜"
+                                   Title="{Binding StatsCompressedLabel}"
+                                   Value="{Binding StatsCompressedCount}"
+                                   SubValue="{Binding StatsCompressedSize}"
+                                   IconBrushKey="ThemeStatusSuccessBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusSuccessBrush"
+                                   SubValueBrushKey="ThemeStatusSuccessBrush"
+                                   IsVisible="{Binding StatsCompressedText, Converter={StaticResource StringNotEmpty}}" />
 
-              <!-- 卡 1c：仅存储（📄；仅「自适应 ZIP」上报分类构成时出现）— 三行同构
-                   口径 = 构成（内容已是压缩格式、直接存储的文件），与「已压缩」互补 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding StatsStoreOnlyText, Converter={StaticResource StringNotEmpty}}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="📄" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                  <TextBlock Text="{Binding StatsStoreOnlyLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：文件数量（构成口径） -->
-                <TextBlock Text="{Binding StatsStoreOnlyCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                <!-- 行 3：文件大小合计（— 灰 / 真实值灰蓝，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsStoreOnlySize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsStoreOnlySize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeTextSecondaryBrush}"/>
-              </StackPanel>
+              <!-- 卡 6：仅存储（自适应 ZIP 判定不值得压缩的条目）— 条目数 / 大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="📄"
+                                   Title="{Binding StatsStoreOnlyLabel}"
+                                   Value="{Binding StatsStoreOnlyCount}"
+                                   SubValue="{Binding StatsStoreOnlySize}"
+                                   IconBrushKey="ThemeTextSecondaryBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextSecondaryBrush"
+                                   SubValueBrushKey="ThemeTextSecondaryBrush"
+                                   IsVisible="{Binding StatsStoreOnlyText, Converter={StaticResource StringNotEmpty}}" />
 
-              <!-- 卡 2：跳过（⏭；引擎上报过冲突统计才出现）— 三行：图标+标题 / 文件数量 / 文件大小（终态累加值，无字节 — 灰显）；MinWidth 防跳动 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding StatsSkippedText, Converter={StaticResource StringNotEmpty}}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="⏭" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeStatusWarningBrush}"/>
-                  <TextBlock Text="{Binding StatsSkippedLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：跳过数量 -->
-                <TextBlock Text="{Binding StatsSkippedCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeStatusWarningBrush}"/>
-                <!-- 行 3：文件大小（终态字节累加值；— 灰 / 真实值 warning，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsSkippedSize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsSkippedSize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeStatusWarningBrush}"/>
-              </StackPanel>
+              <!-- 卡 7：跳过（过滤规则命中 / 已存在且策略为跳过）— 条目数 / 累计大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="⏭"
+                                   Title="{Binding StatsSkippedLabel}"
+                                   Value="{Binding StatsSkippedCount}"
+                                   SubValue="{Binding StatsSkippedSize}"
+                                   IconBrushKey="ThemeStatusWarningBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusWarningBrush"
+                                   SubValueBrushKey="ThemeStatusWarningBrush"
+                                   IsVisible="{Binding StatsSkippedText, Converter={StaticResource StringNotEmpty}}" />
 
-              <!-- 卡 3：出错（❌；引擎上报过冲突统计才出现）— 三行：图标+标题 / 文件数量 / 文件大小（终态累加值，无字节 — 灰显）；MinWidth 防跳动 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding StatsFailedText, Converter={StaticResource StringNotEmpty}}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="❌" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeStatusErrorBrush}"/>
-                  <TextBlock Text="{Binding StatsFailedLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：出错数量 -->
-                <TextBlock Text="{Binding StatsFailedCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeStatusErrorBrush}"/>
-                <!-- 行 3：文件大小（终态字节累加值；— 灰 / 真实值 error，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsFailedSize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsFailedSize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeStatusErrorBrush}"/>
-              </StackPanel>
+              <!-- 卡 8：出错（失败条目）— 条目数 / 涉及大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="❌"
+                                   Title="{Binding StatsFailedLabel}"
+                                   Value="{Binding StatsFailedCount}"
+                                   SubValue="{Binding StatsFailedSize}"
+                                   IconBrushKey="ThemeStatusErrorBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusErrorBrush"
+                                   SubValueBrushKey="ThemeStatusErrorBrush"
+                                   IsVisible="{Binding StatsFailedText, Converter={StaticResource StringNotEmpty}}" />
 
-              <!-- 卡 4：已覆盖（🔄；引擎上报过冲突统计才出现）— 三行：图标+标题 / 文件数量 / 文件大小（终态累加值，无字节 — 灰显）；MinWidth 防跳动 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding StatsOverwrittenText, Converter={StaticResource StringNotEmpty}}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="🔄" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                  <TextBlock Text="{Binding StatsOverwrittenLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：已覆盖数量 -->
-                <TextBlock Text="{Binding StatsOverwrittenCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-                <!-- 行 3：文件大小（终态字节累加值；— 灰 / 真实值 primary，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsOverwrittenSize}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsOverwrittenSize, Converter={StaticResource DashBrush}, ConverterParameter=ThemeTextPrimaryBrush}"/>
-              </StackPanel>
+              <!-- 卡 9：已覆盖（同路径被覆盖的条目）— 条目数 / 大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="🔄"
+                                   Title="{Binding StatsOverwrittenLabel}"
+                                   Value="{Binding StatsOverwrittenCount}"
+                                   SubValue="{Binding StatsOverwrittenSize}"
+                                   IconBrushKey="ThemeStatusSuccessBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   SubValueBrushKey="ThemeTextPrimaryBrush"
+                                   IsVisible="{Binding StatsOverwrittenText, Converter={StaticResource StringNotEmpty}}" />
 
-              <!-- 卡 5：总大小（📏；引擎上报 TotalBytes 才出现，7z/TAR 不上报时整卡隐藏，D3/Rule 6）— 三行：图标+标题 / 文件总数（未上报时 — 灰显） / 文件大小（卡可见即必有值）；MinWidth 防跳动 -->
-              <StackPanel Spacing="{DynamicResource SpacingXxs}"
-                          MinWidth="80"
-                          HorizontalAlignment="Center"
-                          IsVisible="{Binding StatsTotalSizeValue, Converter={StaticResource StringNotEmpty}}">
-                <!-- 行 1：图标 + 标题（横排居中） -->
-                <StackPanel Orientation="Horizontal"
-                            Spacing="{DynamicResource SpacingXxs}"
-                            HorizontalAlignment="Center">
-                  <TextBlock Text="📏" FontSize="16"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                  <TextBlock Text="{Binding StatsTotalSizeLabel}" FontSize="11"
-                             VerticalAlignment="Center"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
-                <!-- 行 2：文件总数（— 灰 / 真实值 primary，DashBrush 动态切换） -->
-                <TextBlock Text="{Binding StatsTotalCount}"
-                           FontSize="15" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"
-                           Foreground="{Binding StatsTotalCount, Converter={StaticResource DashBrush}, ConverterParameter=ThemeTextPrimaryBrush}"/>
-                <!-- 行 3：文件大小（卡可见即必有值，静态 primary） -->
-                <TextBlock Text="{Binding StatsTotalSizeValue}"
-                           FontSize="13"
-                           HorizontalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-              </StackPanel>
+              <!-- 卡 10：总大小（压缩汇总结论未出时占位；压缩后字节回填后自动让位给下面三张压缩卡，
+                   否则同屏会出现两张一模一样的「总大小」）— 条目数 / 总大小 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="📏"
+                                   Title="{Binding StatsTotalSizeLabel}"
+                                   Value="{Binding StatsTotalCount}"
+                                   SubValue="{Binding StatsTotalSizeValue}"
+                                   IconBrushKey="ThemeTextSecondaryBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   SubValueBrushKey="ThemeTextPrimaryBrush"
+                                   IsVisible="{Binding ShowStatsTotalSizeCard}" />
 
-            </StackPanel>
+              <!-- 卡 11-13：压缩汇总三张（压缩前 / 压缩后 / 压缩率）。
+                   主信息是字节数，所以大小放第二行、条目数放第三行（与「总大小」卡同一口径）。
+                   三张同源同显隐：引擎后置回填了 TotalCompressedBytes 才会一起出现。 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="📥"
+                                   Title="{Binding StatsBeforeLabel}"
+                                   Value="{Binding StatsBeforeSize}"
+                                   SubValue="{Binding StatsBeforeCount}"
+                                   IconBrushKey="ThemeTextSecondaryBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   SubValueBrushKey="ThemeTextSecondaryBrush"
+                                   IsVisible="{Binding HasStatsCompression}" />
+
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="📤"
+                                   Title="{Binding StatsAfterLabel}"
+                                   Value="{Binding StatsAfterSize}"
+                                   SubValue="{Binding StatsAfterCount}"
+                                   IconBrushKey="ThemeStatusSuccessBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusSuccessBrush"
+                                   SubValueBrushKey="ThemeTextSecondaryBrush"
+                                   IsVisible="{Binding HasStatsCompression}" />
+
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="🗜"
+                                   Title="{Binding StatsRatioLabel}"
+                                   Value="{Binding StatsRatioValue}"
+                                   SubValue="{Binding StatsRatioDetail}"
+                                   IconBrushKey="ThemeStatusSuccessBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusSuccessBrush"
+                                   SubValueBrushKey="ThemeTextSecondaryBrush"
+                                   IsVisible="{Binding HasStatsCompression}" />
+
+            </WrapPanel>
 
             <!-- 段 2：全局元信息后置单行（并行度 + 整体压缩汇总；两者各自显隐，仅都在时显分隔符） -->
             <StackPanel Orientation="Horizontal"
@@ -1088,10 +1047,11 @@
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource ThemeProgressFillBrush}"/>
               </StackPanel>
-              <!-- 压缩后大小（仅 ZIP 压缩能后置回填 TotalCompressedBytes；其它引擎整项隐藏） -->
+              <!-- 压缩后大小（仅 ZIP 压缩能后置回填 TotalCompressedBytes；其它引擎整项隐藏）
+                   完整档同样不显示：统计卡「压缩后」已承担，避免同一屏两处相同数字 -->
               <StackPanel Orientation="Horizontal"
                           Spacing="{DynamicResource SpacingXxs}"
-                          IsVisible="{Binding CompletionCompressedText, Converter={StaticResource StringNotEmpty}}">
+                          IsVisible="{Binding ShowCompletionCompressedMeta}">
                 <TextBlock Text="📉" FontSize="14"
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
@@ -1186,11 +1146,14 @@
                      Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
         </Grid>
 
-        <!-- 总体进度条（支持不定进度模式；比文件进度条更粗以区分层级） -->
+        <!-- 总体进度条（支持不定进度模式；比文件进度条更粗以区分层级）
+             T4a（批 1 临时态）：完整档已有卡片行底纹承担总进度 ⇒ 这里用 BoolInvertConverter 隐藏，
+             避免同一屏出现「底纹 + 总条」两根进度。批 2 把五档都改成卡片行底纹后，这根条会整块删除。 -->
         <ProgressBar Value="{Binding PercentComplete}"
                      Minimum="0" Maximum="100"
                      IsIndeterminate="{Binding IsIndeterminate}"
                      Height="{DynamicResource ControlHeightMd}"
+                     IsVisible="{Binding IsFullDensity, Converter={StaticResource BoolInvertConverter}}"
                      Foreground="{DynamicResource ThemeProgressFillBrush}"
                      Background="{DynamicResource ThemeProgressBgBrush}"/>
 

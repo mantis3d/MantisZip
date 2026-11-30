@@ -258,6 +258,11 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(StatsStoreOnlyLabel));
         OnPropertyChanged(nameof(StatsArchiveLabel));
         OnPropertyChanged(nameof(ScanCardLabel));
+        // 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率）+「暂存」卡
+        OnPropertyChanged(nameof(StatsBeforeLabel));
+        OnPropertyChanged(nameof(StatsAfterLabel));
+        OnPropertyChanged(nameof(StatsRatioLabel));
+        OnPropertyChanged(nameof(StatsStagedLabel));
         OnPropertyChanged(nameof(StatsStagedLabel));
         // 「完成后打开目录」开关的说明文案随流程 / 语言切换（压缩说「压缩后」，解压说「解压后」）
         OnPropertyChanged(nameof(OpenFolderToggleTipText));
@@ -598,13 +603,26 @@ public partial class ProgressViewModel : ObservableObject
     public bool HasLiveSpeed => !string.IsNullOrEmpty(SpeedText);
 
     /// <summary>段 2 第 1 个分隔符（并行度 · 速度 / 压缩汇总）。</summary>
-    public bool ShowChannelMetaSeparator => HasParallelDegree && (HasLiveSpeed || HasOverallCompression);
+    public bool ShowChannelMetaSeparator => HasParallelDegree && (HasLiveSpeed || ShowOverallCompressionMeta);
 
     /// <summary>段 2 第 2 个分隔符（速度 · 压缩汇总）：两者都在时才出现。</summary>
-    public bool ShowSpeedMetaSeparator => HasLiveSpeed && HasOverallCompression;
+    public bool ShowSpeedMetaSeparator => HasLiveSpeed && ShowOverallCompressionMeta;
 
     /// <summary>段 2 整行可见性：并行度 / 实时速度 / 整体压缩汇总任一存在即显示（都无则整段隐藏，D5）。</summary>
-    public bool ShowChannelMetaRow => HasParallelDegree || HasLiveSpeed || HasOverallCompression;
+    public bool ShowChannelMetaRow => HasParallelDegree || HasLiveSpeed || ShowOverallCompressionMeta;
+
+    /// <summary>
+    /// 段 2 的「压缩」汇总在什么情况下显示：**完整档不显示** —— 那里已有
+    /// 「压缩前 / 压缩后 / 压缩率」三张统计卡，同一行再写一遍「🗜 压缩 30 MB (100%)」
+    /// 就是用户反复指出的「信息重复」（issue #81 B 项）。
+    /// </summary>
+    public bool ShowOverallCompressionMeta => HasOverallCompression && !IsFullDensity;
+
+    /// <summary>
+    /// 段 3 的「压缩后 N MB」在什么情况下显示：同样**完整档不显示**（「压缩后」卡已承担）。
+    /// </summary>
+    public bool ShowCompletionCompressedMeta =>
+        !IsFullDensity && !string.IsNullOrEmpty(CompletionCompressedText);
 
     /// <summary>并行批次行集合（ZIP 并行解压时由 BatchIndex 驱动 upsert）。</summary>
     public ObservableCollection<ParallelBatchProgressItem> ParallelBatchItems => _parallelBatchItems;
@@ -711,6 +729,8 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowChannelMetaSeparator));
         OnPropertyChanged(nameof(ShowSpeedMetaSeparator));
         OnPropertyChanged(nameof(ShowChannelMetaRow));
+        OnPropertyChanged(nameof(ShowOverallCompressionMeta));
+        OnPropertyChanged(nameof(ShowCompletionCompressedMeta));
     }
 
     /// <summary>已用时间文案。</summary>
@@ -769,6 +789,88 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>统计卡「压缩包」是否出现（引擎报过文件计数之后才有值）。</summary>
     public bool HasStatsArchive => _lastFileCountTotal > 0;
 
+    /// <summary>统计卡「压缩包」第二行：当前 / 总数（"2/3"；与其它卡的「数量」行同构）。</summary>
+    public string StatsArchiveProgress => _lastFileCountTotal > 0
+        ? $"{_lastFileCountCurrent}/{_lastFileCountTotal}"
+        : string.Empty;
+
+    /// <summary>统计卡「压缩包」第三行：当前压缩包的大小（引擎没报字节时为破折号）。</summary>
+    public string StatsArchiveSize => _currentArchiveBytes > 0
+        ? FormatUtil.FormatSize(_currentArchiveBytes)
+        : "—";
+
+    // ── 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率）──
+    // 数据全部来自整体压缩汇总（后置回填，仅 ZIP 压缩完成时 TotalCompressedBytes > 0）。
+    // 这三张卡与「总大小」卡互斥显隐：总大小 = 压缩前，两者同时出现就是一行里两张一模一样的卡。
+
+    /// <summary>「压缩前」卡标题（本地化）。</summary>
+    public string StatsBeforeLabel => LocalizationManager.T("Progress_Stats_Before");
+
+    /// <summary>「压缩后」卡标题（本地化）。</summary>
+    public string StatsAfterLabel => LocalizationManager.T("Progress_Stats_After");
+
+    /// <summary>「压缩率」卡标题（本地化）。</summary>
+    public string StatsRatioLabel => LocalizationManager.T("Progress_Stats_Ratio");
+
+    /// <summary>压缩汇总卡是否出现（引擎后置回填了压缩后字节）。</summary>
+    public bool HasStatsCompression => _overallCompressedBytes > 0;
+
+    /// <summary>「总大小」卡可见性：与压缩汇总三张卡互斥（总大小 ≡ 压缩前，同屏必重复）。</summary>
+    public bool ShowStatsTotalSizeCard => !HasStatsCompression && !string.IsNullOrEmpty(StatsTotalSizeValue);
+
+    /// <summary>「压缩前」卡第二行：压缩前总大小（这几张卡主信息是字节数，故大小放第二行）。</summary>
+    public string StatsBeforeSize => _overallTotalBytes > 0
+        ? FormatUtil.FormatSize(_overallTotalBytes)
+        : "—";
+
+    /// <summary>「压缩前」卡第三行：涉及文件数（未知时为破折号）。</summary>
+    public string StatsBeforeCount => _statsTotalFiles > 0
+        ? _statsTotalFiles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : "—";
+
+    /// <summary>「压缩后」卡第二行：压缩后总大小。</summary>
+    public string StatsAfterSize => _overallCompressedBytes > 0
+        ? FormatUtil.FormatSize(_overallCompressedBytes)
+        : "—";
+
+    /// <summary>「压缩后」卡第三行：涉及文件数。</summary>
+    public string StatsAfterCount => StatsBeforeCount;
+
+    /// <summary>「压缩率」卡第二行：压缩后 / 压缩前 的百分比（如 "28%"）。</summary>
+    public string StatsRatioValue => _overallCompressedBytes > 0
+        ? $"{_overallCompressedBytes * 100.0 / Math.Max(1, _overallTotalBytes):0}%"
+        : "—";
+
+    /// <summary>「压缩率」卡第三行：压缩前 → 压缩后（如 "41.76 MB→11.76 MB"）。</summary>
+    public string StatsRatioDetail => _overallCompressedBytes > 0 && _overallTotalBytes > 0
+        ? $"{FormatUtil.FormatSize(_overallTotalBytes)}→{FormatUtil.FormatSize(_overallCompressedBytes)}"
+        : "—";
+
+    /// <summary>压缩汇总卡派生属性集中通知（AGENTS.md 派生属性通知模式）：
+    /// 三处会改 _overallCompressedBytes / _overallTotalBytes 的上报点各调一次。</summary>
+    private void NotifyCompressionStatCards()
+    {
+        OnPropertyChanged(nameof(HasStatsCompression));
+        OnPropertyChanged(nameof(ShowStatsTotalSizeCard));
+        OnPropertyChanged(nameof(StatsBeforeSize));
+        OnPropertyChanged(nameof(StatsBeforeCount));
+        OnPropertyChanged(nameof(StatsAfterSize));
+        OnPropertyChanged(nameof(StatsAfterCount));
+        OnPropertyChanged(nameof(StatsRatioValue));
+        OnPropertyChanged(nameof(StatsRatioDetail));
+    }
+
+    /// <summary>「压缩包」卡派生属性集中通知：当前档案序号 / 总数 / 当前包大小三处同源，
+    /// 由 UpdateFileCountText、SetCurrentBatchItem、SetProgress、RestartClock 四处调用。</summary>
+    private void NotifyArchiveCard()
+    {
+        OnPropertyChanged(nameof(StatsArchiveCurrent));
+        OnPropertyChanged(nameof(StatsArchiveProgress));
+        OnPropertyChanged(nameof(StatsArchiveTotal));
+        OnPropertyChanged(nameof(StatsArchiveSize));
+        OnPropertyChanged(nameof(HasStatsArchive));
+    }
+
     /// <summary>「压缩包 N/M」是否显示在总体进度标签行（与百分比同一行）：仅「少/中」档且未进入扫描阶段时显示；
     /// 「完整」档由统计卡「压缩包」承担，避免同一信息出现两次。</summary>
     public bool ShowFileCountInLabelRow => !IsFullDensity && !HasScanCount;
@@ -802,6 +904,7 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(StatsArchiveCurrent));
         OnPropertyChanged(nameof(StatsArchiveTotal));
         OnPropertyChanged(nameof(HasStatsArchive));
+        NotifyArchiveCard();
     }
 
     /// <summary>通道派生属性集中通知（P1）：CollectionChanged 与 NotifyDisplayProperties 均调用本方法，
@@ -1255,6 +1358,7 @@ public partial class ProgressViewModel : ObservableObject
                     _overallTotalBytes = p.TotalBytes;
                 OnPropertyChanged(nameof(HasOverallCompression));
                 OnPropertyChanged(nameof(OverallCompressionText));
+                NotifyCompressionStatCards();
                 NotifyChannelMetaVisibility();
                 RefreshCompletionStats();
             }
@@ -1477,9 +1581,14 @@ public partial class ProgressViewModel : ObservableObject
             var sizeText = FormatUtil.FormatSize(p.TotalBytes);
             StatsTotalSizeValue = sizeText;
             StatsTotalSizeText = LocalizationManager.T("Progress_Stats_TotalSize", sizeText);
-            StatsProcessedSize = FormatUtil.FormatSize(p.ProcessedBytes);
+            // 已处理字节同样「只写不清」：压缩收尾时引擎的最后一次上报（整体压缩汇总）只带
+            // TotalBytes / TotalCompressedBytes，ProcessedBytes 是 0 —— 若无条件覆盖，
+            // 完成态「已处理」卡第三行会从「30 MB」倒退回「0 B」（真机取证发现）。
+            if (p.ProcessedBytes > 0)
+                StatsProcessedSize = FormatUtil.FormatSize(p.ProcessedBytes);
             // 终态摘要用：当前压缩包总字节（批量切换时结算，见 SetCurrentBatchItem）
             _currentArchiveBytes = p.TotalBytes;
+            NotifyArchiveCard();
         }
 
         // 自适应分类结果（构成口径）：已压缩 / 仅存储。引擎仅在「自适应 ZIP」上报，
@@ -1494,6 +1603,7 @@ public partial class ProgressViewModel : ObservableObject
             _overallTotalBytes = p.TotalBytes;
             OnPropertyChanged(nameof(HasOverallCompression));
             OnPropertyChanged(nameof(OverallCompressionText));
+            NotifyCompressionStatCards();
             NotifyChannelMetaVisibility();
         }
 
@@ -1775,6 +1885,7 @@ public partial class ProgressViewModel : ObservableObject
         _overallTotalBytes = 0;
         OnPropertyChanged(nameof(HasOverallCompression));
         OnPropertyChanged(nameof(OverallCompressionText));
+        NotifyCompressionStatCards();
         NotifyChannelMetaVisibility();
         // T5: 新批次/新操作不得继承上一操作的失败/跳过聚合（红黄摘要段、整包错误一并清空）
         ClearEntryOutcomes();
@@ -1939,6 +2050,7 @@ public partial class ProgressViewModel : ObservableObject
         _finalElapsed = null;
         _finishedArchiveBytes = 0;
         _currentArchiveBytes = 0;
+        NotifyArchiveCard();
         CompletionArchivesText = string.Empty;
         CompletionSpeedText = string.Empty;
         CompletionCompressedText = string.Empty;
@@ -2139,6 +2251,7 @@ public partial class ProgressViewModel : ObservableObject
         // 放在 Pending 守卫之后，避免同一档案被重复调用时重复计入）
         _finishedArchiveBytes += _currentArchiveBytes;
         _currentArchiveBytes = 0;
+        NotifyArchiveCard();
         _batchItems[index].Status = BatchItemStatus.InProgress;
         _batchItems[index].Progress = 0;
         FileName = _batchItems[index].Name;

@@ -27,6 +27,14 @@
 
 #### 2026-11
 
+- **11-30** — **进度窗「完整」档卡片行改成底纹进度条（批 1 完成，T10/T16/T5/T3/T1/T2/T8a）**
+  - **改了什么**：完整档 10 张逐字复制的统计卡（290 行 XAML、`MinWidth="80"` 重复 10 次）抽成新控件 `Controls/StatCard.cs` 一个类，卡片区 290 行 → 13 个各自 11 行的声明；卡片行容器 `StackPanel` → `WrapPanel`（`ItemSpacing=SpacingXxs` / `LineSpacing=SpacingXs`，9 张卡 680px 稳进 718px 可用宽）；卡宽 80→72、四档字号各降一档。
+  - **底纹进度条**：新建 `Converters/ProgressFillBrushConverter.cs`（`IMultiValueConverter`，入参 `[PercentComplete, IsIndeterminate, StatusKind, ThemeVariant]`）产出 4-stop `LinearGradientBrush`（实色截断到进度位置、其后显式透明），挂在 `StatsCardsPanel.Background` 上。六态配色与 alpha 按 2026-11-28 原型定稿：进行中 35% / 不确定 30%（深色 26%）/ 完成 20%（22%）/ 失败 20%（24%）/ 取消 20%（22%）/ 暂停同色 + 55% 透明度。**主题变量必须进 MultiBinding** —— 换肤只替换 `MergedDictionaries`，百分比与状态都不变，不带主题就收不到重算通知。
+  - **完整档补第三行分母**：13 张卡统一「标题 / 数量 / 大小」三行。新增「压缩前 / 压缩后 / 压缩率」三张卡（`📥` `📤` `🗜`），`#76` 三项统计从「替换总大小」退化为「显示 / 隐藏这三张」；「总大小」与「压缩前」互斥显隐（两者同义，同屏必重复）。
+  - **顺带修掉两处真机查出的信息重复（issue #81 B 项）**：① 段 2 的「🗜 压缩 30.01 MB (100%)」与「压缩率」卡三处重复 → 新增 `ShowOverallCompressionMeta`（完整档不显示段 2 压缩汇总）；② 段 3 的「压缩后 30.01 MB」与「压缩后」卡重复 → 新增 `ShowCompletionCompressedMeta`（同样完整档不显示）。两个分隔符随之改用新属性，避免出现「速度 · 」（悬空分隔符）。
+  - **修掉一个真机才看得见的回退**：完成态「已处理」卡第三行曾从「30 MB」倒退回「0 B」—— 引擎收尾的最后一次上报（整体压缩汇总）只带 `TotalBytes` / `TotalCompressedBytes`，`ProcessedBytes` 是 0，而原代码无条件覆盖 `StatsProcessedSize`。改为 `p.ProcessedBytes > 0` 才写（与「总大小」卡「只写不清」同一口径）。
+  - **中间态是有意的**：本批只让完整档有底纹，独立总进度条用 `BoolInvertConverter` 在完整档隐藏（T4a），极简 / 标准 / 详细三档仍靠它 —— 批 2 把三档卡片化后才整块删除，避免「条删了但卡片还没来」的空窗。
+  - **验证**：`-Task build -Target avalonia` 0 警告 / `-Task test -Target ui-tests` 全绿（新增 `ProgressFillBrushConverterTests.cs` 18 例 + `ProgressViewModelTests` 3 例）/ `-Task check` 12 项守卫全过 / `-Task i18n` 三语 **1556 key** 一致。真机 10 帧取证（`--compress-quick` 30 MB 目录）：进行中底纹铺到 24%、完成态满宽淡绿、13 张卡三行齐备、独立总条消失。
 - **11-28** — **进度窗卡片行计划按批次拆解（v0.5.9，形态零变更，等待排期）**
   - **来由**：用户问「执行的话大概要多久？如果用 subagents 执行，会不会快一些？」→ 查证后给出两个数（码时 24-31h / 实际工期 36-43h），并指出 subagent 在这个计划上只能覆盖 3 个任务。用户拍板「按批次做，先把计划修正，然后再等待排期」。
   - **切成 3 个可交付批次 + 1 次全量取证**：批 1 完整档视觉改造（T10→T16→T5→T3→T1→T2 含临时隐藏总条→T8a，10-12h）/ 批 2 五档统一（T6→T14→T15→T7→T4→T8b，11-13h）/ 批 3 列表过滤与窄窗（T11→T12→T13→T17→T18，13-15h）/ 收尾 T9 真机全量取证 2-3h。**形态决策一条没改**，只改组织方式。

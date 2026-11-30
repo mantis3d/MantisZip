@@ -1,4 +1,7 @@
 ﻿{
+  "Progress_Stats_Before": "Before",
+  "Progress_Stats_After": "After",
+  "Progress_Stats_Ratio": "Ratio",
   "FileFilter_BuiltInPreset_Image": "📷 Images only",
   "FileFilter_BuiltInPreset_Audio": "🎵 Audio only",
   "FileFilter_BuiltInPreset_Video": "🎬 Video only",

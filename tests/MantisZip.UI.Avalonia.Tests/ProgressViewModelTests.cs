@@ -380,6 +380,72 @@ public class ProgressViewModelTests
         Assert.Contains("60%", vm.OverallCompressionText);
     }
 
+    // T16：压缩汇总回填后，「压缩前 / 压缩后 / 压缩率」三张卡从「—」变成实数，
+    // 同时「总大小」卡让位（否则同屏两张一模一样的卡）。
+    [Fact]
+    public void CompressionStatCards_PopulateAfterBackfill_AndTotalSizeCardYields()
+    {
+        var vm = new ProgressViewModel();
+        // 回填前：三张卡全是破折号，「总大小」卡接管
+        Assert.False(vm.HasStatsCompression);
+        Assert.Equal("—", vm.StatsBeforeSize);
+        Assert.Equal("—", vm.StatsAfterSize);
+        Assert.Equal("—", vm.StatsRatioValue);
+
+        vm.SetProgress(new ArchiveProgress { TotalBytes = 1000, PercentComplete = 100, TotalCompressedBytes = 600 });
+
+        Assert.True(vm.HasStatsCompression);
+        Assert.Contains("1000", vm.StatsBeforeSize.Replace(",", string.Empty, StringComparison.Ordinal));
+        Assert.Contains("600", vm.StatsAfterSize);
+        Assert.Equal("60%", vm.StatsRatioValue);
+        Assert.Contains("→", vm.StatsRatioDetail, StringComparison.Ordinal);
+        // 互斥：压缩结论一出来，「总大小」卡立刻让位
+        Assert.False(vm.ShowStatsTotalSizeCard);
+    }
+
+    // T16：派生属性集中通知 —— 数值变了必须发通知，否则绑定（x:CompileBindings=False）不会刷新。
+    [Fact]
+    public void CompressionStatCards_RaisePropertyChanged_OnBackfill()
+    {
+        var vm = new ProgressViewModel();
+        var seen = new List<string>();
+        vm.PropertyChanged += (_, e) => seen.Add(e.PropertyName ?? string.Empty);
+
+        vm.SetProgress(new ArchiveProgress { TotalBytes = 1000, PercentComplete = 100, TotalCompressedBytes = 600 });
+
+        foreach (var name in new[]
+                 {
+                     "HasStatsCompression", "ShowStatsTotalSizeCard", "StatsBeforeSize", "StatsBeforeCount",
+                     "StatsAfterSize", "StatsAfterCount", "StatsRatioValue", "StatsRatioDetail",
+                 })
+        {
+            Assert.Contains(name, seen);
+        }
+    }
+
+    // T16：「压缩包」卡三行化 —— 第二行 当前/总数、第三行 当前包大小。
+    [Fact]
+    public void StatsArchiveCard_ShowsProgressAndCurrentArchiveSize()
+    {
+        var vm = new ProgressViewModel();
+        vm.InitBatchMode(new[] { "a.zip", "b.zip", "c.zip" });
+        vm.SetCurrentBatchItem(1);
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 10, ProcessedFiles = 1, TotalFiles = 4, TotalBytes = 2048 });
+
+        Assert.True(vm.HasStatsArchive);
+        Assert.Equal("2/3", vm.StatsArchiveProgress);
+        Assert.NotEqual("—", vm.StatsArchiveSize);
+
+        // 切到下一个包时当前包大小必须归零 —— 否则第三行会一直显示上一个包的大小。
+        // （第二行的序号仍要等该包首次 SetProgress 才刷新，与进度标签行同一份数据源。）
+        vm.SetCurrentBatchItem(2);
+        Assert.Equal("—", vm.StatsArchiveSize);
+
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 5, ProcessedFiles = 0, TotalFiles = 4, TotalBytes = 4096 });
+        Assert.Equal("3/3", vm.StatsArchiveProgress);
+        Assert.NotEqual("—", vm.StatsArchiveSize);
+    }
+
     // 回归：压缩侧播种键含反斜杠（FileScanner），后置回填键为正斜杠（ZIP 条目键）——归一化后必须命中同一行，
     // 否则后置回填会新建 Size=0 的重复行，压缩率列恒空。
     [Fact]
@@ -1833,6 +1899,13 @@ public class ProgressViewModelTests
                      "StatsStoreOnlyText", "StatsStoreOnlyLabel", "StatsStoreOnlyCount", "StatsStoreOnlySize",
                      // 「压缩包」统计卡（原进度条下方独立行，完整档并入卡片行）
                      "StatsArchiveLabel", "StatsArchiveCurrent", "StatsArchiveTotal", "HasStatsArchive",
+                     // 「压缩包」卡三行化后的新属性（T16：第二行 当前/总数、第三行 当前包大小）
+                     "StatsArchiveProgress", "StatsArchiveSize",
+                     // 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率，T16）＋「总大小」互斥显隐开关
+                     "StatsBeforeLabel", "StatsBeforeSize", "StatsBeforeCount",
+                     "StatsAfterLabel", "StatsAfterSize", "StatsAfterCount",
+                     "StatsRatioLabel", "StatsRatioValue", "StatsRatioDetail",
+                     "HasStatsCompression", "ShowStatsTotalSizeCard",
                      "ShowFileCountInLabelRow",
                      // 「扫描」统计卡（扫描阶段其它卡都还没数据，这张卡填住卡片行）
                      "ScanCardLabel", "ScanCardCount", "ScanCardSize", "ShowScanCountInLabelRow",
