@@ -318,4 +318,139 @@ public class CompressSettingsViewModelRootNameTests : IDisposable
         // 不加根时根名不该被带进载荷（否则执行侧会以为要加根）
         Assert.Null(Assert.IsType<Confirmed<CompressSettings>>(second).Value.WrapRoot);
     }
+
+    // ════════════════════════════════════════════════════════════════
+    //  根目录名预设（v0.5.8）：与文件名模板预设是两份独立的库
+    // ════════════════════════════════════════════════════════════════
+
+    [Fact]
+    public void PresetSelection_FillsRootNameAndKeepsName()
+    {
+        Apply(s =>
+        {
+            s.CompressRootMode = RootDirectoryMode.AlwaysWrap;
+            s.RootNamePresets.Clear();
+            s.RootNamePresets.Add(new FileNameTemplatePreset("按父目录", "{parent}"));
+        });
+
+        var vm = new CompressSettingsViewModel(new[] { MakeFile("a.txt") });
+        Assert.Single(vm.RootNamePresetOptions);
+
+        vm.ApplyRootNamePreset(vm.RootNamePresetOptions[0]);
+
+        Assert.Equal("{parent}", vm.WrapRoot);
+        // 名字留在预设名框里：否则「删除」拿不到目标、点了没反应
+        Assert.Equal("按父目录", vm.RootNamePresetName);
+    }
+
+    [Fact]
+    public void EditingRootNameAwayFromPreset_KeepsPresetName()
+    {
+        Apply(s =>
+        {
+            s.CompressRootMode = RootDirectoryMode.AlwaysWrap;
+            s.RootNamePresets.Clear();
+            s.RootNamePresets.Add(new FileNameTemplatePreset("按父目录", "{parent}"));
+        });
+
+        var vm = new CompressSettingsViewModel(new[] { MakeFile("a.txt") });
+        vm.ApplyRootNamePreset(vm.RootNamePresetOptions[0]);
+
+        vm.WrapRoot = "{name}_custom";
+
+        // 改根名不清预设名：名字代表「要覆盖/删除的那条」，清了就把覆盖变成新起一条
+        Assert.Equal("按父目录", vm.RootNamePresetName);
+    }
+
+    [Fact]
+    public void SaveRootNamePreset_WritesIntoItsOwnLibrary()
+    {
+        Apply(s =>
+        {
+            s.CompressRootMode = RootDirectoryMode.AlwaysWrap;
+            s.RootNamePresets.Clear();
+        });
+
+        var vm = new CompressSettingsViewModel(new[] { MakeFile("a.txt") });
+        vm.WrapRoot = "{name}_{date}";
+        vm.RootNamePresetName = "名字加日期";
+
+        vm.SaveRootNamePresetCommand.Execute(null);
+
+        var saved = AppSettings.Load();
+        var preset = Assert.Single(saved.RootNamePresets);
+        Assert.Equal("名字加日期", preset.Name);
+        Assert.Equal("{name}_{date}", preset.Template);
+        // 落进根名库，不能串到文件名模板库
+        Assert.DoesNotContain(saved.FileNameTemplatePresets, p => p.Name == "名字加日期");
+
+        Assert.Single(vm.RootNamePresetOptions);
+        Assert.NotNull(vm.RootNamePresetMessage);
+        Assert.False(vm.IsRootNamePresetMessageError);
+        // 预设提示不能把根名那一格顶成红框
+        Assert.Null(vm.RootNameError);
+    }
+
+    [Fact]
+    public void DeleteRootNamePreset_RemovesOnlyThatEntry()
+    {
+        Apply(s =>
+        {
+            s.CompressRootMode = RootDirectoryMode.AlwaysWrap;
+            s.RootNamePresets.Clear();
+            s.RootNamePresets.Add(new FileNameTemplatePreset("按父目录", "{parent}"));
+            s.RootNamePresets.Add(new FileNameTemplatePreset("名字加日期", "{name}_{date}"));
+        });
+
+        var vm = new CompressSettingsViewModel(new[] { MakeFile("a.txt") });
+        Assert.Equal(2, vm.RootNamePresetOptions.Count);
+
+        vm.ApplyRootNamePreset(vm.RootNamePresetOptions[0]);
+        vm.DeleteRootNamePresetCommand.Execute(null);
+
+        Assert.Single(vm.RootNamePresetOptions);
+        Assert.Equal("名字加日期", vm.RootNamePresetOptions[0].Name);
+        Assert.DoesNotContain(AppSettings.Load().RootNamePresets, p => p.Name == "按父目录");
+    }
+
+    [Fact]
+    public void SaveRootNamePreset_NotInWrapMode_DoesNothing()
+    {
+        Apply(s =>
+        {
+            s.CompressRootMode = RootDirectoryMode.Original;
+            s.RootNamePresets.Clear();
+        });
+
+        var vm = new CompressSettingsViewModel(new[] { MakeFile("a.txt") });
+        vm.RootNamePresetName = "不该存下";
+
+        vm.SaveRootNamePresetCommand.Execute(null);
+
+        // 不加根时根名不参与执行，存成预设只会给用户一条永远用不上的条目
+        Assert.Empty(AppSettings.Load().RootNamePresets);
+    }
+
+    [Fact]
+    public void SaveRootNamePreset_OverLimit_ReportsFriendlyError()
+    {
+        Apply(s =>
+        {
+            s.CompressRootMode = RootDirectoryMode.AlwaysWrap;
+            s.RootNamePresets.Clear();
+            for (var i = 0; i < AppSettings.MaxRootNamePresets; i++)
+                s.RootNamePresets.Add(new FileNameTemplatePreset("p" + i, "{name}_" + i));
+        });
+
+        var vm = new CompressSettingsViewModel(new[] { MakeFile("a.txt") });
+        vm.WrapRoot = "{name}_new";
+        vm.RootNamePresetName = "新预设";
+
+        vm.SaveRootNamePresetCommand.Execute(null);
+
+        Assert.NotNull(vm.RootNamePresetMessage);
+        Assert.True(vm.IsRootNamePresetMessageError);
+        Assert.Null(vm.RootNameError);
+        Assert.Equal(AppSettings.MaxRootNamePresets, vm.RootNamePresetOptions.Count);
+    }
 }

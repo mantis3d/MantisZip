@@ -102,6 +102,22 @@ public class AppSettings
     /// </remarks>
     public string CompressRootName { get; set; } = "{parent}";
 
+    /// <summary>
+    /// 根目录名预设（压缩对话框与设置页共用同一份，增删即时持久化，最多
+    /// <see cref="MaxRootNamePresets"/> 条）。
+    /// </summary>
+    /// <remarks>
+    /// **不和 <see cref="FileNameTemplatePresets"/> 共用一份**：两套模板的占位符集合不同
+    /// （根名只有 <c>{name}</c> <c>{parent}</c> <c>{date}</c> <c>{datetime}</c> <c>{archive}</c>，
+    /// 没有 <c>{ext}</c> 与 <c>{seq}</c>）。共库会让用户在根名框里选到带 <c>{ext}</c> 的预设，
+    /// 选中即红框报错。类型复用 <see cref="FileNameTemplatePreset"/> 是因为它只是
+    /// 「名字 + 模板正文」两个字段的载体，没有文件名专属语义。
+    /// </remarks>
+    public List<FileNameTemplatePreset> RootNamePresets { get; set; } = new();
+
+    /// <summary>根目录名预设条数上限（与文件名模板预设、文件过滤预设保持一致）。</summary>
+    public const int MaxRootNamePresets = 20;
+
     /// <summary>解压端「压缩包顶层目录」默认值。</summary>
     /// <remarks>
     /// 默认 <see cref="RootDirectoryMode.SmartWrap"/>（智能加根，v0.5.8 第二项改）：配合
@@ -168,6 +184,36 @@ public class AppSettings
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         return FileNameTemplatePresets.RemoveAll(
+            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+    }
+
+    /// <summary>
+    /// 添加根目录名预设（同名覆盖、上限 <see cref="MaxRootNamePresets"/> 条）。
+    /// 语义与 <see cref="AddFileNameTemplatePreset"/> 一致，只是落点换成独立的那份库。
+    /// </summary>
+    public bool AddRootNamePreset(FileNameTemplatePreset preset)
+    {
+        if (preset is null || string.IsNullOrWhiteSpace(preset.Name) || string.IsNullOrWhiteSpace(preset.Template))
+            return false;
+
+        var existing = RootNamePresets.FindIndex(
+            p => string.Equals(p.Name, preset.Name, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+        {
+            RootNamePresets[existing] = preset;
+            return true;
+        }
+
+        if (RootNamePresets.Count >= MaxRootNamePresets) return false;
+        RootNamePresets.Add(preset);
+        return true;
+    }
+
+    /// <summary>按名字删除根目录名预设；返回是否真的删掉了。</summary>
+    public bool RemoveRootNamePreset(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return RootNamePresets.RemoveAll(
             p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
     }
 
@@ -924,6 +970,8 @@ public class AppSettings
         settings.FileNameTemplateDialog = "{name:auto}";
         settings.FileNameTemplatePresets.Add(new FileNameTemplatePreset("Auto Name", "{name:auto}"));
         settings.FileNameTemplatePresets.Add(new FileNameTemplatePreset("Name & Date", "{name:auto}-{date}"));
+        settings.RootNamePresets.Add(new FileNameTemplatePreset("Parent", "{parent}"));
+        settings.RootNamePresets.Add(new FileNameTemplatePreset("Name & Date", "{name}_{date}"));
         return settings;
     }
 

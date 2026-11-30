@@ -49,12 +49,13 @@ public sealed class CompressTemplateRowLayoutTests
             var insert = window.GetVisualDescendants()
                 .OfType<PlaceholderInsertButton>()
                 .Single(b => ReferenceEquals(b.TargetTextBox, box));
+            // 根名那行也挂了一个同类型选择器（v0.5.8 根名预设），按「与本行输入框同父」筛出本行的那个
+            var row = Assert.IsType<Grid>(box.Parent);
             var picker = window.GetVisualDescendants()
                 .OfType<TemplatePresetPicker>()
-                .Single();
+                .Single(p => ReferenceEquals(p.Parent, row));
 
             // 三者必须是同一个 Grid 的直接子级（不在同一行时会落进不同的 StackPanel/Grid）
-            var row = Assert.IsType<Grid>(box.Parent);
             Assert.Same(row, insert.Parent);
             Assert.Same(row, picker.Parent);
 
@@ -90,7 +91,10 @@ public sealed class CompressTemplateRowLayoutTests
             var box = window.GetVisualDescendants()
                 .OfType<TextBox>()
                 .Single(t => t.Name == "FileNameTemplateBox");
-            var picker = window.GetVisualDescendants().OfType<TemplatePresetPicker>().Single();
+            var row = Assert.IsType<Grid>(box.Parent);
+            var picker = window.GetVisualDescendants()
+                .OfType<TemplatePresetPicker>()
+                .Single(p => ReferenceEquals(p.Parent, row));
 
             var boxRight = box.TranslatePoint(new global::Avalonia.Point(box.Bounds.Width, 0), window);
             var pickerLeft = picker.TranslatePoint(new global::Avalonia.Point(0, 0), window);

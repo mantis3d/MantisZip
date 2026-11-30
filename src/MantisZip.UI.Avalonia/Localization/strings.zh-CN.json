@@ -1080,6 +1080,7 @@
   "Settings_Compress_FileNameTemplate_Separate": "分别压缩默认值",
   "Settings_Compress_FileNameTemplate_RowHint": "留空则按原规则命名",
   "Settings_Compress_FileNameTemplate_PresetHint": "选已有预设即填入模板；也能打字起个新名字再存，或删掉框里那条预设",
+  "Compress_RootName_PresetHint": "选已有预设即填入根目录名；也能打字起个新名字再存，或删掉框里那条预设",
   "Settings_Zip_DefaultOptions": "ZIP 默认选项",
   "Settings_Zip_Encoding": "ZIP 编码",
   "Settings_Zip_CompressionMethod": "ZIP 压缩方法",

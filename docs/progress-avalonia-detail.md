@@ -6,6 +6,17 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-11-30** — 根目录名也能存预设 + 设置页补「插入占位符」按钮
+
+- **起因**（m02088 → m02153）：用户说「我记得这个是可以添加预设的吧？好像设置窗口里这个没有添加预设的组件」。核查发现根目录名一处预设都没有：设置页「默认根目录名」只有标签 + 输入框（**连插入占位符按钮都缺**），压缩设置窗只有输入框 + 插入按钮。用户拍板四点：①做、补全；②压缩对话框与设置页**两处都做**；③下拉首项按库里默认值；④设置页补插入按钮。
+- **① 独立预设库**（`src/MantisZip.UI.Avalonia/Models/AppSettings.cs`）：新增 `RootNamePresets`（`List<FileNameTemplatePreset>`）+ `MaxRootNamePresets = 20` + `AddRootNamePreset` / `RemoveRootNamePreset`，语义与文件名模板版完全一致（同名覆盖、上限 20）。**故意不与文件名模板共库**：根名只认 5 个占位符（`{name}` `{parent}` `{date}` `{datetime}` `{archive}`），共用一份库会让用户选到含 `{ext}` / `{seq}` 的模板后当场红框。`FileNameTemplatePreset` 只是 `{ Name, Template }`，复用无需新 JSON 上下文登记。出厂两条由 `Resources/Defaults/settings.json` 与 `CreateBuiltInDefaults()`（内嵌 json 读不出时的兜底）**两路各写一份**：`Parent` = `{parent}`、`Name & Date` = `{name}_{date}` —— 都只用 5 个合法 token。
+- **② 设置页重排**（`src/MantisZip.UI.Avalonia/Views/SettingsWindow.axaml`）：原来「四态下拉 + 根名」挤在一个两等分 Grid 里，右半约 294px 塞不下插入按钮 + 预设选择器。改成四态下拉单独一行（`Width="240"` 靠左，与本页其它单选项一致），根名单独一行四列 `Auto,*,Auto,Auto` = 标签 / 输入框 / 插入按钮 / 预设选择器。`PlaceholderInsertButton` 传 `Placeholders="RootName"`（菜单只列 5 个 token），`TargetTextBox` 指向本行输入框。
+- **③ 压缩对话框**（`src/MantisZip.UI.Avalonia/Dialogs/CompressSettingsWindow.axaml`）：根名内层 Grid 从三列 `Auto,*,Auto` 扩成四列 `Auto,*,Auto,Auto`，第 4 列加同一个 `TemplatePresetPicker`，绑的是 `RootNamePresetOptions` 那套（与上方文件名模板行**不同库、不同预设名框、不同消息槽**，所以互不干扰）。窗口 `MinWidth="900"`、模板行本来就叫到 4 列，空间够，模板输入框先被压。
+- **④ ViewModel 两侧**：`SettingsWindowViewModel` 用 `_settings` 直接读写（设置页预设立即持久化，不跟窗口「取消」回滚 —— 它是全应用共享的库数据）；`CompressSettingsViewModel` 用 `AppSettings.Load()` + `Save()`（与 `SaveTemplatePreset` 同款）。两侧都做「名字留在预设名框里」：不留在框里的话「删除」拿不到目标、点了没反应（2026-11-12 修过的同一个坑）。`CompressSettingsViewModel` 的根名预设消息槽与 `RootNameError` 分开 —— 预设超限不代表根名非法，挤进错误槽会把输入框顶成红框；`OnWrapRootChanged` 里顺手清掉预设消息，避免旧提示挂在改过的新值上。
+- **⑤ 文案**：新增 `Compress_RootName_PresetHint`（三语），措辞落在「根目录名」上而不是复用文件名模板那句；预设名框水印、存为预设 / 删除按钮的悬停提示复用文件名模板那套 key（同一个控件、同一套动作）。`SettingsWindowViewModel.RootNamePresetHintText` 在 `UpdateLocalizedTexts` 里登记 `OnPropertyChanged`（规则 13）。
+- **测试**：`CompressSettingsViewModelRootNameTests` 新增 6 例 —— 选中填值且名字留框、改根名不清预设名、保存落进**根名库**且不串到模板库、删除只删那一条、非加根档保存无动作、超限走独立提示槽且不把根名顶成红框；`AppSettingsDefaultSettingsJsonTests` 新增 `Defaults_CarryFactoryRootNamePresets`（出厂两条可解析、`CompressRootName` = `{parent}`）。两个布局守卫用例改活：`SettingsWindowTemplateInsertTests` 从「3 个插入按钮」改成「4 行各一个、各自指向本行输入框」，并按「同一父 Grid」筛本行的预设选择器（原来按 `Grid.GetColumn == 3` 数全窗，加入第 4 行后数出来是 4 个）；`CompressTemplateRowLayoutTests` 的 `.OfType<TemplatePresetPicker>().Single()` 会因对话框第 2 个 picker 抛「more than one element」，同样改成按父 Grid 筛。这四处**只有物化界面才测得出来**，纯源码断言看不出来。
+- **验证**：`-Task i18n` 三语 1565 key 一致（+1）；`-Task build -Target avalonia` 46.3s 0 警告；`-Task test -Target tests` 25.0s 通过（0 警告）；`-Task test -Target ui-tests` 78.7s 通过（0 警告；中途一次 `ProgressWindowXamlTests` 的 test-cleanup 失败，单跑通过、复跑全量也通过，判为无头宿主偶发）；`-Task guards` 12 项全绿；`-Task check` 版本 0.5.8 六处一致。
+
 **2026-11-30** — 「智能加根」的默认根名改为 `{parent}`（不再默认回落压缩包文件名）
 
 - **起因**（m01751 → m01815）：用户问「智能加根在多选压缩时默认用的是什么占位符」，结论是**不用占位符** —— 根名留空、回落压缩包主名；只是默认包名模板 `{name:auto}` 在多选时恰好也取公共父目录名，才显得"对得上"。用户拍板三点：①改默认，且单源「始终加根」也一起变；②`{parent}` 渲染不出来时走提示拦下，不做回落包名兜底；③这是 v0.5.8 新功能（`git tag --contains 5f2ed247` 为空），不需要给老用户做迁移。

@@ -122,6 +122,16 @@
       "Template": "{name:auto}-{date}"
     }
   ],
+  "RootNamePresets": [
+    {
+      "Name": "Parent",
+      "Template": "{parent}"
+    },
+    {
+      "Name": "Name & Date",
+      "Template": "{name}_{date}"
+    }
+  ],
   "SplitSizeTag": "0",
   "CustomSplitSizeMB": "",
   "ExtractDestination": "ask",

@@ -1080,6 +1080,7 @@
   "Settings_Compress_FileNameTemplate_Separate": "Separate compress default",
   "Settings_Compress_FileNameTemplate_RowHint": "Leave empty to keep the existing naming",
   "Settings_Compress_FileNameTemplate_PresetHint": "Picking an existing preset fills the template; you can also type a new name to save, or delete the preset in the box",
+  "Compress_RootName_PresetHint": "Picking an existing preset fills the root folder name; you can also type a new name to save, or delete the preset in the box",
   "Settings_Zip_DefaultOptions": "ZIP Default Options",
   "Settings_Zip_Encoding": "ZIP Encoding",
   "Settings_Zip_CompressionMethod": "ZIP Compression Method",

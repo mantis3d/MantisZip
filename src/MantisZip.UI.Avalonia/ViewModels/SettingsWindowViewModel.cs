@@ -134,6 +134,20 @@ public partial class SettingsWindowViewModel : ObservableObject
     /// </summary>
     [ObservableProperty] private string _compressRootName = "";
 
+    /// <summary>
+    /// 根目录名预设的下拉项（与压缩对话框共用同一份库，增删即时持久化）。
+    /// 与 <see cref="FileNameTemplatePresetOptions"/> 是**两份独立的库**：根名只有 5 个占位符。
+    /// </summary>
+    public System.Collections.ObjectModel.ObservableCollection<MantisZip.Core.Utils.FileNameTemplatePreset> RootNamePresetOptions { get; } = new();
+
+    /// <summary>根名预设名框里的内容（可编辑下拉的文本，双向）。空串 = 还没选/还没起名。</summary>
+    [ObservableProperty] private string? _rootNamePresetName;
+
+    /// <summary>根名预设操作提示（保存/更新/超限/删除）。成功与失败共用一条槽，靠 IsError 区分。</summary>
+    [ObservableProperty] private string? _rootNamePresetMessage;
+
+    [ObservableProperty] private bool _isRootNamePresetMessageError;
+
     /// <summary>压缩端四态默认值的枚举名（与 <see cref="CompressRootModeOptions"/> 的 Value 对应）。</summary>
     [ObservableProperty] private string _compressRootMode = nameof(RootDirectoryMode.Original);
 
@@ -1024,6 +1038,9 @@ public partial class SettingsWindowViewModel : ObservableObject
     public string FileNameTemplateSeparateText => LocalizationManager.T("Settings_Compress_FileNameTemplate_Separate");
     public string FileNameTemplateRowHintText => LocalizationManager.T("Settings_Compress_FileNameTemplate_RowHint");
     public string FileNameTemplatePresetHintText => LocalizationManager.T("Settings_Compress_FileNameTemplate_PresetHint");
+
+    /// <summary>设置页根名预设选择器的悬停提示（与文件名模板那句分开，措辞落在「根目录名」上）。</summary>
+    public string RootNamePresetHintText => LocalizationManager.T("Compress_RootName_PresetHint");
     // 「插入占位符」按钮文案（设置页三行共用；规则 13 的登记在下面 UpdateLocalizedTexts 里通知）
     public string FileNameTemplateInsertText => LocalizationManager.T("Compress_FileNameTemplate_Insert");
     public string FileNameTemplateInsertTipText => LocalizationManager.T("Compress_FileNameTemplate_InsertTip");
@@ -1177,6 +1194,75 @@ public partial class SettingsWindowViewModel : ObservableObject
                 IsFileNameTemplatePresetMessageErrorSeparate = isError;
                 break;
         }
+    }
+
+    /// <summary>根名预设操作提示的气泡自动收起后清空（成功消息 1.6s 后由控件回调）。</summary>
+    public void DismissRootNamePresetMessage() => RootNamePresetMessage = null;
+
+    /// <summary>根名预设列表来自设置（与压缩对话框共用同一份）。</summary>
+    private void ReloadRootNamePresets()
+    {
+        RootNamePresetOptions.Clear();
+        foreach (var preset in _settings.RootNamePresets)
+            RootNamePresetOptions.Add(preset);
+    }
+
+    /// <summary>设置页选中了一条根名预设 → 把它的模板填进「默认根目录名」，名字留在预设名框里。</summary>
+    public void ApplyRootNamePreset(MantisZip.Core.Utils.FileNameTemplatePreset? preset)
+    {
+        if (preset is null) return;
+
+        RootNamePresetName = preset.Name;
+        if (!string.Equals(CompressRootName, preset.Template, StringComparison.Ordinal))
+            CompressRootName = preset.Template;
+    }
+
+    /// <summary>
+    /// 设置页「存为预设」：用预设名框 + 当前「默认根目录名」写回设置（同名覆盖，上限 20 条）。
+    /// 预设是全应用共享的库数据（压缩对话框也用同一份），所以立即持久化，不跟窗口「取消」回滚。
+    /// </summary>
+    public void SaveRootNamePreset()
+    {
+        var template = CompressRootName?.Trim() ?? "";
+        if (template.Length == 0)
+        {
+            RootNamePresetMessage = LocalizationManager.T("Compress_FileNameTemplate_EmptyResult");
+            IsRootNamePresetMessageError = true;
+            return;
+        }
+
+        var name = string.IsNullOrWhiteSpace(RootNamePresetName) ? template : RootNamePresetName!.Trim();
+        var overwriting = _settings.RootNamePresets.Any(
+            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (!_settings.AddRootNamePreset(new MantisZip.Core.Utils.FileNameTemplatePreset(name, template)))
+        {
+            RootNamePresetMessage = LocalizationManager.T(
+                "Compress_FileNameTemplate_PresetLimit", AppSettings.MaxRootNamePresets);
+            IsRootNamePresetMessageError = true;
+            return;
+        }
+
+        _settings.Save();
+        ReloadRootNamePresets();
+        RootNamePresetName = name;
+        RootNamePresetMessage = LocalizationManager.T(
+            overwriting ? "Compress_FileNameTemplate_PresetUpdated" : "Compress_FileNameTemplate_PresetSaved",
+            name);
+        IsRootNamePresetMessageError = false;
+    }
+
+    /// <summary>设置页「删除」：删掉预设名框里那条根名预设并立即持久化。</summary>
+    public void DeleteRootNamePreset()
+    {
+        var name = RootNamePresetName?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        if (!_settings.RemoveRootNamePreset(name)) return;
+
+        _settings.Save();
+        ReloadRootNamePresets();
+        RootNamePresetMessage = null;
+        IsRootNamePresetMessageError = false;
     }
 
     public string CompressConflictActionText => LocalizationManager.T("Settings_Compress_ConflictAction");
@@ -1515,6 +1601,7 @@ public partial class SettingsWindowViewModel : ObservableObject
         // 包内根目录四态默认值（越界值在 SetSelectedOptions 里回退到第一项）
         CompressRootMode = _settings.CompressRootMode.ToString();
         CompressRootName = _settings.CompressRootName;
+        ReloadRootNamePresets();
         ExtractRootMode = _settings.ExtractRootMode.ToString();
         SmartExtractRootMode = ArchiveRootPolicy.NormalizeSmartExtractMode(_settings.SmartExtractRootMode).ToString();
 
@@ -2019,6 +2106,7 @@ public partial class SettingsWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(FileNameTemplateSeparateText));
         OnPropertyChanged(nameof(FileNameTemplateRowHintText));
         OnPropertyChanged(nameof(FileNameTemplatePresetHintText));
+        OnPropertyChanged(nameof(RootNamePresetHintText));
         OnPropertyChanged(nameof(FileNameTemplateInsertText));
         OnPropertyChanged(nameof(FileNameTemplateInsertTipText));
         OnPropertyChanged(nameof(CompressConflictActionText));

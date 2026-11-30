@@ -191,27 +191,50 @@
                           CornerRadius="{DynamicResource BorderRadius}" Padding="{DynamicResource SpacingSmThk}" Background="{DynamicResource ThemeSurfaceBgBrush}">
                     <StackPanel Spacing="{DynamicResource SpacingXs}">
                       <TextBlock Text="{Binding CompressRootModeText}" FontWeight="SemiBold" />
-                      <!-- 包内根目录 + 默认根名同一行，各占一半宽度（v0.5.8 标签精简后不再需要 240px） -->
-                      <Grid ColumnDefinitions="*,*" ColumnSpacing="{DynamicResource SpacingSm}">
-                        <ComboBox Grid.Column="0" ItemsSource="{Binding CompressRootModeOptions}"
-                                  SelectedItem="{Binding SelectedCompressRootModeOption}"
-                                  HorizontalAlignment="Stretch"
-                                  ToolTip.Tip="{Binding CompressRootModeText}">
-                          <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                              <TextBlock Text="{Binding Display}" />
-                            </DataTemplate>
-                          </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <!-- 默认根名：出厂值 {parent}（单源取上级目录名、多选取公共父目录名）；留空 = 按压缩包文件名去扩展名推导；可填占位符（{name}/{parent}/{date}/{datetime}/{archive}） -->
-                        <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource SpacingXs}">
-                          <TextBlock Grid.Column="0" Text="{Binding CompressRootNameText}" VerticalAlignment="Center" />
-                          <TextBox Grid.Column="1" Text="{Binding CompressRootName}"
-                                   ToolTip.Tip="{Binding CompressRootNameHintText}"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   Background="{DynamicResource ThemeWindowBgBrush}"
-                                   BorderBrush="{DynamicResource ThemeBorderBrush}" />
-                        </Grid>
+                      <!-- 四态下拉：宽度对齐本页其它单选项（240 靠左），不再与根名挤在同一行 -->
+                      <ComboBox ItemsSource="{Binding CompressRootModeOptions}"
+                                SelectedItem="{Binding SelectedCompressRootModeOption}"
+                                Width="240" HorizontalAlignment="Left"
+                                ToolTip.Tip="{Binding CompressRootModeText}">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate>
+                            <TextBlock Text="{Binding Display}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <!-- 默认根名一行：标签 + 输入框 + 插入占位符 + 预设选择器。
+                           四项同行是因为它们都在操作同一个值（改模板 / 插 token / 存读预设），
+                           分成两行会让人以为预设是另一件事。本页可用宽度 620 够放下。 -->
+                      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{DynamicResource SpacingXs}">
+                        <TextBlock Grid.Column="0" Text="{Binding CompressRootNameText}" VerticalAlignment="Center" />
+                        <!-- 出厂值 {parent}（单源取上级目录名、多选取公共父目录名）；留空 = 按压缩包文件名去扩展名推导；
+                             可填占位符（{name}/{parent}/{date}/{datetime}/{archive}），非法模板在压缩设置窗里被拦下 -->
+                        <TextBox Grid.Column="1" x:Name="CompressRootNameBox" Text="{Binding CompressRootName}"
+                                 ToolTip.Tip="{Binding CompressRootNameHintText}"
+                                 MinHeight="{DynamicResource ControlHeightSm}"
+                                 Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                 Background="{DynamicResource ThemeWindowBgBrush}"
+                                 BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                        <!-- 插入占位符：按 RootName 那 5 个 token 生成菜单（没有 {ext}/{seq}），与压缩设置窗同一个控件 -->
+                        <controls:PlaceholderInsertButton Grid.Column="2"
+                                                          Placeholders="RootName"
+                                                          TargetTextBox="{Binding #CompressRootNameBox}"
+                                                          Content="{Binding FileNameTemplateInsertText}"
+                                                          ToolTip.Tip="{Binding FileNameTemplateInsertTipText}" />
+                        <!-- 根名预设：与文件名模板预设是两份独立的库，但共用同一个只懂名字+模板的控件 -->
+                        <controls:TemplatePresetPicker Grid.Column="3"
+                                                       MinWidth="150"
+                                                       Presets="{Binding RootNamePresetOptions}"
+                                                       PresetName="{Binding RootNamePresetName, Mode=TwoWay}"
+                                                       WatermarkKey="Compress_FileNameTemplate_PresetName"
+                                                       Message="{Binding RootNamePresetMessage}"
+                                                       IsMessageError="{Binding IsRootNamePresetMessageError}"
+                                                       Tag="RootName"
+                                                       ToolTip.Tip="{Binding RootNamePresetHintText}"
+                                                       PresetSelected="OnRootNamePresetSelected"
+                                                       SaveRequested="OnRootNamePresetSaveRequested"
+                                                       DeleteRequested="OnRootNamePresetDeleteRequested"
+                                                       MessageDismissed="OnRootNamePresetMessageDismissed" />
                       </Grid>
                       <TextBlock Text="{Binding CompressRootNameHintText}"
                                  Foreground="{DynamicResource ThemeTextSecondaryBrush}"
