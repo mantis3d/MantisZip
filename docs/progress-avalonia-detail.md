@@ -6,6 +6,25 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-11-30（下午）** — 进度窗视图五档归并 + 五档全部卡片化 + 独立总进度条删除（批 2 完成）
+
+- **Purpose**：批 2「五档统一」。批 1 只让完整档有底纹，极简/标准/详细三档仍靠独立总进度条；本批把三档也做成卡片行，独立总条彻底删掉，并顺手把「视图切换」与「信息量分级」两套互不相干的单选合并成五档。
+- **ProgressDetailLevel 的取法**：`get => FromPair(_contentMode, _infoDensity)`、`set` 展开成一对后通知三处（`DetailLevel` / `ContentMode` / `InfoDensity`）+ `NotifyDisplayProperties()`。**故意保留两维度是内部真身**，因为 68 处既有测试与全部派生属性（`IsSimpleMode` / `IsMediumDensity` …）都读它们；投影写法让老代码路径直接改旧属性也不失步。
+- **迁移策略**：`AppSettings.ProgressDetailLevel` 默认 `""`，`ParseDetailLevel(stored, legacyMode, legacyDensity)` 先试新字段、失败再按旧两字段 `FromPair`。旧两字段**继续写**（回滚到旧版本时档位仍读得回来）。4 个被丢弃的组合映射：`Simple+Full → Standard`、`Detailed+Minimal → Detailed`、`List+Minimal/Medium → List`。
+- **Row 1 布局纠正**：计划 §2.10 写 `Grid ColumnDefinitions="*,Auto,*"`，真机实现发现星列宽 =(总宽−中列宽)/2 —— 五档实测 470px 把右列压到 150px，而冲突下拉 `MinWidth=132` + 标签约 60px = 195px，于是压进中格、`l0-default.png` 里「列表」与「冲突时:」糊在一起。改 `WrapPanel` + `ItemsAlignment="Center"`：按整行宽度测量，800 宽合计约 680px 仍一行，500 宽时冲突下拉整块折到第二行。另加 `RadioButton.levelRadio`（`Padding=4,0` / `MinHeight=0` / `FontSize=12`），否则五档自身就吃满一行。
+- **轻量三档为什么用 `UniformGrid`**：三档卡数 3/8/9 且要求**平分整行**（底纹才读得出一根进度条），`WrapPanel` 会按内容宽堆在左边。`UniformGrid` 跳过 `IsVisible=false` 的子项、不占列位（反编译 `UpdateRowsAndColumns` / `ArrangeOverride` 确认），所以一组 10 张卡 + 不同 `Columns` 就出三种形态。
+- **500 宽的真 bug**：`UniformGrid` 按列宽分配、无视 `MinWidth`，但 `Button.statCard` 的 `MinWidth=72` 会把列撑开 —— 8 列 × 72 = 576px > 可用宽，卡片横向溢出、相邻卡文字互相盖住（`n500-standard.png` 第一版可见）。修法 = `Window.Styles` 加 `UniformGrid.liteCards > Button.statCard { MinWidth: 0 }`。
+- **扫描态规范**：轻量档第 1 张卡标题变「已发现」、数值变已发现数、副行变已扫描大小，其余四张（已处理/总数量/速度/并行）一律写 `—` —— 此期这些数字没意义，写 0 会被读成「已完成」。
+- **底部两块的重构**：`ShowFooterRow => !ShowLiteCards`、`ShowTerminalSummary => HasCompletionStats && !ShowLiteCards`；`ShowFileCountInFooter` / `ShowScanCountInFooter` 用 **`IsListLevel`** 而不是 `!IsFullDensity` —— 完整档有「压缩包」卡、轻量三档整条不显示，只有列表档 8 张卡里没有「压缩包」卡、扫描期也没有「扫描」卡，才需要这处兜底，否则列表档扫描期用户会以为卡死。
+- **删掉的成员**：`ShowChannelMetaRow` / `ShowChannelMetaSeparator` / `ShowSpeedMetaSeparator` / `ShowCompletionCompressedMeta` / `ShowLiteCompletionRow` / `ShowFileCountInLabelRow` / `ShowScanCountInLabelRow`（后两个是真删，`IsListLevel` 版本接管）。
+- **真机取证方法**：五档各起一个进程（直接改 `%LOCALAPPDATA%\MantisZip\settings.json` 的 `ProgressDetailLevel` 再启动），避免「点单选 → 5 秒自动关闭倒计时」把循环中途的窗口弄没；抓图后恢复 settings 原文。
+- **踩坑**：
+  - `edit`/`write` 工具的临时目录是 `E:\Users\Admin\AppData\Local\Temp`，`$env:TEMP` 是 `C:\Users\Admin\AppData\Local\Temp`（本仓在 E: 盘）⇒ 脚本必须显式写到 `$env:TEMP` 绝对路径。
+  - **按 `Contains('<StackPanel Grid.Column="1"')` 找锚点会误伤批处理行**（那里也有同字符串）⇒ 一次替换把批处理行模板的 `<StackPanel Grid.Column="1" VerticalAlignment="Center">` 改成裸 `<StackPanel`，`AVLN1001` 才暴露。教训：**多行 XAML 改块一律用「行号定位 + List 重建」**，字符串锚点只用于唯一性可证明的单行。
+  - here-string 不能与表达式拼接（`$x = $a + @'…'@` 报 `"<"运算符保留供将来使用`），结束符 `'@` 必须顶格。
+  - 新加 `TextBlock` 忘了自带 `IsVisible` 会让 `ProgressWindowXamlTests` 的「空串隐藏」断言失败 —— 外层容器可见性管不到子项。
+- **验证**：`-Task build -Target avalonia` 0 警告 / `-Task test -Target ui-tests` 全绿（1059 例：1055 通过 / 3 跳过 / 0 失败）/ `-Task check` 12 项守卫全过 / `-Task i18n` 1567 key 三语一致。
+- **真机数字**：802 宽下极简 506 / 标准 506 / 详细 443 / 完整 499 / 列表 634 px；500 宽下标准 546（8 张仍一行）、完整 453（13 张换行成三行）。
 **2026-11-30** — 进度窗「完整」档卡片行改成底纹进度条（批 1 完成）
 
 - **用户指令（原文）**：m26530「开工吧」→ m26835「继续」。

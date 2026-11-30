@@ -368,6 +368,11 @@ public class AppSettings
     public string ProgressContentMode { get; set; } = "detailed";
     /// <summary>进度窗口信息量分级持久化（"minimal"/"medium"/"full"；默认 "full"，2026-11-08 按用户配置固化）。</summary>
     public string ProgressInfoDensity { get; set; } = "full";
+    /// <summary>
+    /// 进度窗口视图档位持久化（"minimal"/"standard"/"detailed"/"full"/"list"；空串 = 老配置，由两个旧字段反推）。
+    /// 五档取代了原先「内容模式 + 信息量分级」两套单选（issue #81 第 2 条）。
+    /// </summary>
+    public string ProgressDetailLevel { get; set; } = "";
     /// <summary>进度窗口宽度持久化（像素；默认 800，窗口 MinWidth=500 兜底）。</summary>
     public double ProgressWindowWidth { get; set; } = 800;
 

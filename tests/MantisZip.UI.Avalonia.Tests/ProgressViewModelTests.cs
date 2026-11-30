@@ -1906,9 +1906,20 @@ public class ProgressViewModelTests
                      "StatsAfterLabel", "StatsAfterSize", "StatsAfterCount",
                      "StatsRatioLabel", "StatsRatioValue", "StatsRatioDetail",
                      "HasStatsCompression", "ShowStatsTotalSizeCard",
-                     "ShowFileCountInLabelRow",
+                     // 底部合并行（T7：段 2 / 进度标签行 / 独立总条 / 时间行四块合并成一行）
+                     "ShowFooterRow", "ShowFileCountInFooter", "ShowScanCountInFooter",
                      // 「扫描」统计卡（扫描阶段其它卡都还没数据，这张卡填住卡片行）
-                     "ScanCardLabel", "ScanCardCount", "ScanCardSize", "ShowScanCountInLabelRow",
+                     "ScanCardLabel", "ScanCardCount", "ScanCardSize",
+                     // 轻量三档卡片行（T15：3 / 8 / 9 张，同一组 10 张卡按档显隐）
+                     "ShowLiteCards", "ShowLiteWideCards", "ShowLiteParallelCard", "ShowLiteDetailCards",
+                     "LiteColumns", "IsLiteScanning",
+                     "LitePercentLabel", "LitePercentValue", "LitePercentSubValue",
+                     "LiteElapsedLabel", "LiteElapsedValue", "LiteRemainLabel", "LiteRemainValue",
+                     "LiteProcessedLabel", "LiteProcessedValue",
+                     "LiteTotalCountLabel", "LiteTotalCountValue",
+                     "LiteTotalSizeLabel", "LiteTotalSizeValue",
+                     "LiteSpeedLabel", "LiteSpeedValue",
+                     "LiteParallelValue", "LiteSkippedValue", "LiteFailedValue",
                  })
         {
             Assert.NotNull(type.GetProperty(name));
@@ -1923,18 +1934,19 @@ public class ProgressViewModelTests
         vm.SetCurrentBatchItem(1);
         vm.SetProgress(new ArchiveProgress { PercentComplete = 10, ProcessedFiles = 1, TotalFiles = 4 });
 
-        // 完整档：统计卡「压缩包」与其它卡并列，进度标签行不再重复「压缩包 2/2」
+        // 完整档：统计卡「压缩包」与其它卡并列，底部合并行不再重复「压缩包 2/2」
         vm.InfoDensity = ProgressInfoDensity.Full;
-        Assert.False(vm.ShowFileCountInLabelRow);
+        Assert.False(vm.ShowFileCountInFooter);
         Assert.True(vm.HasStatsArchive);
         // 行 2 = 当前档案序号（纯数字，与其它卡的「数量」行同构），行 3 = 档案总数（"共 N 个"）
         Assert.Equal("2", vm.StatsArchiveCurrent);
         Assert.Equal(LocalizationManager.T("Progress_Stats_ArchiveTotal", 2), vm.StatsArchiveTotal);
         Assert.Contains("2", vm.StatsArchiveTotal, StringComparison.Ordinal);
 
-        // 少/中档：卡片区整体隐藏，同一份信息合并进进度标签行（与百分比同一行）
-        vm.InfoDensity = ProgressInfoDensity.Medium;
-        Assert.True(vm.ShowFileCountInLabelRow);
+        // 列表档：卡片行只剩过滤与三张只读卡，压缩包序号回到底部合并行
+        vm.ContentMode = Models.ProgressContentMode.List;
+        vm.InfoDensity = ProgressInfoDensity.Full;
+        Assert.True(vm.ShowFileCountInFooter);
         Assert.Contains("2/2", vm.FileCountText, StringComparison.Ordinal);
     }
 
@@ -1948,14 +1960,17 @@ public class ProgressViewModelTests
     }
 
     [Fact]
-    public void ShowFileCountInLabelRow_HiddenWhileScanning()
+    public void ShowFileCountInFooter_HiddenWhileScanning()
     {
         var vm = new ProgressViewModel();
-        vm.InfoDensity = ProgressInfoDensity.Medium;
+        vm.ContentMode = Models.ProgressContentMode.List;
+        vm.InfoDensity = ProgressInfoDensity.Full;
         vm.SetProgress(new ArchiveProgress { Phase = ArchivePhase.Scanning, TotalFiles = 3 });
 
         Assert.True(vm.HasScanCount);
-        Assert.False(vm.ShowFileCountInLabelRow);
+        Assert.False(vm.ShowFileCountInFooter);
+        // 列表档扫描期必须由「已发现」接住，否则用户看到的是空白底部行
+        Assert.True(vm.ShowScanCountInFooter);
     }
 
     [Fact]
@@ -1970,8 +1985,8 @@ public class ProgressViewModelTests
         // 行 2 = 已发现文件数（与其它卡的「数量」行同构），行 3 = 已扫描字节
         Assert.Equal("12", vm.ScanCardCount);
         Assert.NotEqual("—", vm.ScanCardSize);
-        // 完整档：卡片已承担扫描信息，进度标签行不再重复「已发现 12 个文件」
-        Assert.False(vm.ShowScanCountInLabelRow);
+        // 完整档：卡片已承担扫描信息，底部合并行不再重复「已发现 12 个文件」
+        Assert.False(vm.ShowScanCountInFooter);
     }
 
     [Fact]
@@ -1986,13 +2001,14 @@ public class ProgressViewModelTests
     }
 
     [Fact]
-    public void ScanCard_LabelRowUsedInCompactDensities_AndClearedWhenPhaseLeavesScanning()
+    public void ScanCard_FooterUsedInListMode_AndClearedWhenPhaseLeavesScanning()
     {
         var vm = new ProgressViewModel();
-        vm.InfoDensity = ProgressInfoDensity.Medium;
+        vm.ContentMode = Models.ProgressContentMode.List;
+        vm.InfoDensity = ProgressInfoDensity.Full;
         vm.SetProgress(new ArchiveProgress { Phase = ArchivePhase.Scanning, TotalFiles = 7, ScannedBytes = 1024 });
-        // 少/中档没有卡片区，同一份信息回到进度标签行
-        Assert.True(vm.ShowScanCountInLabelRow);
+        // 列表档没有「扫描」卡，同一份信息回到底部合并行
+        Assert.True(vm.ShowScanCountInFooter);
 
         vm.SetProgress(new ArchiveProgress { Phase = ArchivePhase.Compressing, PercentComplete = 5, TotalFiles = 7 });
         Assert.False(vm.HasScanCount);

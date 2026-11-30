@@ -67,9 +67,11 @@ public class ProgressWindowXamlTests
         var window = new ProgressWindow("test");
         window.Show();
 
-        var archives = window.FindControl<TextBlock>("MediumCompletionArchives");
-        var speed = window.FindControl<TextBlock>("MediumCompletionSpeed");
-        var compressed = window.FindControl<TextBlock>("MediumCompletionCompressed");
+        // 2026-11-30（批 2 T7）：原「中档单行」MediumStatsPanel 已随五档归并删除，
+        // 终态三项改由底部「终态汇总行」承担（TerminalCompletion*）。
+        var archives = window.FindControl<TextBlock>("TerminalCompletionArchives");
+        var speed = window.FindControl<TextBlock>("TerminalCompletionSpeed");
+        var compressed = window.FindControl<TextBlock>("TerminalCompletionCompressed");
         Assert.NotNull(archives);
         Assert.NotNull(speed);
         Assert.NotNull(compressed);

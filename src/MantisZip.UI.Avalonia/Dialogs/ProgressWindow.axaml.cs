@@ -66,8 +66,11 @@ public partial class ProgressWindow : Window
         // 应用上次持久化的显示偏好（内容模式 / 信息量分级；首次使用为默认 详细 / 完整）。
         // 须在 ApplyInfoDensity() 之前写入 VM——该调用按 InfoDensity 计算批列表高度。
         var displaySettings = AppSettings.Load();
-        _vm.ContentMode = ProgressDisplayModeParser.ParseContentMode(displaySettings.ProgressContentMode);
-        _vm.InfoDensity = ProgressDisplayModeParser.ParseDensity(displaySettings.ProgressInfoDensity);
+        // 五档优先；老配置（ProgressDetailLevel 为空）由两个旧字段反推，升级后档位不跳变。
+        _vm.DetailLevel = ProgressDisplayModeParser.ParseDetailLevel(
+            displaySettings.ProgressDetailLevel,
+            displaySettings.ProgressContentMode,
+            displaySettings.ProgressInfoDensity);
 
         // 图钉初始状态（设置 → 外观 → 进度窗口 →「默认钉住」）。
         // 这里只写初始值：失败 / 测试流 / 批处理行失败的自动压钉在 VM 内单向生效，不受本项影响。
@@ -717,57 +720,30 @@ public partial class ProgressWindow : Window
     //  Content Mode / Info Density（顶部切换区）
     // ════════════════════════════════════════════
 
-    // 内容模式三选：仅切换 VM 枚举属性，派生可见性（IsSimpleMode/IsDetailedMode/IsListMode）由 VM 集中通知。
-    // 处理器内二次校验 IsChecked——RadioButton 取消勾选时也会触发 Click，直接赋值会误重置模式。
+    // 视图五档：写 VM.DetailLevel（内部展开成「内容模式 + 信息量分级」一对，既有派生属性全部继续工作），
+    // 立即重排批处理列表高度并持久化。
+    // 处理器内二次校验 IsChecked —— RadioButton 取消勾选时也会触发 Click，直接赋值会误重置档位。
 
-    private void ModeFullPathRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (ModeFullPathRadio.IsChecked == true)
-        {
-            _vm.ContentMode = Models.ProgressContentMode.Simple;
-            SaveDisplayPreferences();
-        }
-    }
+    private void LevelMinimalRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelMinimalRadio, Models.ProgressDetailLevel.Minimal);
 
-    private void ModeDirOnlyRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (ModeDirOnlyRadio.IsChecked == true)
-        {
-            _vm.ContentMode = Models.ProgressContentMode.Detailed;
-            SaveDisplayPreferences();
-        }
-    }
+    private void LevelStandardRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelStandardRadio, Models.ProgressDetailLevel.Standard);
 
-    private void ModeNameOnlyRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (ModeNameOnlyRadio.IsChecked == true)
-        {
-            _vm.ContentMode = Models.ProgressContentMode.List;
-            SaveDisplayPreferences();
-        }
-    }
+    private void LevelDetailedRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelDetailedRadio, Models.ProgressDetailLevel.Detailed);
 
-    // 信息量分级三选：赋值 VM 枚举后立即重排（行距 + 批处理列表高度），并持久化用户选择。
-    private void DensityCompactRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DensityCompactRadio.IsChecked != true) return;
-        _vm.InfoDensity = Models.ProgressInfoDensity.Minimal;
-        ApplyInfoDensity();
-        SaveDisplayPreferences();
-    }
+    private void LevelFullRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelFullRadio, Models.ProgressDetailLevel.Full);
 
-    private void DensityNormalRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DensityNormalRadio.IsChecked != true) return;
-        _vm.InfoDensity = Models.ProgressInfoDensity.Medium;
-        ApplyInfoDensity();
-        SaveDisplayPreferences();
-    }
+    private void LevelListRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelListRadio, Models.ProgressDetailLevel.List);
 
-    private void DensityLooseRadio_Click(object? sender, RoutedEventArgs e)
+    /// <summary>五档分段共用的切换逻辑（取消勾选也触发 Click ⇒ 必须二次校验 IsChecked）。</summary>
+    private void SelectLevel(RadioButton radio, Models.ProgressDetailLevel level)
     {
-        if (DensityLooseRadio.IsChecked != true) return;
-        _vm.InfoDensity = Models.ProgressInfoDensity.Full;
+        if (radio.IsChecked != true) return;
+        _vm.DetailLevel = level;
         ApplyInfoDensity();
         SaveDisplayPreferences();
     }
@@ -779,6 +755,8 @@ public partial class ProgressWindow : Window
     private void SaveDisplayPreferences()
     {
         var s = AppSettings.Load();
+        s.ProgressDetailLevel = ProgressDisplayModeParser.ToSetting(_vm.DetailLevel);
+        // 旧两字段继续写（只写不读）：万一回滚到旧版本，档位仍然读得回来。
         s.ProgressContentMode = ProgressDisplayModeParser.ToSetting(_vm.ContentMode);
         s.ProgressInfoDensity = ProgressDisplayModeParser.ToSetting(_vm.InfoDensity);
         s.Save();
@@ -792,10 +770,15 @@ public partial class ProgressWindow : Window
     /// </summary>
     private void ApplyInfoDensity()
     {
-        // 批处理列表可视行数：Minimal 5 行 / Medium 8 行 / Full 11 行（行高基准 = ControlHeightMd）
+        // 批处理列表可视行数：Minimal 5 行 / Medium 8 行 / Full 11 行（行高基准 = ControlHeightMd）。
+        // 五档里「极简 / 标准 / 详细 / 完整 / 列表」分别落到 5 / 8 / 8 / 11 / 11。
         double rowHeight = GetResourceDouble("ControlHeightMd", fallback: 32);
-        double rows = _vm.InfoDensity == Models.ProgressInfoDensity.Minimal ? 5
-            : (_vm.InfoDensity == Models.ProgressInfoDensity.Full ? 11 : 8);
+        double rows = _vm.InfoDensity switch
+        {
+            Models.ProgressInfoDensity.Minimal => 5,
+            Models.ProgressInfoDensity.Full => 11,
+            _ => 8,
+        };
         BatchFileList.MaxHeight = rowHeight * rows;
     }
 

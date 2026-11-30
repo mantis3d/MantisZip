@@ -336,7 +336,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 | 📦 压缩包 | `_statsArchiveCurrent` / `_statsArchiveTotal` | 批处理区表头已有「3 个压缩包」（`BatchCountText`，`ProgressWindow.axaml:78`） |
 | ✅ 已处理 | `_statsProcessed = p.ProcessedFiles`（`:1468`） | **含跳过与出错**，与「已完成」口径打架；且列表本身就在显示进度 |
 | 📥 暂存 | `_statsStagedBytes`（仅 7z solid 批量解压） | 解压专属，压缩流程恒为空 |
-| 🗜 压缩前 / 压缩后 / 压缩率 | `_statsTotalBytes` / `_statsCompressed` | 属 #76 范畴（用户「要再想想」），列表档不放 |
+| 🗜 压缩前 / 压缩后 / 压缩率 | `_statsTotalBytes` / `_statsCompressed` | **常驻**（2026-11-30 去掉 #76 开关），列表档不放 |
 | 📏 总大小 | `_statsTotalBytes = p.TotalBytes`（`:1478`） | **保留** —— 挪成「全部」卡的第三行（`41.76 MB`） |
 
 **为什么留下的三张只读卡是这三张**：
@@ -507,7 +507,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 
 **注意「总大小 / 压缩前 / 压缩后」三张的排列是反的**（数量位放大小、大小位放条目数）—— 因为这三张的主信息就是字节数，压在第一行才算视觉重心。这跟列表档「全部」卡（`41.76 MB` 在第三行）不一致，但两张卡在**不同档位**，永远不会同屏，可以接受。若要严格统一，把它们也改成「1,248 个 / 41.76 MB」，实施时按真机观感决定。
 
-**新增第七张卡「压缩前」**：`#76`（三项统计）本来要把「总大小」换成「压缩前 / 压缩后 / 压缩率」三张。既然第四轮已把「压缩后」「压缩率」当常驻卡，这里补齐「压缩前」，`#76` 开关就退化成「显示 / 隐藏这三张」而不是「替换总大小」—— 卡数从 10 变 13 是固定的。**这条与 §七-10 的 `#76` 换行冲突是同一个问题**（13 张卡必然折行），见下。
+**新增第七张卡「压缩前」**：`#76`（三项统计）本来要把「总大小」换成「压缩前 / 压缩后 / 压缩率」三张。**2026-11-30 用户拍板：去掉 `#76` 开关，三张卡常驻。** 于是卡数从 10 变 13 是固定的，「总大小」与「压缩前」靠 `ShowStatsTotalSizeCard` 互斥（有压缩数据时前者让位）。**13 张卡必然折行**（984px vs 可用 718px），已评估接受。
 
 **⚠️ 已知冲突：13 张卡在 800 宽放不下**
 
@@ -551,7 +551,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 | # | 任务 | 落点 | 码时 |
 |---|---|---|---|
 | T10 | 抽卡片 `ControlTheme` / `DataTemplate`：让只读卡与可点卡共用同一套三行度量（`MinWidth=72`），只靠 `IsHitTestVisible` 区分。**现状是 10 张卡逐字复制，每块 28-31 行、共约 290 行，`MinWidth="80"` 重复 10 次** | `Dialogs/ProgressWindow.axaml:711-1002` | 1.5h |
-| T16 | 完整档卡片补第三行分母（§2.12）：13 张卡统一「标题 / 数量 / 大小」；新增「压缩前」卡；`#76` 退化为显示 / 隐藏这三张 | 同上 + `ViewModels/ProgressViewModel.cs` | 1.75h |
+| T16 | 完整档卡片补第三行分母（§2.12）：13 张卡统一「标题 / 数量 / 大小」；新增「压缩前 / 压缩后 / 压缩率」三张常驻卡（无开关） | 同上 + `ViewModels/ProgressViewModel.cs` | 1.75h |
 | T5 | 卡片压进一行：`MinWidth` 80 → 72 + 四档字号下调（§2.4） | 卡片模板 | 1h |
 | T3 | 卡片行 `StackPanel` → `WrapPanel`，用 `ItemSpacing="{DynamicResource SpacingXxs}"` + `LineSpacing="{DynamicResource SpacingXs}"` | `:711-713` | 0.5h |
 | T1 | 新建 `Converters/ProgressFillBrushConverter.cs`（`IMultiValueConverter`）：入参 `[PercentComplete, IsIndeterminate, StatusKind]` → 4-stop `LinearGradientBrush`；六态见 §2.2 | 🆕 `src/MantisZip.UI.Avalonia/Converters/` | 1h |
@@ -700,12 +700,12 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 
 - **按压缩包状态分段着色**（`progress-bar-segments.md` 的 `SegmentProgressBar`）—— 用户 2026-11-27 决定先不做，**已排到 v0.5.10**（见 `docs/PLAN.md`）。
 - **不确定态滚动动画** —— 见 §2.3，需要再加。
-- **issue #81 的 A（紧急修复）/ B（信息去重）/ D（#76 三卡）三块** —— 各自单独排期；本计划只做底纹、溢出与视图切换（C）。
+- **issue #81 的 A（紧急修复）/ B（信息去重）两块** —— 各自单独排期；本计划只做底纹、溢出与视图切换（C），#76 三项统计已并入（批 1 完成）。
 - **`progress-bar-segments.md` 里「`DragDropService` 失败路径补状态上报」** —— 与本计划无关，留给该计划。
 - **5000 条播种上限放宽**（`MaxSeedEntryCount`）—— 超过 5000 条一条行都不建（`CompressFlow.cs:377` / `ExtractFlow.cs:426`），列表与过滤都无从谈起。是否退化成「只播异常项 + 最后 N 条」需单独决策，不在本计划。
 - **文件名搜索框 / 按大小排序 / 多选交叉过滤** —— 原型评估时已排除（见 `progress-entry-filter.html` 侧栏末节）。
 - **13 张卡压进一行** —— 数学上做不到（984px vs 可用 718px），卡片压到 52px 又会让「41.76 MB」截断。**接受完整档折行**（§2.12）。
-- **`#76` 三项统计的三张卡** —— 第四轮已把「压缩前 / 压缩后 / 压缩率」当常驻卡放进完整档（§2.12），`#76` 开关退化成显示 / 隐藏这三张；开关本身的取舍仍等 D 项拍板。
+- ~~`#76` 三项统计的三张卡~~ —— **2026-11-30 已定：去掉开关，「压缩前 / 压缩后 / 压缩率」三张常驻**（§2.12）。本条移出范围外。
 - **一次做完整个计划（18 个任务一个大提交）** —— 用户 2026-11-28 拍板「按批次做」（§3.4），切成 3 个可交付批次 + 1 次全量取证。
 
 ## 六、风险
@@ -746,7 +746,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 | 7 | 五档标签措辞 | **极简 / 标准 / 详细 / 完整 / 列表** + 「完整 \| 列表」之间 1px 分隔线 |
 | 8 | 列表档「已处理 742」还是总大小 | **总大小** —— 「已处理 742」含跳过与出错，与「已完成 7」口径打架 |
 | 9 | 初始是否默认选中「全部」 | **是**（否则列表显示全部却无卡高亮，像坏了） |
-| 10 | `#76` 三项统计与一行冲突 | **部分消解**：已把「压缩前 / 后 / 率」当常驻卡（§2.12），开关退化为显示 / 隐藏；**13 张卡折行已评估接受**。D 项去留仍待拍板（不阻塞本计划） |
+| 10 | `#76` 三项统计与一行冲突 | **已定**（2026-11-30）：去掉 `#76` 开关，「压缩前 / 后 / 率」三张常驻（§2.12）；13 张卡折行已评估接受 |
 | 11 | 状态行下方「操作说明行」归属 | **本计划不做** —— 真机那个 `OperationNoteText` 是删除流程专用（压缩 / 解压在 `ShowOperationNote` 恒 false），塞状态提示会顶掉删除文案 |
 | 12 | 500 宽怎么处理 | **卡片按可用宽平分**（每张约 54px）+ 字号降一档，不折行（§2.4、T17） |
 | 13 | 轻量档要不要也放卡片 | **要** —— 五档统一底纹 + 卡片，独立总条彻底删除（§2.11） |
@@ -760,7 +760,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 **仍待定（不阻塞开工）**：
 
 1. **「总大小 / 压缩前 / 压缩后」三张卡的排列要不要跟其他卡统一**（§2.12）—— 现在这三张是「数量位放大小、大小位放条目数」（主信息压在第二行），与其他十张相反。按真机观感定。
-2. **`#76` 三项统计开关的最终去留**（D 项）—— 与本计划解耦了，但若 D 项决定要三张独立卡，需回来看卡片行高度。
+
 
 ## 八、决策记录
 
@@ -824,7 +824,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 | 批次 | 状态 | 提交 | 门禁（build / test / 真机 / 文档） | 备注 |
 |---|---|---|---|---|
 | 批 1 完整档视觉改造 | ✅ 已完成（2026-11-30） | 见下方「批 1 实施记录」 | build ✅ 0 警告 / test ✅ 全绿（+18 转换器例 +3 VM 例）/ 真机 ✅ 10 帧（进行中 24% + 完成态满宽）/ 文档 ✅ 规则 3 双档 + 本表 | 前置：无；**中间态有意保留**（三档仍靠独立总条，批 2 删） |
-| 批 2 五档统一 | ⏸ 等待排期 | — | — | 前置：批 1 |
+| 批 2 五档统一 | ✅ 已完成（2026-11-30） | 见下方「批 2 实施记录」 | build ✅ 0 警告 / test ✅ 全绿（+6 迁移例）/ 真机 ✅ 五档 + 500 宽各 1 帧 / 文档 ✅ 规则 3 双档 + 本表 | 前置：批 1；独立总条已整块删除，五档全部只有卡片行底纹 |
 | 批 3 列表过滤与窄窗 | ⏸ 等待排期 | — | — | 前置：批 1 / 批 2 |
 | 收尾 T9 真机全量取证 | ⏸ 等待排期 | — | — | 前置：批 3 |
 
@@ -835,7 +835,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 | 任务 | 落点 | 实际做法与偏差 |
 |---|---|---|
 | T10 | 🆕 `Controls/StatCard.cs`（约 330 行） | **放弃 `ControlTheme`/`DataTemplate`，改「构造函数搭视觉树 + 类名驱动样式」**：自定义命名空间的模板选择器失败模式是运行期控件完全不可见，类名写法编译期即可验证。`StyleKeyOverride => typeof(Button)` 以继承全局 Button 模板；画刷解析吸收原 `DashBrushConverter` 的破折号语义。 |
-| T16 | `ProgressViewModel.cs` + 卡片区 | 13 张卡三行；新增「压缩前 / 压缩后 / 压缩率」三张（`📥` `📤` `🗜`）；`ShowStatsTotalSizeCard` 让「总大小」与「压缩前」互斥；`#76` 退化为显示 / 隐藏三张。**偏差**：新增 11 个 VM 属性 + 2 个集中通知方法（`NotifyCompressionStatCards` / `NotifyArchiveCard`，共 7 处调用点）。 |
+| T16 | `ProgressViewModel.cs` + 卡片区 | 13 张卡三行；新增「压缩前 / 压缩后 / 压缩率」三张（`📥` `📤` `🗜`）常驻无开关；`ShowStatsTotalSizeCard` 让「总大小」与「压缩前」互斥。**偏差**：新增 11 个 VM 属性 + 2 个集中通知方法（`NotifyCompressionStatCards` / `NotifyArchiveCard`，共 7 处调用点）。 |
 | T5 | `Window.Styles` | `MinWidth` 80 → 72；四档字号 16 / 11 / 15 / 13 → **14 / 10.5 / 13 / 11.5**，全部集中在 `Button.statCard` 一处。 |
 | T3 | `:779` 卡片行容器 | `StackPanel` → `WrapPanel` + `ItemSpacing={SpacingXxs}` / `LineSpacing={SpacingXs}`。**计划 §2.4 早先写的「WrapPanel 没有 Spacing 属性」是错的**，已核对 `Avalonia.Controls.xml`（六个属性齐全）。 |
 | T1 | 🆕 `Converters/ProgressFillBrushConverter.cs` | 4-stop 渐变；`isIndeterminate` 优先于 `StatusKind`；`ClampPercent` 先判 NaN/Infinity（`Math.Clamp` 对 NaN 原样穿过）；六态配色与 alpha 按 2026-11-28 原型定稿。 |
@@ -850,4 +850,32 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 **计划外顺带修的一个回退**：完成态「已处理」卡第三行从「30 MB」倒退回「0 B」—— 引擎收尾的最后一次上报只带 `TotalBytes` / `TotalCompressedBytes`，`ProcessedBytes` 为 0，而原代码无条件覆盖 `StatsProcessedSize`。改为 `if (p.ProcessedBytes > 0)` 才写（与「总大小」卡「只写不清」同口径）。
 
 **真机记录**：`--compress-quick` 30 MB 目录，10 帧截图（`$env:TEMP\proto-shot\t16\p1..p10.png`）。进度窗启动后约 2.5s 才 `IsWindowVisible`，之前只有 360×108 的 `MantisZipNativeSplash`；窗口类名 `Avalonia-<guid>`、初始 1440×759 → 稳定 802×480 → 完成态 802×595。进行中底纹铺到 24%（浅蓝）、完成态满宽淡绿（`#4CAF50` @20%）、13 张卡三行齐备、独立总条消失。
-
+
+### 批 2 实施记录（2026-11-30）
+
+**代码量**：`ProgressWindow.axaml` 1404 → 1425 行（删 6 个旧块、加 `LiteCardsPanel` + 底部合并行 + 终态行）；`ProgressViewModel.cs` 2868 → 3103 行（新增 24 个轻量档属性 + 6 个底部/终态门控）；`ProgressDisplayMode.cs` 48 → 188 行（整文件重写）。
+
+| 任务 | 落点 | 实际做法与偏差 |
+|---|---|---|
+| T6 | `Models/ProgressDisplayMode.cs` + `AppSettings.cs` + 三语 | 新增 `ProgressDetailLevel{Minimal=0,Standard,Detailed,Full,List}`（**数值即持久化契约**）+ `ToSetting` / `ToPair` / `FromPair` / `TryParseDetailLevel` / `ParseDetailLevel(stored, legacyMode, legacyDensity)`；`AppSettings.ProgressDetailLevel` **默认空串**（空 = 老配置，由旧两字段反推）；旧 `ProgressContentMode` / `ProgressInfoDensity` **保留且继续写**（回滚可读）。`ProgressViewModel.DetailLevel` 只是 `_contentMode`/`_infoDensity` 的**投影**，老代码改两个旧维度不会失步。i18n 加 5 个 `Progress_Level_*`，旧 `Progress_Mode_*` / `Progress_Density_*` 全部保留。 |
+| T14 | `ProgressWindow.axaml:363-452` | Row 1 从 `StackPanel` 改 **`WrapPanel`**（不是计划原写的 `Grid ColumnDefinitions="*,Auto,*"`），包住「五档分段」与「冲突下拉」两个同级块，`ItemsAlignment="Center"`。**偏差原因**：`*,Auto,*` 的星列宽 = (总宽 − 中列宽)/2，五档实测 470px 把右列压到 150px，而冲突下拉要 195px ⇒ 真机重叠约 20px（`l0-default.png` 可见「列表冲突时:」糊在一起）。WrapPanel 按整行测量：800 宽合计约 680px 仍一行；500 宽时冲突下拉整块折到第二行。信息区首行（原 `:645-698`，三个密度单选 + 冲突面板）整块删除。新增 `Window.Styles` 的 `RadioButton.levelRadio`（`Padding=4,0` / `MinHeight=0` / `FontSize=12`），否则五档自身就吃满一行。 |
+| T15 | `ProgressWindow.axaml` `LiteCardsPanel` + VM 24 属性 | 轻量三档（极简 3 / 标准 8 / 详细 9）用**同一个 `UniformGrid`** + `Columns="{Binding LiteColumns}"` + 10 张卡按 `IsVisible` 显隐（反编译确认 `UniformGrid` 跳过 `IsVisible=false` 的子项、不占列位）。**偏差**：`UniformGrid` 按列宽分配，必须给 `UniformGrid.liteCards > Button.statCard` 覆盖 `MinWidth:0` —— 否则 500 宽下 8×72 = 576px 超出可用宽，卡片横向溢出、相邻卡文字互相盖住（真机 500 宽取证确认，修后恢复正常）。 |
+| T7 | `ProgressWindow.axaml:1054` 底部合并行 + `:1128` 终态行 | 段 2/段 3/进度标签行/时间行**四块合并成两块**：底部合并行（`Grid ColumnDefinitions="*,Auto"`，左元信息 + 右百分比/已用/剩余）+ 终态行（📦 压缩包 / ⚡ 平均速度 / 📉 压缩后）。**轻量三档整条隐藏**（`ShowFooterRow => !ShowLiteCards`）；`ShowTerminalSummary => HasCompletionStats && !ShowLiteCards`。`ShowFileCountInFooter` / `ShowScanCountInFooter` 用 `IsListLevel` 而不是 `!IsFullDensity` —— 只有列表档 8 张卡里没有「压缩包」卡、扫描期也没有「扫描」卡，才需要底部行兜底。`MediumStatsPanel` 整块删除，三个 `MediumCompletion*` 改名 `TerminalCompletion*` 并补 `IsVisible`（`ProgressWindowXamlTests` 同步改）。 |
+| T4 | `ProgressWindow.axaml` | 独立总进度条**整块删除**（含 `IsIndeterminate` 绑定、`BoolInvertConverter` 在该处的使用）。`IsIndeterminate` 属性本身保留 —— 它仍喂底纹转换器。 |
+| T8b | `ProgressDisplayModeParserTests.cs` 45 → 160 行 | 6 组：`DetailLevel_RoundTrips`（5 档，含「新字段能读到时不信旧字段」）/ `FromPair_MapsAllNineCombinations`（**旧 3×3 全组合**，4 个遗留组合落到相邻档）/ `ToPair_ThenFromPair_IsIdentity` / `ParseDetailLevel_FallsBackToLegacyFields`（8 组）/ `TryParseDetailLevel_RejectsUnknownValues`（含大小写敏感）/ `AppSettings_ProgressDetailLevelDefault_IsEmpty`（**空串不能默认 "full"**，否则老用户升版被强行改档）。 |
+
+**五档真机实测（2026-11-30，802 宽 / 500 宽）**
+
+| 档位 | 卡片 | 窗口高度（800 宽） | 500 宽 |
+|---|---|---|---|
+| 极简 | 3（进度 / 已用 / 剩余） | 506 | — |
+| 标准 | 8（+ 已处理 / 总数量 / 总大小 / 速度 / 并行） | 506 | 546，8 张仍一行 |
+| 详细 | 9（并行换 跳过 / 出错） | 443 | — |
+| 完整 | 13（三行同构，含压缩前三张） | 499 | 453，卡片换行成三行 |
+| 列表 | 8（尚未接线，批 3） | 634 | — |
+
+**计划外顺带修的两处**：
+1. `NotifyStatsProperties()` 漏通知 `LiteTotalCountValue` / `LiteTotalSizeValue` ⇒ 轻量档出现「已处理 60 / 总数量 — / 总大小 —」半截状态（真机 `v-detailed.png` 发现），补两行通知。
+2. 收尾时 `StatsCardsPanel` 的 `</StackPanel></Border>` 曾被整块删除脚本一起吃掉，导致底部行被套进卡片面板内部 ⇒ 用「标签压栈 + 行号」脚本定位补回。
+
+**真机记录**：五档 × 一进程（直接改 `settings.json` 的 `ProgressDetailLevel` 再启动，避免点单选后 5 秒自动关闭倒计时把循环中途的窗口弄没）。截图 `$env:TEMP\proto-shot\b2\v-{minimal,standard,detailed,full,list}.png` 与 `n500-{standard,full}.png`，成品归档到 `.omo/tmp/b2/`。

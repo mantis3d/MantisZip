@@ -180,6 +180,12 @@ public partial class ProgressViewModel : ObservableObject
         s["Progress_Density_Minimal"] = LocalizationManager.T("Progress_Density_Minimal");
         s["Progress_Density_Medium"] = LocalizationManager.T("Progress_Density_Medium");
         s["Progress_Density_Full"] = LocalizationManager.T("Progress_Density_Full");
+        // 五档视图分段（2026-11-30）—— 旧三+三的 key 保留不删（回滚与老 XAML 兼容），新 UI 只读这五个
+        s["Progress_Level_Minimal"] = LocalizationManager.T("Progress_Level_Minimal");
+        s["Progress_Level_Standard"] = LocalizationManager.T("Progress_Level_Standard");
+        s["Progress_Level_Detailed"] = LocalizationManager.T("Progress_Level_Detailed");
+        s["Progress_Level_Full"] = LocalizationManager.T("Progress_Level_Full");
+        s["Progress_Level_List"] = LocalizationManager.T("Progress_Level_List");
         s["Progress_Stats_Parallel"] = LocalizationManager.T("Progress_Stats_Parallel");
         s["Progress_Stats_Compressed"] = LocalizationManager.T("Progress_Stats_Compressed");
         s["Progress_Batch_SectionTitle"] = LocalizationManager.T("Progress_Batch_SectionTitle");
@@ -480,6 +486,9 @@ public partial class ProgressViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(StatusIconKey));
         OnPropertyChanged(nameof(StatusBrushKey));
+        // 准备期「已处理 / 速度」写破折号，进入运行态后恢复真实值（轻量档卡片行）
+        OnPropertyChanged(nameof(LiteProcessedValue));
+        OnPropertyChanged(nameof(LiteSpeedValue));
     }
 
     /// <summary>当前为压缩流程（vs 解压）：控制通道区说明文字的可见性。解压侧恒为 false。</summary>
@@ -540,6 +549,45 @@ public partial class ProgressViewModel : ObservableObject
         set { if (SetProperty(ref _infoDensity, value)) NotifyDisplayProperties(); }
     }
 
+    /// <summary>
+    /// 视图档位（2026-11-30，issue #81 第 2 条）：五档取代原先「内容模式 + 信息量分级」两套单选。
+    /// <para>
+    /// 内部仍以 <see cref="ContentMode"/> / <see cref="InfoDensity"/> 两个维度为准（所有既有派生属性
+    /// 与测试都读它们），本属性只是两者的投影 —— 读时按 <see cref="ProgressDisplayModeParser.FromPair"/>
+    /// 归到最近的档，写时展开成一对。这样老代码路径（直接改 ContentMode / InfoDensity）不会失步。
+    /// </para>
+    /// </summary>
+    public ProgressDetailLevel DetailLevel
+    {
+        get => ProgressDisplayModeParser.FromPair(_contentMode, _infoDensity);
+        set
+        {
+            var (mode, density) = ProgressDisplayModeParser.ToPair(value);
+            if (_contentMode == mode && _infoDensity == density) return;
+            _contentMode = mode;
+            _infoDensity = density;
+            OnPropertyChanged(nameof(DetailLevel));
+            OnPropertyChanged(nameof(ContentMode));
+            OnPropertyChanged(nameof(InfoDensity));
+            NotifyDisplayProperties();
+        }
+    }
+
+    /// <summary>档位「极简」（视图分段第一格）。</summary>
+    public bool IsMinimalLevel => DetailLevel == ProgressDetailLevel.Minimal;
+
+    /// <summary>档位「标准」。</summary>
+    public bool IsStandardLevel => DetailLevel == ProgressDetailLevel.Standard;
+
+    /// <summary>档位「详细」（与「完整」同内容模式，差别在信息量档）。</summary>
+    public bool IsDetailedLevel => DetailLevel == ProgressDetailLevel.Detailed;
+
+    /// <summary>档位「完整」。</summary>
+    public bool IsFullLevel => DetailLevel == ProgressDetailLevel.Full;
+
+    /// <summary>档位「列表」（与「完整」同信息量，换列表面板）。</summary>
+    public bool IsListLevel => DetailLevel == ProgressDetailLevel.List;
+
     /// <summary>简明模式（默认档）。</summary>
     public bool IsSimpleMode => _contentMode == ProgressContentMode.Simple;
 
@@ -557,6 +605,88 @@ public partial class ProgressViewModel : ObservableObject
 
     /// <summary>信息量「完整」档：追加统计卡（与中等单行互斥，对齐原型 JS 语义）。</summary>
     public bool IsFullDensity => _infoDensity == ProgressInfoDensity.Full;
+
+    // ════════════════════════════════════════════
+    //  轻量三档卡片行（§2.11：极简 3 / 标准 8 / 详细 9 张）
+    //  完整档与列表档走 StatsCardsPanel，这里只管前三档。
+    // ════════════════════════════════════════════
+
+    /// <summary>轻量三档（极简 / 标准 / 详细）：走 LiteCardsPanel（3 / 8 / 9 张卡），与完整 / 列表档互斥。</summary>
+    public bool ShowLiteCards =>
+        DetailLevel is ProgressDetailLevel.Minimal or ProgressDetailLevel.Standard or ProgressDetailLevel.Detailed;
+
+    /// <summary>轻量档第 4~8 张卡（已处理 / 总数量 / 总大小 / 速度 / 并行）：标准与详细有，极简没有。</summary>
+    public bool ShowLiteWideCards => DetailLevel is ProgressDetailLevel.Standard or ProgressDetailLevel.Detailed;
+
+    /// <summary>轻量档第 8 张卡（并行度）：只有标准档；详细档换成跳过 / 出错两张（见 XAML）。</summary>
+    public bool ShowLiteParallelCard => DetailLevel == ProgressDetailLevel.Standard;
+
+    /// <summary>轻量档最后两张卡（跳过 / 出错）：只有详细档 —— 详细档与「完整」同内容模式，差别就在这里。</summary>
+    public bool ShowLiteDetailCards => DetailLevel == ProgressDetailLevel.Detailed;
+
+    /// <summary>
+    /// 轻量档卡片行的列数：极简 3 / 标准 8 / 详细 9。
+    /// <see cref="Avalonia.Controls.Primitives.UniformGrid"/> 跳过 <c>IsVisible=false</c> 的子项且不占位，
+    /// 所以同一组 10 张卡 + 不同的列数就能出三种形态。
+    /// </summary>
+    public int LiteColumns => DetailLevel switch
+    {
+        ProgressDetailLevel.Minimal => 3,
+        ProgressDetailLevel.Standard => 8,
+        ProgressDetailLevel.Detailed => 9,
+        _ => 3,
+    };
+
+    /// <summary>轻量档第 1 张卡的副行：仅扫描期显示已扫描大小，其余情况为空（该卡只有两行）。</summary>
+    public string LitePercentSubValue => IsLiteScanning ? ScanCardSize : string.Empty;
+
+    /// <summary>
+    /// 轻量档第 1 张卡（进度）在扫描期变身「已发现」：扫描阶段本行其余数字都没意义，
+    /// 不显示「已发现 N 个文件」会让用户以为卡死（§2.11）。
+    /// </summary>
+    public bool IsLiteScanning => HasScanCount;
+
+    /// <summary>轻量档第 1 张卡标题：扫描期「已发现」，否则「进度」。</summary>
+    public string LitePercentLabel => IsLiteScanning
+        ? LocalizationManager.T("Progress_Lite_Found")
+        : LocalizationManager.T("Progress_Lite_Percent");
+
+    /// <summary>轻量档第 1 张卡数值：扫描期已发现文件数，否则总体百分比。</summary>
+    public string LitePercentValue => IsLiteScanning ? ScanCardCount : $"{PercentComplete}%";
+
+    /// <summary>
+    /// 轻量档「已处理」卡数值：扫描 / 准备期写破折号（此期「已处理」恒为 0，写 0 会被读成「已完成」）。
+    /// </summary>
+    public string LiteProcessedValue => IsLiteScanning || StatusKind == ProgressStatusKind.Preparing
+        ? "—"
+        : StatsProcessedCount;
+
+    /// <summary>轻量档「总数量」卡数值：扫描期已发现数，否则引擎上报的总文件数（未上报写破折号）。</summary>
+    public string LiteTotalCountValue => IsLiteScanning
+        ? ScanCardCount
+        : (_statsTotalFiles > 0 ? _statsTotalFiles.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—");
+
+    /// <summary>轻量档「总大小」卡数值：引擎上报 TotalBytes 后填充，未上报写破折号。</summary>
+    public string LiteTotalSizeValue => string.IsNullOrEmpty(StatsTotalSizeValue) ? "—" : StatsTotalSizeValue;
+
+    /// <summary>轻量档「速度」卡数值：扫描 / 准备期写破折号（此时没有任何字节流动）。</summary>
+    public string LiteSpeedValue => IsLiteScanning || StatusKind == ProgressStatusKind.Preparing
+        ? "—"
+        : (string.IsNullOrEmpty(SpeedText) ? "—" : SpeedText);
+
+    /// <summary>轻量档「并行」卡数值：并行度未接线或为 1 时写破折号。</summary>
+    public string LiteParallelValue => HasParallelDegree
+        ? _parallelDegree!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : "—";
+
+    /// <summary>轻量档「跳过」卡数值（详细档）。</summary>
+    public string LiteSkippedValue => StatsSkippedCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>轻量档「出错」卡数值（详细档）。</summary>
+    public string LiteFailedValue => StatsFailedCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>轻量档卡片行是否显示底部终态汇总（完成 / 失败 / 取消后才出现）。</summary>
+
 
     /// <summary>当前文件所在目录（路径行绑定）。</summary>
     public string DirName
@@ -602,27 +732,41 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>实时速度可用（EMA 平滑后有值；无字节上报的引擎为空）。完整档据此在段 2 显示速度。</summary>
     public bool HasLiveSpeed => !string.IsNullOrEmpty(SpeedText);
 
-    /// <summary>段 2 第 1 个分隔符（并行度 · 速度 / 压缩汇总）。</summary>
-    public bool ShowChannelMetaSeparator => HasParallelDegree && (HasLiveSpeed || ShowOverallCompressionMeta);
-
-    /// <summary>段 2 第 2 个分隔符（速度 · 压缩汇总）：两者都在时才出现。</summary>
-    public bool ShowSpeedMetaSeparator => HasLiveSpeed && ShowOverallCompressionMeta;
-
-    /// <summary>段 2 整行可见性：并行度 / 实时速度 / 整体压缩汇总任一存在即显示（都无则整段隐藏，D5）。</summary>
-    public bool ShowChannelMetaRow => HasParallelDegree || HasLiveSpeed || ShowOverallCompressionMeta;
-
     /// <summary>
-    /// 段 2 的「压缩」汇总在什么情况下显示：**完整档不显示** —— 那里已有
+    /// 底部合并行的「压缩」汇总在什么情况下显示：**完整档不显示** —— 那里已有
     /// 「压缩前 / 压缩后 / 压缩率」三张统计卡，同一行再写一遍「🗜 压缩 30 MB (100%)」
     /// 就是用户反复指出的「信息重复」（issue #81 B 项）。
+    /// 2026-11-30（批 2 T7）：原段 2 / 段 3 / 进度标签行 / 时间行 / 独立总条五块合并成
+    /// 「底部合并行 + 终态汇总行」两块，因此只保留这一处可见性判断。
     /// </summary>
     public bool ShowOverallCompressionMeta => HasOverallCompression && !IsFullDensity;
 
     /// <summary>
-    /// 段 3 的「压缩后 N MB」在什么情况下显示：同样**完整档不显示**（「压缩后」卡已承担）。
+    /// 底部合并行整行可见性：只服务**完整 / 列表**两档。
+    /// 轻量三档（极简 / 标准 / 详细）的百分比 / 已用 / 剩余已各自成卡（§2.11），
+    /// 这一行留空反而白占高度 ⇒ 整条隐藏（§2.6）。
     /// </summary>
-    public bool ShowCompletionCompressedMeta =>
-        !IsFullDensity && !string.IsNullOrEmpty(CompletionCompressedText);
+    public bool ShowFooterRow => !ShowLiteCards;
+
+    /// <summary>
+    /// 终态汇总行（生成/解压 N 个包、平均速度、压缩后体积）：只服务**完整 / 列表**两档。
+    /// 轻量三档已有足够卡片承载终态信息，这一行在它们下面只会多占一行高度（§2.8 高度账：2 行）。
+    /// </summary>
+    public bool ShowTerminalSummary => HasCompletionStats && !ShowLiteCards;
+
+    /// <summary>
+    /// 底部合并行左侧「压缩包 N/M」：**只给列表档**兜底。
+    /// 完整档有「压缩包」统计卡、轻量三档这一行整条不显示，都不需要它（避免同一信息两处出现）。
+    /// </summary>
+    public bool ShowFileCountInFooter => IsListLevel && !HasScanCount;
+
+    /// <summary>
+    /// 底部合并行左侧「已发现 N 个文件」：**只给列表档**兜底。
+    /// 列表档扫描期列表面板还是空的、8 张卡里也没有「扫描」卡，没有这一处用户会以为卡死；
+    /// 完整档有「扫描」统计卡，轻量三档第一张卡会变身「已发现」。
+    /// </summary>
+    public bool ShowScanCountInFooter => IsListLevel && HasScanCount;
+
 
     /// <summary>并行批次行集合（ZIP 并行解压时由 BatchIndex 驱动 upsert）。</summary>
     public ObservableCollection<ParallelBatchProgressItem> ParallelBatchItems => _parallelBatchItems;
@@ -719,18 +863,26 @@ public partial class ProgressViewModel : ObservableObject
     [ObservableProperty]
     private string _speedText = string.Empty;
 
-    /// <summary>速度每次变化都要重算段 2 的三处派生可见性（每秒最多几次，开销可忽略）。</summary>
-    partial void OnSpeedTextChanged(string value) => NotifyChannelMetaVisibility();
+    /// <summary>速度每次变化都要重算段 2 的三处派生可见性 + 轻量档「速度」卡（每秒最多几次，开销可忽略）。</summary>
+    partial void OnSpeedTextChanged(string value)
+    {
+        NotifyChannelMetaVisibility();
+        OnPropertyChanged(nameof(LiteSpeedValue));
+    }
 
-    /// <summary>段 2 派生可见性集中通知（并行度 / 速度 / 压缩汇总三者的行与分隔符）。</summary>
+    /// <summary>
+    /// 底部合并行派生可见性集中通知（速度 / 压缩汇总 / 扫描计数三者的显隐）。
+    /// 2026-11-30（批 2 T7）：段 2 与段 3 合并成底部合并行 + 终态汇总行后，
+    /// 分隔符三兄弟（ShowChannelMetaRow / Separator / SpeedMetaSeparator）已随段 2 一起删除。
+    /// </summary>
     private void NotifyChannelMetaVisibility()
     {
         OnPropertyChanged(nameof(HasLiveSpeed));
-        OnPropertyChanged(nameof(ShowChannelMetaSeparator));
-        OnPropertyChanged(nameof(ShowSpeedMetaSeparator));
-        OnPropertyChanged(nameof(ShowChannelMetaRow));
         OnPropertyChanged(nameof(ShowOverallCompressionMeta));
-        OnPropertyChanged(nameof(ShowCompletionCompressedMeta));
+        OnPropertyChanged(nameof(ShowFooterRow));
+        OnPropertyChanged(nameof(ShowTerminalSummary));
+        OnPropertyChanged(nameof(ShowFileCountInFooter));
+        OnPropertyChanged(nameof(ShowScanCountInFooter));
     }
 
     /// <summary>已用时间文案。</summary>
@@ -871,14 +1023,17 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(HasStatsArchive));
     }
 
-    /// <summary>「压缩包 N/M」是否显示在总体进度标签行（与百分比同一行）：仅「少/中」档且未进入扫描阶段时显示；
-    /// 「完整」档由统计卡「压缩包」承担，避免同一信息出现两次。</summary>
-    public bool ShowFileCountInLabelRow => !IsFullDensity && !HasScanCount;
 
     /// <summary>派生显示属性集中通知（AGENTS.md 派生属性通知模式，禁逐字段 NotifyPropertyChangedFor）。
     /// 新增派生属性只改这一处。</summary>
     private void NotifyDisplayProperties()
     {
+        OnPropertyChanged(nameof(DetailLevel));
+        OnPropertyChanged(nameof(IsMinimalLevel));
+        OnPropertyChanged(nameof(IsStandardLevel));
+        OnPropertyChanged(nameof(IsDetailedLevel));
+        OnPropertyChanged(nameof(IsFullLevel));
+        OnPropertyChanged(nameof(IsListLevel));
         OnPropertyChanged(nameof(IsSimpleMode));
         OnPropertyChanged(nameof(IsDetailedMode));
         OnPropertyChanged(nameof(IsListMode));
@@ -887,8 +1042,14 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(IsMinimalDensity));
         OnPropertyChanged(nameof(IsMediumDensity));
         OnPropertyChanged(nameof(IsFullDensity));
-        OnPropertyChanged(nameof(ShowFileCountInLabelRow));
-        OnPropertyChanged(nameof(ShowScanCountInLabelRow));
+        OnPropertyChanged(nameof(ShowFileCountInFooter));
+        OnPropertyChanged(nameof(ShowScanCountInFooter));
+        // 轻量三档卡片行：整块可见性与按档分组的子集都随 DetailLevel 变
+        OnPropertyChanged(nameof(ShowLiteCards));
+        OnPropertyChanged(nameof(ShowLiteWideCards));
+        OnPropertyChanged(nameof(ShowLiteParallelCard));
+        OnPropertyChanged(nameof(ShowLiteDetailCards));
+        OnPropertyChanged(nameof(LiteColumns));
         NotifyChannelMetaVisibility();
         NotifyChannelProperties();
     }
@@ -969,6 +1130,15 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(StatsOverwrittenCount));
         OnPropertyChanged(nameof(StatsCompressedCount));
         OnPropertyChanged(nameof(StatsStoreOnlyCount));
+        // 轻量档卡片的数值：派生自上面这些计数 + 状态位
+        OnPropertyChanged(nameof(LiteProcessedValue));
+        OnPropertyChanged(nameof(LiteSkippedValue));
+        OnPropertyChanged(nameof(LiteFailedValue));
+        // 总数量（第三张卡）与总大小（第六张卡）派生自 _statsTotalFiles / _statsTotalSizeValue，
+        // 两处都由 SetProgress 的 TotalFiles / TotalBytes 分支赋值 —— 在同一个通知口一起刷新，
+        // 否则轻量三档会出现「已处理 60 / 总数量 — / 总大小 —」的半截状态（真机取证发现）。
+        OnPropertyChanged(nameof(LiteTotalCountValue));
+        OnPropertyChanged(nameof(LiteTotalSizeValue));
     }
 
     /// <summary>批处理列表是否至少有一项（Row 0 计数文案的显隐守卫；无批次时隐藏计数而非整区，列表区始终显示）。</summary>
@@ -1186,6 +1356,34 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>统计卡「扫描」标题（本地化，语言切换时重算）。</summary>
     public string ScanCardLabel => LocalizationManager.T("Progress_Stats_Scanning");
 
+    /// <summary>轻量档卡片短标签（本地化，语言切换时重算）。</summary>
+    public string LiteElapsedLabel => LocalizationManager.T("Progress_Stats_Elapsed");
+
+    /// <summary>轻量档「剩余」卡标题。</summary>
+    public string LiteRemainLabel => LocalizationManager.T("Progress_Stats_Remain");
+
+    /// <summary>轻量档「已处理」卡标题。</summary>
+    public string LiteProcessedLabel => LocalizationManager.T("Progress_Stats_Processed", string.Empty).Trim();
+
+    /// <summary>轻量档「总数量」卡标题。</summary>
+    public string LiteTotalCountLabel => LocalizationManager.T("Progress_Stats_TotalCount");
+
+    /// <summary>轻量档「总大小」卡标题。</summary>
+    public string LiteTotalSizeLabel => LocalizationManager.T("Progress_Stats_TotalSize", string.Empty).Trim();
+
+    /// <summary>轻量档「速度」卡标题（Progress_Stats_Speed 是 "{0}/s" 的数值格式串，剥不出标签，故独立成键）。</summary>
+    public string LiteSpeedLabel => LocalizationManager.T("Progress_Stats_SpeedLabel");
+
+    /// <summary>轻量档「已用时间」卡数值：扫描 / 准备期写破折号（计时器未启动）。</summary>
+    public string LiteElapsedValue => string.IsNullOrEmpty(ElapsedText)
+        ? "—"
+        : ElapsedText.Replace(LocalizationManager.T("Progress_Time_Elapsed", string.Empty), string.Empty).Trim();
+
+    /// <summary>轻量档「剩余时间」卡数值：ETA 无效时写破折号。</summary>
+    public string LiteRemainValue => string.IsNullOrEmpty(RemainingText)
+        ? "—"
+        : RemainingText.Replace(LocalizationManager.T("Progress_Time_Remaining", string.Empty), string.Empty).Trim();
+
     /// <summary>统计卡「扫描」第二行：已发现文件数（数量行，与其它卡同构）。</summary>
     public string ScanCardCount => _scanFoundFiles > 0
         ? _scanFoundFiles.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -1194,8 +1392,6 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>统计卡「扫描」第三行：已扫描大小（引擎未携带字节时显示破折号）。</summary>
     public string ScanCardSize => _scanScannedBytes > 0 ? FormatUtil.FormatSize(_scanScannedBytes) : "—";
 
-    /// <summary>扫描文案是否显示在总体进度标签行：仅「少/中」档（「完整」档由统计卡「扫描」承担，避免重复）。</summary>
-    public bool ShowScanCountInLabelRow => HasScanCount && !IsFullDensity;
 
     // ════════════════════════════════════════════
     //  「暂存」统计卡（7z solid 批量解压两段式专用）
@@ -1224,10 +1420,18 @@ public partial class ProgressViewModel : ObservableObject
     partial void OnScanCountTextChanged(string? value)
     {
         OnPropertyChanged(nameof(HasScanCount));
-        OnPropertyChanged(nameof(ShowFileCountInLabelRow));
-        OnPropertyChanged(nameof(ShowScanCountInLabelRow));
+        OnPropertyChanged(nameof(ShowFileCountInFooter));
+        OnPropertyChanged(nameof(ShowScanCountInFooter));
         OnPropertyChanged(nameof(ScanCardCount));
         OnPropertyChanged(nameof(ScanCardSize));
+        // 轻量档第一张卡在扫描期变身「已发现 N」，离开扫描态复原成「31%」
+        OnPropertyChanged(nameof(IsLiteScanning));
+        OnPropertyChanged(nameof(LitePercentLabel));
+        OnPropertyChanged(nameof(LitePercentValue));
+        OnPropertyChanged(nameof(LiteProcessedValue));
+        OnPropertyChanged(nameof(LiteTotalCountValue));
+        OnPropertyChanged(nameof(LiteSpeedValue));
+        OnPropertyChanged(nameof(LitePercentSubValue));
     }
 
     /// <summary>阶段 → 本地化文案 key。</summary>
@@ -1325,7 +1529,17 @@ public partial class ProgressViewModel : ObservableObject
     /// </summary>
     public int SimpleFileBarValue => _hasFilePercent ? FilePercentComplete : PercentComplete;
 
-    partial void OnPercentCompleteChanged(int value) => OnPropertyChanged(nameof(SimpleFileBarValue));
+    partial void OnPercentCompleteChanged(int value)
+    {
+        OnPropertyChanged(nameof(SimpleFileBarValue));
+        OnPropertyChanged(nameof(LitePercentValue));
+    }
+
+    partial void OnElapsedTextChanged(string value) => OnPropertyChanged(nameof(LiteElapsedValue));
+
+    partial void OnRemainingTextChanged(string value) => OnPropertyChanged(nameof(LiteRemainValue));
+
+
     partial void OnFilePercentCompleteChanged(int value)
     {
         OnPropertyChanged(nameof(SimpleFileBarValue));

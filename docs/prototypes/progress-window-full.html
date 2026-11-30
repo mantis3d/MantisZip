@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light" data-view="full" data-state="running" data-scene="multi" data-flow="compress" data-width="800" data-76="off" data-cpos="mode" data-fill="info" data-allrow="size" data-lite="off" data-listcards="filters">
+<html lang="zh-CN" data-theme="light" data-view="full" data-state="running" data-scene="multi" data-flow="compress" data-width="800" data-cpos="mode" data-fill="info" data-allrow="size" data-lite="off" data-listcards="filters">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -375,11 +375,12 @@ html[data-lite="on"][data-view="minimal"] .foot .meta,
 html[data-lite="on"][data-view="standard"] .foot .meta,
 html[data-lite="on"][data-view="detailed"] .foot .meta{display:none}
 
-/* #76 三项统计：压缩前 / 压缩后 / 压缩率 取代「总大小」 */
-html[data-76="on"] #card-total{display:none}
-html[data-76="off"] #card-before,
-html[data-76="off"] #card-after,
-html[data-76="off"] #card-ratio{display:none}
+/* 「总大小」与「压缩前/压缩后/压缩率」互斥：有压缩数据时后者常驻、前者让位。
+   2026-11-30 去掉 #76 开关 —— 三张卡不再是可选项，是完整档的固定成员。 */
+html[data-flow="compress"] #card-total{display:none}
+html[data-flow="extract"] #card-before,
+html[data-flow="extract"] #card-after,
+html[data-flow="extract"] #card-ratio{display:none}
 /* 「暂存」只出现在解压流程（7z 固实包解码暂存），压缩流程隐藏 */
 html[data-flow="compress"] #card-staged{display:none}
 
@@ -672,7 +673,7 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
     <span class="lbl">进度 <span id="pctLab">31%</span></span>
     <input type="range" id="pctRange" min="0" max="100" value="31">
   </div>
-  <label><input type="checkbox" id="opt76"> #76 三项统计（待定）</label>
+
   <label><input type="checkbox" id="optLock"> 冲突策略锁定（7z 固实包解码中）</label>
 </div>
 
@@ -1030,8 +1031,8 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
   </tr>
 
   <tr>
-    <td class="k"><span class="tag D">D</span>三项统计</td>
-    <td>「总大小」卡在压缩流程拆成「压缩前 / 压缩后 / 压缩率」三连卡；底部 <code>🗜</code> 那项同步删掉避免重复；7z / tar.gz 拿不到的数显「—」</td>
+    <td class="k"><span class="tag D">D</span>三项统计（常驻）</td>
+    <td>「总大小」卡在压缩流程让位给「压缩前 / 压缩后 / 压缩率」三连卡（<b>常驻，无开关</b>）；底部 <code>🗜</code> 那项同步删掉避免重复；7z / tar.gz 拿不到的数显「—」</td>
     <td>来自 #76 图 4。数据都已有：<code>TotalBytes</code>、<code>TotalCompressedBytes</code>（仅 ZIP 上报）、<code>OverallCompressionText</code></td>
   </tr>
 
@@ -1050,7 +1051,7 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
 
 <h2>本轮两组对比开关（§七 里最后两条待定项）</h2>
 <p class="sub" style="margin:0 0 8px">
-  §七 十一条里，其余九条已经定下来了（下面「已定项落地情况」表）。剩这两条你说「在原型里都做出来对比一下」，所以做成了控制条上的两组按钮 —— 点一下就能看到差别。
+  §七 十一条已全部定下来（见下面「已定项落地情况」表）。其中 ③ 底纹挂哪层、⑥「全部」卡第三行两条，你说「在原型里都做出来对比一下」，所以控制条上留了这两组按钮 —— 点一下还能看到差别，真机实现时只做推荐的那一个。
 </p>
 <table class="fix">
   <tr><th style="width:170px">开关</th><th style="width:150px">两个取值</th><th>差别在哪 / 我的建议</th></tr>
@@ -1102,6 +1103,7 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
   <tr><td class="k">⑥</td><td>「全部」卡第三行</td><td>总大小（与「14」同轴）</td><td>「已处理 742」的候选保留在控制条上做对比</td></tr>
   <tr><td class="k">⑦</td><td>轻量档也放卡片</td><td>做，3 / 8 / 9 张</td><td>极简 3（进度/已用/剩余）、标准 8（+已处理/总数量/总大小/速度/并行）、详细 9（去并行、加跳过/出错）</td></tr>
   <tr><td class="k">⑨</td><td>列表档信息损失</td><td><b>混排一行</b>（推荐）</td><td>5 张可点卡 + 竖线 + 扫描/已压缩/仅存储 三张只读，604px &lt; 718px，高度不变；另有「两行」「只留信息卡」两种形态可切</td></tr>
+  <tr><td class="k">⑩</td><td>三项统计（原 <code>#76</code>）</td><td><b>常驻，去掉开关</b>（2026-11-30 用户定）</td><td>压缩流程「总大小」让位、压缩前/后/率三张常驻；解压流程反过来（压缩率无意义）。控制条上那个 <code>#76</code> 勾选框已删</td></tr>
 </table>
 
 <h2>状态面板高度账：7 行 → 3 行</h2>
@@ -1113,7 +1115,7 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
   <tr><td class="k">总体百分比</td><td>1 行</td><td>0</td><td>并入底部合并行右侧</td></tr>
   <tr><td class="k">时间（已用/剩余）</td><td>1 行</td><td>0</td><td>并入底部合并行右侧</td></tr>
   <tr><td class="k">底部合并行</td><td>—</td><td>1 行</td><td>左元信息 + 右进度/时间</td></tr>
-  <tr><td class="k">独立总进度条</td><td>1 行</td><td>0（完整 / 列表档）</td><td>完整 / 列表档改统计卡区底纹；其余三档仍保留这根条</td></tr>
+  <tr><td class="k">独立总进度条</td><td>1 行</td><td>0（五档全部）</td><td>五档都改统计卡区底纹。批 1 只做完整档（其余三档保留这根条作过渡），批 2 整块删除</td></tr>
 </table>
 
 <h2>各档到底显示什么</h2>
@@ -1150,7 +1152,7 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
 
 <h2>这一版没解决的</h2>
 <p class="sub" style="margin:0">
-  ① <b>#76 三项统计与卡片宽度的冲突</b>（唯一还没定的一条）：勾上 #76 后完整档变 11 张卡（解压流程再加「暂存」是 12 张），800 宽下按 72 卡宽 + 4 间距仍有 792px 与 872px，<b>必然换行</b>。真机要一行放下，要么把三张合成一张三行的「压缩前 / 后 / 率」，要么接受开启时换行。这一条是给 D 项拍板时看的，勾一下就能看到差距。<br>
+  ① <b>完整档 13 张卡必然折行</b>（已接受）：13×72 + 12×4 = 984px > 可用 718px。缩到 52px 会让「41.76 MB」截断，所以接受两行。<br>
   ② 底纹在「不确定态」（准备 / 扫描）用满宽淡黄代替滚动动画，静止不动可能被误认为卡死，靠扫描计数兜底。<br>
   ③ 5 档在 <code>MinWidth=500</code> 时仍是一行（实测约 402px vs 可用 468px，余 66px），但已经很紧；真机字号若比原型大一点就会溢出。<br>
   ④ 批处理行百分比在单包时已隐藏，但多包时与底部百分比仍共存 —— 语义不同（单包 vs 总体），需要确认是否可接受。<br>
@@ -1510,9 +1512,7 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
     }
   });
 
-  $('opt76').addEventListener('change', function(){
-    root.setAttribute('data-76', this.checked ? 'on' : 'off');
-  });
+
   $('optLock').addEventListener('change', function(){
     paintConflict();
   });
@@ -1527,7 +1527,7 @@ code{background:rgba(128,128,128,.16); padding:0 3px; border-radius:2px; font-si
     document.querySelectorAll('.mode .seg button').forEach(function(b){
       b.setAttribute('aria-pressed', String(root.getAttribute('data-view') === b.getAttribute('data-v')));
     });
-    $('opt76').checked  = root.getAttribute('data-76') === 'on';
+
     $('optLock').checked = false;
   }
 

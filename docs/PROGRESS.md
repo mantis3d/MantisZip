@@ -27,6 +27,16 @@
 
 #### 2026-11
 
+- **11-30** — **进度窗视图五档归并 + 五档全部卡片化 + 独立总进度条整块删除（批 2 完成，T6/T14/T15/T7/T4/T8b）**
+  - **视图五档取代两套互不相干的单选**：新增 `Models/ProgressDisplayMode.cs` 的 `ProgressDetailLevel{Minimal=0,Standard,Detailed,Full,List}`（数值即持久化契约），五档 ← 旧 `(ContentMode, InfoDensity)` 五对；`AppSettings.ProgressDetailLevel` 默认**空串**（空 = 老配置，由旧两字段反推），旧两字段保留且继续写（回滚可读）。`ProgressViewModel.DetailLevel` 只是两个旧维度的**投影**，老代码路径直接改 `ContentMode`/`InfoDensity` 不会失步。i18n 加 5 个 `Progress_Level_*`。
+  - **「冲突时:」下拉搬进视图切换行**：信息区首行（三个密度单选 + 冲突面板）整块删除，Row 1 改 `WrapPanel` 包住「五档分段」与「冲突下拉」——**不是计划原写的 `Grid ColumnDefinitions="*,Auto,*"`**：星列宽 =(总宽−中列宽)/2，五档实测 470px 把右列压到 150px，而冲突下拉要 195px，真机「列表冲突时:」糊在一起。新增 `RadioButton.levelRadio`（`Padding=4,0` / `MinHeight=0`）压紧五档。
+  - **轻量三档也有卡片行 + 底纹**：极简 3 张（进度/已用/剩余）、标准 8 张（+已处理/总数量/总大小/速度/并行）、详细 9 张（并行换跳过/出错）。用**同一个 `UniformGrid`** + `Columns="{Binding LiteColumns}"` + 10 张卡按 `IsVisible` 显隐（`UniformGrid` 跳过隐藏子项、不占列位）—— 必须覆盖 `Button.statCard` 的 `MinWidth:72`，否则 500 宽下 8×72 = 576px 溢出、相邻卡文字互相盖住。百分比与时间搬进卡片后**底部合并行整条消失**，轻量三档 = 视图行 + 卡片行共 2 行。
+  - **底部两块重构**：段 2 / 段 3 / 进度标签行 / 时间行四块合并成「底部合并行（左元信息 + 右百分比/已用/剩余）」+「终态行（📦 压缩包 / ⚡ 平均速度 / 📉 压缩后）」两块，`MediumStatsPanel` 整块删除，三个 `MediumCompletion*` 改名 `TerminalCompletion*` 并补 `IsVisible`。
+  - **独立总进度条整块删除**：`IsIndeterminate` 属性本身保留（仍喂底纹转换器），`BoolInvertConverter` 在这一处的使用一并清掉。至此五档全部只有卡片行底纹这一根进度。
+  - **迁移单测 6 组**：`DetailLevel_RoundTrips`（含「新字段能读到时不信旧字段」）/ `FromPair_MapsAllNineCombinations`（旧 3×3 全组合，4 个遗留组合落到相邻档）/ `ToPair_ThenFromPair_IsIdentity` / `ParseDetailLevel_FallsBackToLegacyFields`（8 组）/ `TryParseDetailLevel_RejectsUnknownValues` / `AppSettings_ProgressDetailLevelDefault_IsEmpty`（空串不能默认 `"full"`，否则老用户升版被强行改档）。
+  - **计划外顺带修的一处**：`NotifyStatsProperties()` 漏通知 `LiteTotalCountValue` / `LiteTotalSizeValue`，轻量档出现过「已处理 60 / 总数量 — / 总大小 —」的半截状态（真机 `v-detailed.png` 发现）。
+  - **真机五档实测（802 宽）**：极简 506 / 标准 506 / 详细 443 / 完整 499 / 列表 634 px；500 宽下标准 8 张仍一行、完整档 13 张换行成三行。截图归档 `.omo/tmp/b2/`。
+  - **验证**：`-Task build -Target avalonia` 0 警告 / `-Task test -Target ui-tests` 全绿（1059 例）/ `-Task check` 12 项守卫全过 / `-Task i18n` 1567 key 三语一致。
 - **11-30** — **进度窗「完整」档卡片行改成底纹进度条（批 1 完成，T10/T16/T5/T3/T1/T2/T8a）**
   - **改了什么**：完整档 10 张逐字复制的统计卡（290 行 XAML、`MinWidth="80"` 重复 10 次）抽成新控件 `Controls/StatCard.cs` 一个类，卡片区 290 行 → 13 个各自 11 行的声明；卡片行容器 `StackPanel` → `WrapPanel`（`ItemSpacing=SpacingXxs` / `LineSpacing=SpacingXs`，9 张卡 680px 稳进 718px 可用宽）；卡宽 80→72、四档字号各降一档。
   - **底纹进度条**：新建 `Converters/ProgressFillBrushConverter.cs`（`IMultiValueConverter`，入参 `[PercentComplete, IsIndeterminate, StatusKind, ThemeVariant]`）产出 4-stop `LinearGradientBrush`（实色截断到进度位置、其后显式透明），挂在 `StatsCardsPanel.Background` 上。六态配色与 alpha 按 2026-11-28 原型定稿：进行中 35% / 不确定 30%（深色 26%）/ 完成 20%（22%）/ 失败 20%（24%）/ 取消 20%（22%）/ 暂停同色 + 55% 透明度。**主题变量必须进 MultiBinding** —— 换肤只替换 `MergedDictionaries`，百分比与状态都不变，不带主题就收不到重算通知。
