@@ -10,8 +10,8 @@ namespace MantisZip.Core.Utils;
 ///
 /// <para>
 /// <see cref="SourcePaths"/> 是这一批的源列表（单源压缩时只有一项）。多源时
-/// <c>{name}</c> 取**公共父目录名**而不是「第一个源的名字」——否则名字会随
-/// 「用户先选谁」漂移，同名不同选中顺序会产出不同根目录。
+/// <c>{name}</c> 与 <c>{parent}</c> 都取**公共父目录名**而不是「第一个源的」——否则名字会随
+/// 「用户先选谁」漂移，同一组源换个选中顺序就产出不同根目录。
 /// </para>
 /// </summary>
 public sealed record RootNameTemplateContext(
@@ -127,9 +127,7 @@ public static class RootNameTemplate
             case "name":
                 return ResolveSourceName(ctx);
             case "parent":
-                return ctx.SourcePaths.Count == 0
-                    ? string.Empty
-                    : FileNameTemplate.GetParentName(ctx.SourcePaths[0]);
+                return ResolveParentName(ctx);
             case "date":
                 return ctx.Timestamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             case "datetime":
@@ -148,12 +146,34 @@ public static class RootNameTemplate
     {
         if (ctx.SourcePaths.Count == 0) return string.Empty;
 
-        if (ctx.SourcePaths.Count > 1)
-        {
-            var auto = CompressPathPlanner.ResolveAutoName(ctx.SourcePaths);
-            if (!string.IsNullOrWhiteSpace(auto)) return auto!;
-        }
-
-        return FileNameTemplate.GetPrimaryName(ctx.SourcePaths[0]);
+        return ResolveSharedParentName(ctx) ?? FileNameTemplate.GetPrimaryName(ctx.SourcePaths[0]);
     }
+
+    /// <summary>
+    /// <c>{parent}</c>：单源 = 源的上级目录名；多源 = **公共父目录名**；取不到才回落首源的上级目录名。
+    /// <para>
+    /// 与 <c>{name}</c> 的多源口径对齐，两者共用 <see cref="ResolveSharedParentName"/>。此前这里
+    /// 恒取首源，于是同一次多选压缩里 <c>{name}</c> 给公共父目录、<c>{parent}</c> 给「先选的那个」，
+    /// 换个选中顺序结果就变。公共父目录取不到（跨盘、盘符根）时才退回首源的上级目录名 ——
+    /// 那与旧行为逐字节一致，老模板不会静默变样。
+    /// </para>
+    /// </summary>
+    private static string ResolveParentName(RootNameTemplateContext ctx)
+    {
+        if (ctx.SourcePaths.Count == 0) return string.Empty;
+
+        return ResolveSharedParentName(ctx) ?? FileNameTemplate.GetParentName(ctx.SourcePaths[0]);
+    }
+
+    /// <summary>
+    /// 多源时的公共父目录名；单源 / 取不到（跨盘、盘符根、无公共前缀）⇒ <see langword="null"/>。
+    /// <para>
+    /// <c>{name}</c> 与 <c>{parent}</c> 共用这一个取值 —— 复用 <see cref="CompressPathPlanner.ResolveAutoName"/>
+    /// 而不是另写一份公共父目录算法，否则两个占位符迟早又对不上。
+    /// </para>
+    /// </summary>
+    private static string? ResolveSharedParentName(RootNameTemplateContext ctx)
+        => ctx.SourcePaths.Count > 1
+            ? CompressPathPlanner.ResolveAutoName(ctx.SourcePaths)
+            : null;
 }

@@ -6,6 +6,15 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-11-30** — 根目录名模板的 `{parent}` 在多源时改取公共父目录名
+
+- **起因**（m01545）：用户问「『智能加根』在多选压缩时默认用什么占位符」，一路查到 `RootNameTemplate` —— 多源时 `{name}` 取公共父目录名（`CompressPathPlanner.ResolveAutoName`），而 `{parent}` 恒取 `SourcePaths[0]` 的上级目录名。同一批源只要换个选中顺序，`{parent}` 就给出不同根名，`{name}` 却稳定 —— 两个占位符在同一批里指向两个不同方向。用户拍板：`{parent}` 也对齐。
+- **① Core**（`src/MantisZip.Core/Utils/RootNameTemplate.cs`）：`parent` 分支从内联三元改为 `ResolveParentName(ctx)`；新增 `ResolveSharedParentName(ctx)`（`Count > 1 ? CompressPathPlanner.ResolveAutoName(...) : null`）供 `{name}` 与 `{parent}` 共用，避免「两个占位符各写一份公共父目录算法，迟早又对不上」。回落链：`{parent}` = 公共父目录名 ?? `FileNameTemplate.GetParentName(首源)`（跨盘 / 盘符根 / 取不到公共父目录时与旧行为逐字节一致，老模板不会静默变样）；`{name}` 的回落仍是 `GetPrimaryName(首源)`。
+- **② 插入占位符菜单**（`src/MantisZip.UI.Avalonia/Controls/PlaceholderInsertButton.cs`）：`DescribeToken` 从 `static` 改成实例方法（要读 `Placeholders`），`{parent}` 按集合选文案 —— 根名框用 `Compress_RootName_Token_Parent`、文件名模板用 `Compress_FileNameTemplate_Token_Parent`。原因是两套集合口径不同：包名一个包只对应一个源（`{parent}` 恒首源），根名一批多源共用一个（`{parent}` 取公共父目录）。共用一条文案会让其中一边说谎。
+- **③ 帮助文案**：`Compress_RootName_Markdown` 的 `{parent}` 行改成「单源取源的上级目录名；多源取公共父目录名（取不到退回首源的上级目录名）」（三语同步）；`Compress_FileNameTemplate_Markdown` 的 `{parent}` 行**不动** —— 它描述的是包名模板，语义确实还是首源。同时把 `RootNameTemplateContext` 类头那句「多源时 `{name}` 取公共父目录名」扩成「`{name}` 与 `{parent}` 都取」。
+- **测试**：`tests/MantisZip.Tests/Utils/RootNameTemplateTests.cs` 新增 6 例 —— 同目录两文件 → 目录名、跨子目录 → 共同祖先名、跨盘 → 回落首源上级、`D:\` 盘符根两文件 → 回落失败（`EmptyResult`）、以及 `NameAndParent_AgreeOnDirectionForSameBatch`（同一批源换顺序，两个占位符都不许变）。既有 `Parent_IsSourceParentFolderName` / `Parent_OfDriveRoot_IsEmptyAndRejected` 原样保留，钉住单源与盘符根两条不变式。
+- **验证**：`-Task i18n` 三语 1564 key 一致（+1）；`-Task build -Target core` / `-Target avalonia` 0 警告；`-Task test -Target tests` 通过（2 条存量警告）；`-Task test -Target ui-tests` 通过（33 条存量警告）；`-Task guards` 12 项全绿；`-Task check` 版本 0.5.8 六处一致、三语 1564 key。
+
 **2026-11-28** — 根目录四态审查第四批：加根判定收成一处 + 「能剥」判定与执行侧同源
 
 - **起因**：用户接着第三批说「都做掉吧」，把剩余清单里最后两项（E「根名随载荷走不裁剪」、G「空包/纯目录包的判定三处口径不一致」）一并收掉。
