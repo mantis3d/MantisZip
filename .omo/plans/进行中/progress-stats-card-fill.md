@@ -825,8 +825,8 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 |---|---|---|---|---|
 | 批 1 完整档视觉改造 | ✅ 已完成（2026-11-30） | 见下方「批 1 实施记录」 | build ✅ 0 警告 / test ✅ 全绿（+18 转换器例 +3 VM 例）/ 真机 ✅ 10 帧（进行中 24% + 完成态满宽）/ 文档 ✅ 规则 3 双档 + 本表 | 前置：无；**中间态有意保留**（三档仍靠独立总条，批 2 删） |
 | 批 2 五档统一 | ✅ 已完成（2026-11-30） | 见下方「批 2 实施记录」 | build ✅ 0 警告 / test ✅ 全绿（+6 迁移例）/ 真机 ✅ 五档 + 500 宽各 1 帧 / 文档 ✅ 规则 3 双档 + 本表 | 前置：批 1；独立总条已整块删除，五档全部只有卡片行底纹 |
-| 批 3 列表过滤与窄窗 | ⏸ 等待排期 | — | — | 前置：批 1 / 批 2 |
-| 收尾 T9 真机全量取证 | ⏸ 等待排期 | — | — | 前置：批 3 |
+| 批 3 列表过滤与窄窗 | ✅ 已完成（2026-11-30） | 见下方「批 3 实施记录」 | build ✅ 0 错误 / test ✅ 全绿（+10 VM 例）/ 真机 ✅ 五档 + 500 宽三档 / 文档 ✅ 规则 3 双档 + 本表 | 前置：批 1 / 批 2；列表档 8 张混排、投影过滤、空状态、窄窗打类 |
+| 收尾 T9 真机全量取证 | 🟡 进行中（2026-11-30） | 见下方「T9 取证记录」 | 真机 ✅ 五档 × 800 宽、三档 × 500 宽、双主题各 2 帧；发现并修复 1 处真缺陷（卡片数值在底纹上的对比度） | 前置：批 3；剩余金标准组合按需补拍 |
 
 ### 批 1 实施记录（2026-11-30）
 
@@ -896,3 +896,15 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 **计划外顺带修的一处**：窄窗 `TextBlock.cardIcon` 首版只降字号到 12px，8 列时「✅ 已处理」仍截成「✅ 已处…」，改成窄窗整行隐藏图标（信息量不变，只是去掉装饰）。
 
 **验证**：`-Task build -Target avalonia` 0 错误 / `-Task test -Target ui-tests` ✅ 通过（136 例 `ProgressViewModelTests` 全绿，全量 50.9s）/ `-Task check` 12 项守卫全过 / `-Task i18n` 1570 key 三语一致。
+### T9 收尾取证记录（2026-11-30）
+
+**取证范围**：五档（极简 3 / 标准 8 / 详细 9 / 完整 13 / 列表 8 张卡）× 800 宽完成态、标准/完整/列表 × 500 宽、深色与浅色双主题各 2 帧。脚本手法：每档一个进程 + 直接改 `%LOCALAPPDATA%\MantisZip\settings.json` 的 `ProgressDetailLevel` / `ProgressWindowWidth` / `Theme` 再启动，跑完恢复原文（避免「点单选 → 5 秒自动关闭倒计时」把循环中途窗口弄没）；每档新建唯一源目录，避免同名 zip 触发冲突窗口盖住进度窗。
+
+**发现的真缺陷（已修）**：底纹把卡片行底色变成带色底（浅 `#C2D6C3` / 深 `#465947`），而卡片数值仍在用全局 `ThemeStatusSuccessBrush` / `ThemeStatusErrorBrush` ⇒ WCAG 对比度 **1.34:1 ~ 2.40:1**，深色主题下「60 / 11.72 MB」只剩一圈轮廓。
+
+**结论与解法**：
+- Avalonia 12 **没有文本描边 API** —— `TextBlock` / `TextElement` 无 `Stroke` / `Outline` / `Shadow`；`DrawingContext.DrawText` 只有 `DrawText(FormattedText, Point)` 一个重载、无 pen 参数；真描边只能自绘控件（`FormattedText.BuildGeometry` + `DrawGeometry(pen, brush, geo)`），代价高。
+- `DropShadowEffect` 光晕**实测不提升对比度**（最亮绿像素 L 从 105.8 变 102.8、底色不变），只做视觉分离 ⇒ 用户拍板「不留」，光晕样式与 `ThemeCardHaloColor` 已撤除。
+- 最终新增 `ThemeStatusSuccessTextColor` / `ThemeStatusErrorTextColor` + 对应 Brush（浅 `#1B5E20` / `#9E1C1C`，深 `#C8E6C9` / `#FFB3AE`），卡片 **12 处 `ValueBrushKey` / `SubValueBrushKey`** 换到新键；图标仍走原状态色（emoji 本身彩色，换色无差别）。四个取值按真实底纹算 WCAG：**5.13 / 4.77 / 5.6 / 4.98**，全部达 AA（正文 4.5:1）。
+
+**未覆盖**：六态（准备/扫描/暂停/失败/取消）的逐档截图只拍了完成态；三宽只拍了 800 / 500（560 未拍）。实现层已由 `ProgressFillBrushConverterTests` 的 18 例覆盖六态配色，真机只缺目视确认。

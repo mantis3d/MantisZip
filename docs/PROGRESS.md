@@ -27,6 +27,7 @@
 
 #### 2026-11
 
+- **11-30** — **进度窗卡片数值在底纹上的可读性修复（issue #81 · T9 收尾）** —— T9 真机全量取证发现底纹把卡片行变成带色底、而数值仍用全局状态色，WCAG 对比度掉到 1.34:1 ~ 2.40:1（深色下「60」只剩轮廓）。先验证 Avalonia 12 **没有文本描边 API**（`TextBlock` 无 `Stroke`，`DrawText` 无 pen 重载），`DropShadowEffect` 光晕实测只做视觉分离、对比度零提升（用户拍板不留，已撤除）；最终新增一对「底纹可读」文字色 `ThemeStatusSuccessTextColor` / `ThemeStatusErrorTextColor`（浅 `#1B5E20`/`#9E1C1C`，深 `#C8E6C9`/`#FFB3AE`），卡片 12 处 `ValueBrushKey`/`SubValueBrushKey` 换到新键，四个取值均达 WCAG AA（4.77:1 ~ 5.6:1）。图标仍走原状态色。
 - **11-30** — **进度窗列表档过滤卡 + 已完成计数 + 窄窗卡片度量（批 3 完成，T11/T12/T13/T17/T18）**
   - **列表档卡行定稿为 8 张混排一行**：5 张可点过滤卡（已完成 / 跳过 / 出错 / 已覆盖 / 全部，全部最右）+ 1px 竖线 + 3 张只读卡（扫描 / 已压缩 / 仅存储）。点卡即过滤、再点一次回到「全部」。**保留三张只读卡的理由**：列表档扫描期列表还是空的，没有任何卡片显示「已发现 N 个文件」会被误认为卡死；已压缩 / 仅存储是自适应 ZIP 的两个分类，列表面板区分不出来。
   - **过滤用投影集合，全量 `_entryItems` 一律不动**：新增 `EntryViewItems` + `EntryFilter` + `ToggleEntryFilter`，`ListBox` 绑投影；过滤只认 `State` 不认 `Percent`（百分比每帧都变，认它会每帧重算整表）；`UpdateEntryStatus` / `ActivateEntryByName` 里按播种序单行增删（`SyncEntryViewRow`），切卡时全量重算一次。Avalonia 12 主包没有 `ICollectionView`，也不能在原集合上 `Clear+Add`（丢滚动位置、`_entryIndex` 的行引用脱节）。

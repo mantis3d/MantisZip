@@ -873,7 +873,7 @@
                                Icon="✅"
                                Title="{Binding LiteProcessedLabel}"
                                Value="{Binding LiteProcessedValue}"
-                               ValueBrushKey="ThemeStatusSuccessBrush"/>
+                               ValueBrushKey="ThemeStatusSuccessTextBrush"/>
             <!-- 5 总数量 ——标准 / 详细 -->
             <controls:StatCard IsHitTestVisible="False"
                                IsVisible="{Binding ShowLiteWideCards}"
@@ -912,7 +912,7 @@
                                Icon="❌"
                                Title="{Binding StatsFailedLabel}"
                                Value="{Binding LiteFailedValue}"
-                               ValueBrushKey="ThemeStatusErrorBrush"/>
+                               ValueBrushKey="ThemeStatusErrorTextBrush"/>
           </UniformGrid>
         </Border>
 
@@ -989,8 +989,8 @@
                                    SubValue="{Binding StatsProcessedSize}"
                                    IconBrushKey="ThemeStatusSuccessBrush"
                                    TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeStatusSuccessBrush"
-                                   SubValueBrushKey="ThemeStatusSuccessBrush"
+                                   ValueBrushKey="ThemeStatusSuccessTextBrush"
+                                   SubValueBrushKey="ThemeStatusSuccessTextBrush"
                                    IsVisible="{Binding StatsProcessedText, Converter={StaticResource StringNotEmpty}}" />
 
               <!-- 卡 4：暂存（7z 固实包解码暂存，仅解压流程出现）— 暂存条目数 / 大小 -->
@@ -1013,8 +1013,8 @@
                                    SubValue="{Binding StatsCompressedSize}"
                                    IconBrushKey="ThemeStatusSuccessBrush"
                                    TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeStatusSuccessBrush"
-                                   SubValueBrushKey="ThemeStatusSuccessBrush"
+                                   ValueBrushKey="ThemeStatusSuccessTextBrush"
+                                   SubValueBrushKey="ThemeStatusSuccessTextBrush"
                                    IsVisible="{Binding StatsCompressedText, Converter={StaticResource StringNotEmpty}}" />
 
               <!-- 卡 6：仅存储（自适应 ZIP 判定不值得压缩的条目）— 条目数 / 大小 -->
@@ -1049,8 +1049,8 @@
                                    SubValue="{Binding StatsFailedSize}"
                                    IconBrushKey="ThemeStatusErrorBrush"
                                    TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeStatusErrorBrush"
-                                   SubValueBrushKey="ThemeStatusErrorBrush"
+                                   ValueBrushKey="ThemeStatusErrorTextBrush"
+                                   SubValueBrushKey="ThemeStatusErrorTextBrush"
                                    IsVisible="{Binding StatsFailedText, Converter={StaticResource StringNotEmpty}}" />
 
               <!-- 卡 9：已覆盖（同路径被覆盖的条目）— 条目数 / 大小 -->
@@ -1099,7 +1099,7 @@
                                    SubValue="{Binding StatsAfterCount}"
                                    IconBrushKey="ThemeStatusSuccessBrush"
                                    TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeStatusSuccessBrush"
+                                   ValueBrushKey="ThemeStatusSuccessTextBrush"
                                    SubValueBrushKey="ThemeTextSecondaryBrush"
                                    IsVisible="{Binding HasStatsCompression}" />
 
@@ -1110,7 +1110,7 @@
                                    SubValue="{Binding StatsRatioDetail}"
                                    IconBrushKey="ThemeStatusSuccessBrush"
                                    TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeStatusSuccessBrush"
+                                   ValueBrushKey="ThemeStatusSuccessTextBrush"
                                    SubValueBrushKey="ThemeTextSecondaryBrush"
                                    IsVisible="{Binding HasStatsCompression}" />
 
@@ -1151,7 +1151,7 @@
                               Value="{Binding ListCompletedCountText}"
                               SubValue="{Binding StatsCompletedSize}"
                               IconBrushKey="ThemeStatusSuccessBrush"
-                              ValueBrushKey="ThemeStatusSuccessBrush"
+                              ValueBrushKey="ThemeStatusSuccessTextBrush"
                               Filter="Completed"
                               IsFilterSelected="{Binding IsCompletedFilterSelected}"
                               Click="FilterCard_Click"/>
@@ -1166,7 +1166,7 @@
                               Title="{Binding StatsFailedLabel}"
                               Value="{Binding ListFailedCountText}"
                               IconBrushKey="ThemeStatusErrorBrush"
-                              ValueBrushKey="ThemeStatusErrorBrush"
+                              ValueBrushKey="ThemeStatusErrorTextBrush"
                               Filter="Failed"
                               IsFilterSelected="{Binding IsFailedFilterSelected}"
                               Click="FilterCard_Click"/>

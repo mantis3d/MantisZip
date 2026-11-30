@@ -6,6 +6,16 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-11-30（夜）** — 进度窗卡片数值在底纹上的可读性修复（issue #81 · T9 收尾取证发现）
+
+- **Purpose**：T9 真机全量取证时发现，底纹把卡片行底色从 `#E0E0E0` / `#3E3E3E` 变成 `#C2D6C3` / `#465947`，而卡片数值仍在用全局 `ThemeStatusSuccessBrush` / `ThemeStatusErrorBrush`（成功 `#4CAF50` / `#2E7D32`，出错 `#F44336` / `#C62828`），WCAG 对比度掉到 **1.34:1 ~ 2.40:1**，深色主题下「60 / 11.72 MB」只看得见一圈轮廓。
+- **先试文本描边，结论是不存在这个 API**：反射项目实际引用的 `Avalonia 12.1.2` —— `TextBlock` / `TextElement` 上没有任何 `Stroke` / `Outline` / `Shadow` 属性；`DrawingContext.DrawText` 只有一个 `DrawText(FormattedText, Point)` 重载、没有 pen 参数；真描边只能自绘控件（`FormattedText.BuildGeometry()` 建几何 + `DrawGeometry(pen, brush, geo)`），代价高。唯一低成本近似是 `Avalonia.Media.DropShadowEffect`（5 个属性全是 `StyledProperty`，可 `DynamicResource`）。
+- **光晕实测不提升对比度**：给 `.cardValue` + `.cardSub` 加 `DropShadowEffect(BlurRadius=3, Opacity=0.55)` 后，真机像素取样「最亮绿像素」亮度从 L=105.8 变 102.8（**略降**）、底色不变 ⇒ 光晕只做「视觉分离」，WCAG 一分没长。用户拍板「不留吧」，光晕样式与 `ThemeCardHaloColor` 色键已全部撤除。
+- **最终方案：新增一对「底纹可读」文字色**。`ThemeLight.axaml` / `ThemeDark.axaml` 成对新增 `ThemeStatusSuccessTextColor` / `ThemeStatusErrorTextColor` 与对应 `ThemeStatusSuccessTextBrush` / `ThemeStatusErrorTextBrush`：浅色 `#1B5E20` / `#9E1C1C`，深色 `#C8E6C9` / `#FFB3AE`。`ProgressWindow.axaml` 里卡片（轻量三档 + 完整档 13 张 + 列表档 8 张）的 **12 处 `ValueBrushKey` / `SubValueBrushKey`** 换到新键；**图标仍走原 `ThemeStatusSuccessBrush` / `ThemeStatusErrorBrush`**（emoji 本身彩色，换色看不出差别，且避免影响别处观感）。
+- **配色取值依据（按真实底纹算 WCAG）**：底纹叠在面板色上得到 成功 `#C2D6C3`（浅）/ `#465947`（深）、失败 `#E4C0BE`（浅）/ `#684342`（深）。候选实测 —— 浅色 `#1B5E20` **5.13:1**、`#2E7D32` 3.35:1、`#4CAF50` 1.81:1；浅色失败 `#9E1C1C` **4.77:1**、`#C62828` 3.37:1、`#F44336` 2.21:1；深色成功 `#C8E6C9` **5.6:1**、`#A5D6A7` 4.58:1、`#2E7D32` 1.47:1；深色失败 `#FFB3AE` **4.98:1**、`#FFCDD2` 6.04:1、`#EF9A9A` 3.95:1。四个取值均达到 WCAG AA（正文 4.5:1）。
+- **为什么不用 `#1A1A1A`（11.35:1）**：黑白虽然对比度最高，但会把「成功 / 出错」的语义色丢掉；进度窗里这两类数字需要一眼分辨。
+- **验证**：`dotnet build --no-incremental` 0 错误（5 个警告全是既有的 `TextBox.Watermark` 过时告警）/ `-Task test -Target ui-tests` ✅ 通过 / `-Task check` 12 项守卫全过。真机四张取证（深色/浅色 × 完整/列表）在 `$env:TEMP\proto-shot\halo\`，对比图 `.omo/tmp/halo-compare.png`（已 gitignore）。
+- **踩坑**：①Avalonia 12 无文本描边 API，别去找 `Stroke`；②`DropShadowEffect` 会作用到 emoji 图标上形成一圈脏边，只给数值行才干净；③抓图脚本必须等 `DwmGetWindowAttribute` 拿到的帧宽 > 400 再截，否则抓到 splash（146×28）后 `new Bitmap` 抛「Parameter is not valid.」；④`Theme` 设置只认 `"Light"` / `"Dark"` 大小写，写小写会回落到系统主题。
 **2026-11-30（傍晚）** — 进度窗列表档过滤卡 + 已完成计数 + 窄窗卡片度量（批 3 完成）
 
 - **Purpose**：issue #81 的 A/B 项收尾 —— 列表档只显示文件名太单薄，要让用户能「只看出错 / 只看跳过」；同时把「已完成」这个唯一缺数据的计数补齐，否则过滤卡永远显示 0。
