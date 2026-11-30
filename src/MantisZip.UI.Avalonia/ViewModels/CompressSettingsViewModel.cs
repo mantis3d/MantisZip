@@ -1619,7 +1619,7 @@ public partial class CompressSettingsViewModel : ObservableObject
     [ObservableProperty]
     private RootDirectoryMode _rootMode = RootDirectoryMode.Original;
 
-    /// <summary>加根时使用的根名；空 = 用压缩包文件名去扩展名。</summary>
+    /// <summary>加根时使用的根名；出厂默认 <c>{parent}</c>（由设置装载），留空 = 用压缩包文件名去扩展名。</summary>
     [ObservableProperty]
     private string? _wrapRoot;
 

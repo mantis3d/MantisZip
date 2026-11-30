@@ -203,7 +203,7 @@
                             </DataTemplate>
                           </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <!-- 默认根名：留空 = 按压缩包文件名去扩展名推导；可填占位符（{name}/{parent}/{date}/{datetime}/{archive}） -->
+                        <!-- 默认根名：出厂值 {parent}（单源取上级目录名、多选取公共父目录名）；留空 = 按压缩包文件名去扩展名推导；可填占位符（{name}/{parent}/{date}/{datetime}/{archive}） -->
                         <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource SpacingXs}">
                           <TextBlock Grid.Column="0" Text="{Binding CompressRootNameText}" VerticalAlignment="Center" />
                           <TextBox Grid.Column="1" Text="{Binding CompressRootName}"

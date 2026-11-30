@@ -108,6 +108,7 @@
   "ZipEncryptionMethod": "aes256",
   "SevenZipEncryptHeaders": true,
   "CompressFileConflictAction": "ask",
+  "CompressRootName": "{parent}",
   "FileNameTemplateDialog": "{name:auto}",
   "FileNameTemplateQuick": "",
   "FileNameTemplateSeparate": "",

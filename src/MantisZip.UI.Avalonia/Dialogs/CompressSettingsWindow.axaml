@@ -467,7 +467,7 @@
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
-                  <!-- 根目录名：只在真会加根时出现（留空 = 用压缩包文件名去扩展名）。
+                  <!-- 根目录名：只在真会加根时出现（出厂默认 {parent}；留空 = 用压缩包文件名去扩展名）。
                        内层用 Grid 而不是横向 StackPanel —— StackPanel 里子控件只拿到自身想要
                        的宽度，输入框会被 watermark 的字数决定宽窄，撑不满剩余空间。 -->
                   <Grid Grid.Column="1"

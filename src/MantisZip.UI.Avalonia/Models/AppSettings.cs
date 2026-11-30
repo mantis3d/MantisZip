@@ -91,8 +91,16 @@ public class AppSettings
     /// <summary>压缩端「包内根目录」默认值。</summary>
     public RootDirectoryMode CompressRootMode { get; set; } = RootDirectoryMode.Original;
 
-    /// <summary>压缩端套根时的默认根名；空 = 每次按压缩包文件名去扩展名推导。</summary>
-    public string CompressRootName { get; set; } = "";
+    /// <summary>
+    /// 压缩端套根时的默认根名。出厂值 <c>{parent}</c>：单源取源的上级目录名、多源取公共父目录名
+    /// —— 与「包名默认模板 <c>{name:auto}</c>」在单源时给出同一个名字，用户不会看到
+    /// 「包叫 photos、里面一层叫 photos」之外的意外差异。
+    /// </summary>
+    /// <remarks>
+    /// 留空（用户主动清空）仍然回落「压缩包文件名去扩展名」，与引入模板前逐字节一致；
+    /// 这是显式留空的语义，不再是出厂默认。
+    /// </remarks>
+    public string CompressRootName { get; set; } = "{parent}";
 
     /// <summary>解压端「压缩包顶层目录」默认值。</summary>
     /// <remarks>

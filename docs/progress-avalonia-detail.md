@@ -6,6 +6,16 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-11-30** — 「智能加根」的默认根名改为 `{parent}`（不再默认回落压缩包文件名）
+
+- **起因**（m01751 → m01815）：用户问「智能加根在多选压缩时默认用的是什么占位符」，结论是**不用占位符** —— 根名留空、回落压缩包主名；只是默认包名模板 `{name:auto}` 在多选时恰好也取公共父目录名，才显得"对得上"。用户拍板三点：①改默认，且单源「始终加根」也一起变；②`{parent}` 渲染不出来时走提示拦下，不做回落包名兜底；③这是 v0.5.8 新功能（`git tag --contains 5f2ed247` 为空），不需要给老用户做迁移。
+- **① 出厂默认**：`src/MantisZip.UI.Avalonia/Models/AppSettings.cs` 的 `CompressRootName` 初值从 `""` 改成 `"{parent}"`，同步 `src/MantisZip.UI.Avalonia/Resources/Defaults/settings.json`（新增一行，紧挨 `CompressFileConflictAction`）。两条装载路径一致：内嵌 json 读得到就用它，读不到就回落字段初值。**没有**顺带把 `CompressRootMode` / `ExtractRootMode` / `SmartExtractRootMode` 写进 json —— 它们的 C# 初值本来就是 `Original` / `SmartWrap`，重复写只会让日后改默认值时漏掉一处。
+- **② 「留空」的语义没变，只是不再是出厂态**：`ArchiveRootPolicy.ResolveWrapName` 第一分支原样保留 —— 用户主动清空仍然回落压缩包文件名去扩展名（与引入模板前逐字节一致）。区别只在"出厂时输入框里已经有字了"。
+- **③ 渲染为空走提示**：出厂的 `{parent}` 含 `{` ⇒ `IsRootNameTemplateActive` 天然为真 ⇒ `ValidateForExecution` 第 ⑦ 步会跑 `ValidateRootNameNow`。两个源都躺在盘符根（`D:\a.txt` + `D:\b.txt`）时 `FileNameTemplate.GetParentName` 返回空串，`TemplateLexing` 判 `EmptyResult`，点「开始压缩」得到一条已本地化的拒绝原因、窗口保持打开。「开始压缩」按钮本身仍可点（`CanExecuteStartCompress` 按设计不看根名错误）—— 拦在确认事务里，用户点下去就知道为什么。
+- **④ 文案**：`Compress_RootMode_WrapName_Watermark`、`Settings_Compress_RootName_Hint`、`Compress_RootName_Markdown` 首段三处（三语）都从「留空则用压缩包文件名」改成「默认 `{parent}`（单源取上级目录名，多选取公共父目录名）；留空则用压缩包文件名」；`RELEASE_NOTES.md` v0.5.8 那条根目录条目中英两行同步。`CompressSettingsWindow.axaml` / `SettingsWindow.axaml` 的注释与 `SettingsWindowViewModel` 的属性注释跟着说清"属性初值只是占位，真实值由 LoadFromSettings 取"。
+- **测试**：`tests/MantisZip.UI.Avalonia.Tests/CompressSettingsViewModelRootNameTests.cs` 新增 3 例 —— `Constructor_DefaultRootNameIsParentPlaceholder`（出厂装载值就是 `{parent}` 且示例行等于源上级目录名）、`DefaultParentPlaceholder_ResolvesToSharedParentForSeveralSources`（多源取公共父目录名）、`DefaultParentPlaceholder_UnrenderableIsRejectedOnConfirm`（盘符根下的源 ⇒ 示例行报错 + `TryConfirmAsync` 返回 `Rejected` 且原因非空）。既有两个 `ExampleText_EmptyInput*` 用例保留并显式 `vm.WrapRoot = ""`，钉住"主动留空仍回落包名"这条不变式没有被默认值改动带走。
+- **验证**：`-Task i18n` 三语 1564 key 一致；`-Task build -Target avalonia` 36.5s 0 警告；`-Task test -Target tests` 26.3s 通过（2 条存量警告）；`-Task test -Target ui-tests` 78.6s 通过（0 警告）；`-Task guards` 12 项全绿；`-Task check` 版本 0.5.8 六处一致。本机 `%LOCALAPPDATA%\MantisZip\settings.json` 里已有的 `"CompressRootName": ""` 不会被覆盖 —— 新默认只对全新安装生效。
+
 **2026-11-30** — 根目录名模板的 `{parent}` 在多源时改取公共父目录名
 
 - **起因**（m01545）：用户问「『智能加根』在多选压缩时默认用什么占位符」，一路查到 `RootNameTemplate` —— 多源时 `{name}` 取公共父目录名（`CompressPathPlanner.ResolveAutoName`），而 `{parent}` 恒取 `SourcePaths[0]` 的上级目录名。同一批源只要换个选中顺序，`{parent}` 就给出不同根名，`{name}` 却稳定 —— 两个占位符在同一批里指向两个不同方向。用户拍板：`{parent}` 也对齐。

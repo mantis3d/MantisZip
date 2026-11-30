@@ -128,7 +128,10 @@ public partial class SettingsWindowViewModel : ObservableObject
     public System.Collections.ObjectModel.ObservableCollection<Option> ExtractRootModeOptions { get; } = new();
     [ObservableProperty] private Option? _selectedExtractRootModeOption;
 
-    /// <summary>压缩端套根时的默认根名（留空 = 按压缩包文件名推导）。</summary>
+    /// <summary>
+    /// 压缩端套根时的默认根名。缓冲的初值只是「设置还没装载」时的占位，真实值由
+    /// <c>LoadFromSettings</c> 从 <see cref="AppSettings.CompressRootName"/> 取（出厂 <c>{parent}</c>）。
+    /// </summary>
     [ObservableProperty] private string _compressRootName = "";
 
     /// <summary>压缩端四态默认值的枚举名（与 <see cref="CompressRootModeOptions"/> 的 Value 对应）。</summary>

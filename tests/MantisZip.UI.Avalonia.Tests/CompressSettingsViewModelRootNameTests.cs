@@ -156,6 +156,53 @@ public class CompressSettingsViewModelRootNameTests : IDisposable
     }
 
     [Fact]
+    public void Constructor_DefaultRootNameIsParentPlaceholder()
+    {
+        // 出厂默认走 {parent}：单源取源的上级目录名，与留空时「回落包名」是两条不同路径
+        Apply(s => s.CompressRootMode = RootDirectoryMode.AlwaysWrap);
+        var file = MakeFile("report.txt");
+
+        var vm = new CompressSettingsViewModel(new[] { file });
+
+        Assert.Equal("{parent}", vm.WrapRoot);
+        Assert.Equal(Path.GetFileName(_root), vm.RootNameExampleText);
+    }
+
+    [Fact]
+    public void DefaultParentPlaceholder_ResolvesToSharedParentForSeveralSources()
+    {
+        // 多源时 {parent} 取公共父目录名（与 {name} 同向），不再跟着包名模板漂移
+        Apply(s => s.CompressRootMode = RootDirectoryMode.AlwaysWrap);
+        var a = MakeDir(Path.Combine("photos", "a"));
+        var b = MakeDir(Path.Combine("photos", "b"));
+
+        var vm = new CompressSettingsViewModel(new[] { a, b });
+
+        Assert.Equal("{parent}", vm.WrapRoot);
+        Assert.Equal("photos", vm.RootNameExampleText);
+    }
+
+    [Fact]
+    public async Task DefaultParentPlaceholder_UnrenderableIsRejectedOnConfirm()
+    {
+        // 源直接躺在盘符根下 ⇒ {parent} 渲染为空。出厂默认下点「开始压缩」必须被拦下并说明原因，
+        // 而不是静默回落到包名：根名显式填了模板，模板渲染不出来就不是「留空」。
+        // 「开始压缩」按钮本身仍可点（CanExecuteStartCompress 不看根名错误），所以拦在确认事务里。
+        var phantom = Path.Combine(Path.GetPathRoot(_root)!, "MantisZipMissingParentProbe.txt");
+        Apply(s => s.CompressRootMode = RootDirectoryMode.AlwaysWrap);
+
+        var vm = new CompressSettingsViewModel(new[] { phantom });
+
+        Assert.Equal("{parent}", vm.WrapRoot);
+        Assert.NotNull(vm.RootNameError);
+
+        var outcome = await vm.TryConfirmAsync();
+
+        var rejected = Assert.IsType<Rejected<CompressSettings>>(outcome);
+        Assert.False(string.IsNullOrWhiteSpace(rejected.Reason));
+    }
+
+    [Fact]
     public void ExampleText_EmptyInputWithNoFileNameTemplate_FallsBackToOutputDirName()
     {
         // 文件名模板留空时包名来自落点目录名（沙箱目录），根名跟着它走
