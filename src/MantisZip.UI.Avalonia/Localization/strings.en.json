@@ -1,4 +1,7 @@
 ﻿{
+  "Progress_Stats_All": "All",
+  "Progress_List_NoMatch": "No matching entries",
+  "Progress_List_ShowAll": "Show all",
   "Progress_Stats_SpeedLabel": "Speed",
   "Progress_Lite_Percent": "Progress",
   "Progress_Lite_Found": "Found",

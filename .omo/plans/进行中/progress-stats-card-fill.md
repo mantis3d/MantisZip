@@ -532,7 +532,7 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 |---|---|---|---|---|---|---|
 | **批 1** | 完整档视觉改造 | T10 → T16 → T5 → T3 → T1 → T2（含 T4a 临时隐藏） → T8a | 7.5h | **10-12h** | 完整档出现底纹进度、卡片压进一行、13 张三行齐备 | 无 |
 | **批 2** | 五档统一 | T6 → T14 → T15 → T7 → T4 → T8b | 8.95h | **11-13h** | 窗口 7 行 → 2 / 3 行、视图切换归一、独立总条消失 | 批 1（复用抽出的卡片模板） |
-| **批 3** | 列表过滤与窄窗 | T11 → T12 → T13 → T17 → T18 | 10.25h | **13-15h** | 列表档可点过滤卡 + 混排一行 + 500 宽平分 | 批 1（模板）、批 2（五档枚举） |
+| **批 3** | 列表过滤与窄窗 | T11 → T12 → T13 → T17 → T18 | 10.25h | **13-15h** | ✅ 已完成 2026-11-30：列表档 5 可点 + 竖线 + 3 只读、`EntryViewItems` 投影过滤、空状态、`_statsCompleted` 计数、窄窗卡片度量 | 批 1（模板）、批 2（五档枚举） |
 | **收尾** | 真机全量取证 | T9 | 2h | **2-3h** | 五档 × 六态 × 三宽 × 双主题 | 批 3 |
 
 **合计码时 28.7h ≈ 29h**（与「约 24-31h」一致；T8 拆成 T8a 1h + T8b 0.75h，比原 T8 的 1.25h 多 0.5h —— 因为迁移映射单独成测，8 个组合要逐个写）；**按批次做的额外开销约 +10~20%**（三次真机目视、三次文档、三次提交），故实际工期按 **36-43h** 报。
@@ -879,3 +879,20 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 2. 收尾时 `StatsCardsPanel` 的 `</StackPanel></Border>` 曾被整块删除脚本一起吃掉，导致底部行被套进卡片面板内部 ⇒ 用「标签压栈 + 行号」脚本定位补回。
 
 **真机记录**：五档 × 一进程（直接改 `settings.json` 的 `ProgressDetailLevel` 再启动，避免点单选后 5 秒自动关闭倒计时把循环中途的窗口弄没）。截图 `$env:TEMP\proto-shot\b2\v-{minimal,standard,detailed,full,list}.png` 与 `n500-{standard,full}.png`，成品归档到 `.omo/tmp/b2/`。
+## 十、批 3 实施记录（2026-11-30）
+
+**范围**：T11 / T12 / T13 / T17 / T18 五项，全部落在列表档与窄窗。
+
+| 任务 | 实际落点 | 与计划的偏差 |
+|---|---|---|
+| T11 已完成计数 | `ViewModels/ProgressViewModel.cs`：`_statsCompleted` + `_statsCompletedBytes` + `StatsCompletedCount/Size/Label`；`AccumulateTerminalBytes` 加 `Completed` 分支；`UpdateEntryStatus` 守卫加 `or Completed`；**`ActivateEntryByName` 单独补一处累加**（它直接改 `State`，不走 `UpdateEntryStatus`） | 无偏差。守卫里对 `Completed` 放宽成「0 字节也计条数」，其余三类仍只在 `size > 0` 时累字节（否则第三行从「—」变「0 B」） |
+| T12 列表档可点卡 | 新增 `ListCardsPanel`（`:1105`）：`WrapPanel` + 5 张可点 `StatCard`（`Filter` / `IsFilterSelected` / `Click="FilterCard_Click"`）+ 1px `Rectangle` 竖线 + 3 张只读卡；`ListBox` 数据源改 `EntryViewItems`；新增投影集合 `_entryViewItems` + `EntryFilter` + `ToggleEntryFilter` + `RebuildEntryView` + `SyncEntryViewRow` | **不用 `ICollectionView`**（Avalonia 12 主包没有）；**不动全量 `_entryItems`**（`_entryIndex` 的行引用不能脱节）；过滤只认 `State` 不认 `Percent` |
+| T13 空状态 | 挪进 `ListPanel` 内的共用 `StackPanel`：`TextBlock NoMatchingEntriesText` + `Button ShowAllEntriesText`（`Click="ShowAllEntries_Click"`）；`ListBox` 加 `IsVisible="{Binding HasFilteredOutAll, Converter=...}"` | 计划写「覆盖层」，实际用同容器二选一显隐（`Border` 只能有一个 `Child`，并列会 `AVLN3000`） |
+| T17 窄窗度量 | `ProgressWindow.axaml` `Window.Styles` 新增 `Grid.narrowCards` 的五条覆盖（`MinWidth=0` / `Padding=1,0` / `.cardIcon` 隐藏 / `.cardTitle` 9.5 / `.cardValue` 12 / `.cardSub` 10）；`ProgressWindow.axaml.cs` 加 `NarrowCardsThreshold = 600` + `ApplyCardWidthMode()`（`SizeChanged` 触发，只给 `RootGrid` 打类） | **不用 `SizeChanged` 算宽度写属性**，改成打类名（规则 5：尺寸不进 code-behind）；**窄窗里整行图标隐藏**（8 列只剩约 52px，图标 + 3 字标题并排会截成「已处…」，真机取证后才定） |
+| T18 单测 | `ProgressViewModelTests.cs` 新增 10 例（已完成计数 4 + 过滤 5 + `ShowFullCardsPanel` 1） | 2 例首轮红：`ActivateEntryByName` 是 `private` ⇒ 改用 `SetProgress(new ArchiveProgress { CurrentFile = ... })` 推进；`EntryFilter_DoesNotReactToPercentChanges` 播种 1 行时 `HasFilteredOutAll` 恰为真 ⇒ 改播种 2 行 |
+
+**真机实测（500 宽）**：标准 502×538（8 张卡一行、只留标题）、完整 502×564（13 张换行成 3 行）、列表 502×701（5 可点 + 竖线 + 3 只读一行）。800 宽标准档 802×508 卡行仍三行齐全。
+
+**计划外顺带修的一处**：窄窗 `TextBlock.cardIcon` 首版只降字号到 12px，8 列时「✅ 已处理」仍截成「✅ 已处…」，改成窄窗整行隐藏图标（信息量不变，只是去掉装饰）。
+
+**验证**：`-Task build -Target avalonia` 0 错误 / `-Task test -Target ui-tests` ✅ 通过（136 例 `ProgressViewModelTests` 全绿，全量 50.9s）/ `-Task check` 12 项守卫全过 / `-Task i18n` 1570 key 三语一致。

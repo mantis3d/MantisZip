@@ -99,6 +99,27 @@ public partial class ProgressWindow : Window
 
         // 动态窗口高度下限：每次布局完成后同步 MinHeight = 内容自然高度（防手动缩窗裁切 UI）
         RootGrid.LayoutUpdated += (_, _) => UpdateDynamicMinHeight();
+
+        // 窄窗卡片策略：500 宽时内容区只有约 468px，8 张 72px 定宽卡必然折行。
+        // 这里只在 RootGrid 上打类，具体度量全在 Window.Styles（规则 5：尺寸不进 code-behind）。
+        SizeChanged += (_, _) => ApplyCardWidthMode();
+        ApplyCardWidthMode();
+    }
+
+    /// <summary>窗口宽度低于该值时切换成「窄卡片」度量（500 宽下 8 张卡才压得进一行）。</summary>
+    private const double NarrowCardsThreshold = 600;
+
+    /// <summary>
+    /// 按窗口宽度切换卡片度量类：窄窗时卡片放开 MinWidth、字号降一档，
+    /// 否则 8 张 72px 定宽卡在 500 宽窗口下折成两行（真机取证）。
+    /// 只切类名，数值全在 Window.Styles 里（规则 5）。
+    /// </summary>
+    private void ApplyCardWidthMode()
+    {
+        var narrow = ClientSize.Width > 0 && ClientSize.Width < NarrowCardsThreshold;
+        if (RootGrid.Classes.Contains("narrowCards") == narrow)
+            return;
+        RootGrid.Classes.Set("narrowCards", narrow);
     }
 
     /// <summary>
@@ -749,6 +770,22 @@ public partial class ProgressWindow : Window
     }
 
     /// <summary>
+    /// <summary>
+    /// 列表档过滤卡点击（§2.9 / T12）：读卡片自报的 <see cref="Controls.StatCard.Filter"/>，
+    /// 交给 VM 的 <c>ToggleEntryFilter</c> —— 「再点已选中的卡回全部」的双出口逻辑在 VM 里，
+    /// 视图侧不重复判断。过滤只切投影集合，全量 EntryItems 一律不动。
+    /// </summary>
+    private void FilterCard_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Controls.StatCard { Filter: not Controls.StatCardFilter.None } card)
+            return;
+        _vm.ToggleEntryFilter(card.Filter);
+    }
+
+    /// <summary>空状态里的「显示全部」：等价于点「全部」卡。</summary>
+    private void ShowAllEntries_Click(object? sender, RoutedEventArgs e)
+        => _vm.EntryFilter = Controls.StatCardFilter.All;
+
     /// 把当前「内容模式 / 信息量分级」持久化到 AppSettings（用户手动切换时调用）。
     /// 仅窗口侧写入，VM 自身不依赖 AppSettings（保持 new ProgressViewModel() 单测确定性）。
     /// </summary>

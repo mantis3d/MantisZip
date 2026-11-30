@@ -1,4 +1,7 @@
 ﻿{
+  "Progress_Stats_All": "全部",
+  "Progress_List_NoMatch": "没有匹配的条目",
+  "Progress_List_ShowAll": "显示全部",
   "Progress_Stats_SpeedLabel": "速度",
   "Progress_Lite_Percent": "进度",
   "Progress_Lite_Found": "已发现",

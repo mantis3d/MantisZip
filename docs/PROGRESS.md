@@ -27,6 +27,14 @@
 
 #### 2026-11
 
+- **11-30** — **进度窗列表档过滤卡 + 已完成计数 + 窄窗卡片度量（批 3 完成，T11/T12/T13/T17/T18）**
+  - **列表档卡行定稿为 8 张混排一行**：5 张可点过滤卡（已完成 / 跳过 / 出错 / 已覆盖 / 全部，全部最右）+ 1px 竖线 + 3 张只读卡（扫描 / 已压缩 / 仅存储）。点卡即过滤、再点一次回到「全部」。**保留三张只读卡的理由**：列表档扫描期列表还是空的，没有任何卡片显示「已发现 N 个文件」会被误认为卡死；已压缩 / 仅存储是自适应 ZIP 的两个分类，列表面板区分不出来。
+  - **过滤用投影集合，全量 `_entryItems` 一律不动**：新增 `EntryViewItems` + `EntryFilter` + `ToggleEntryFilter`，`ListBox` 绑投影；过滤只认 `State` 不认 `Percent`（百分比每帧都变，认它会每帧重算整表）；`UpdateEntryStatus` / `ActivateEntryByName` 里按播种序单行增删（`SyncEntryViewRow`），切卡时全量重算一次。Avalonia 12 主包没有 `ICollectionView`，也不能在原集合上 `Clear+Add`（丢滚动位置、`_entryIndex` 的行引用脱节）。
+  - **补齐「已完成」计数**：新增 `_statsCompleted` + `_statsCompletedBytes` + `StatsCompletedCount/Size/Label`；`AccumulateTerminalBytes` 加 `Completed` 分支；`UpdateEntryStatus` 守卫加 `or Completed`；**`ActivateEntryByName` 单独补一处累加** —— 它直接改 `previousActive.State` 不走 `UpdateEntryStatus`，漏掉会让「已完成」永远比真实数少 1（最后一个活跃行停在 Active）。0 字节条目也计条数（第三行仍保持「—」）。
+  - **空状态**：过滤后一条不剩时列表区换成「没有匹配的条目 + 显示全部」；`ListBox` 与空状态共用一个容器二选一显隐（`Border` 只能有一个 `Child`）。
+  - **窄窗卡片度量（500 宽）**：`RootGrid` 在 `ClientSize.Width < 600` 时打 `narrowCards` 类，`Window.Styles` 里放开 `MinWidth`、`Padding` 降到 `1,0`、字号各降一档，**整行图标隐藏**（8 列只剩约 52px，图标 + 3 字标题并排会截成「已处…」）。尺寸全在样式里，code-behind 只切类名（规则 5）。真机：标准 502×538 / 完整 502×564 / 列表 502×701，8 张卡仍一行。
+  - **单测 10 例**：已完成计数 4（0 字节 / 重复上报 / `ActivateEntryByName` / 清空重置）+ 过滤 5（全量不动 / 播种序 / 重按回全部 / 空状态 / 百分比不触发）+ `ShowFullCardsPanel` 1。
+  - **验证**：`-Task build -Target avalonia` 0 错误 / `-Task test -Target ui-tests` 全绿（全量 50.9s）/ `-Task check` 12 项守卫全过 / `-Task i18n` 1570 key 三语一致。
 - **11-30** — **进度窗视图五档归并 + 五档全部卡片化 + 独立总进度条整块删除（批 2 完成，T6/T14/T15/T7/T4/T8b）**
   - **视图五档取代两套互不相干的单选**：新增 `Models/ProgressDisplayMode.cs` 的 `ProgressDetailLevel{Minimal=0,Standard,Detailed,Full,List}`（数值即持久化契约），五档 ← 旧 `(ContentMode, InfoDensity)` 五对；`AppSettings.ProgressDetailLevel` 默认**空串**（空 = 老配置，由旧两字段反推），旧两字段保留且继续写（回滚可读）。`ProgressViewModel.DetailLevel` 只是两个旧维度的**投影**，老代码路径直接改 `ContentMode`/`InfoDensity` 不会失步。i18n 加 5 个 `Progress_Level_*`。
   - **「冲突时:」下拉搬进视图切换行**：信息区首行（三个密度单选 + 冲突面板）整块删除，Row 1 改 `WrapPanel` 包住「五档分段」与「冲突下拉」——**不是计划原写的 `Grid ColumnDefinitions="*,Auto,*"`**：星列宽 =(总宽−中列宽)/2，五档实测 470px 把右列压到 150px，而冲突下拉要 195px，真机「列表冲突时:」糊在一起。新增 `RadioButton.levelRadio`（`Padding=4,0` / `MinHeight=0`）压紧五档。

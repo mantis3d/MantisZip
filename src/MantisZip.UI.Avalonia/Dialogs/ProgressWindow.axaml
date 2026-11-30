@@ -76,6 +76,32 @@
     <Style Selector="UniformGrid.liteCards > Button.statCard">
       <Setter Property="MinWidth" Value="0" />
     </Style>
+    <!--
+      窄窗（ClientSize.Width < 600）卡片策略（方案 §2.4 / T17）：
+      500 宽窗口的内容区只有约 468px，8 张 72px 定宽卡（576px）必然折行。
+      改成放开 MinWidth 让卡片按内容收窄 + 字号整体降一档，8 张卡就能压进一行；
+      完整档 13 张（13×54≈702px）数学上放不下，仍按 §2.12 的既定结论折行。
+      narrowCards 类由 ProgressWindow.axaml.cs 的 SizeChanged 打在 RootGrid 上。
+    -->
+    <Style Selector="Grid.narrowCards Button.statCard">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="1,0" />
+    </Style>
+    <!-- 窄窗里 8 列只剩约 52px/张：图标 + 3 字标题并排会截到「已处…」，
+         所以整行只留标题（真机 500 宽取证）。信息量与卡片数都不减。 -->
+    <Style Selector="Grid.narrowCards TextBlock.cardIcon">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.narrowCards TextBlock.cardTitle">
+      <Setter Property="FontSize" Value="9.5" />
+    </Style>
+    <Style Selector="Grid.narrowCards TextBlock.cardValue">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Grid.narrowCards TextBlock.cardSub">
+      <Setter Property="FontSize" Value="10" />
+    </Style>
+
     <!-- 可点过滤卡：手型指针 + 悬停/按下的浅底（与普通按钮同源，避免自造色） -->
     <Style Selector="Button.statCard.clickable">
       <Setter Property="Cursor" Value="Hand" />
@@ -668,9 +694,14 @@
             CornerRadius="{DynamicResource BorderRadius}"
             Padding="{DynamicResource SpacingXxsThk}"
             VerticalAlignment="Top">
-      <!-- 逐条目列表：绑定 EntryItems（预播种 Pending 行 / 渐进 upsert 终态行，两条渲染路径一致）。
+      <!-- 逐条目列表：绑定 **EntryViewItems**（过滤后的投影，计划 §2.9 / T12）。
+           全量 EntryItems 保持不动：过滤只作用于投影，避免清空重填丢滚动位置、
+           也避免 _entryIndex 里的行引用与列表项脱节。切档时全量重建一次，
+           之后由 UpdateEntryStatus / ActivateEntryByName 的单行增删维护。
            MaxHeight 150 为原型 .file-list 上限值（版式数值，非紧凑度间距键，故不走 DynamicResource）。 -->
-      <ListBox ItemsSource="{Binding EntryItems}"
+      <StackPanel Spacing="{DynamicResource SpacingXxs}">
+      <ListBox ItemsSource="{Binding EntryViewItems}"
+               IsVisible="{Binding HasFilteredOutAll, Converter={StaticResource BoolInvertConverter}}"
                MaxHeight="150"
                Background="Transparent"
                BorderThickness="0"
@@ -762,6 +793,24 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+
+      <!-- 空状态（§2.9 / T13）：过滤后一条都不剩时顶掉列表，给出唯一出口。
+           没有它用户会以为列表坏了 —— 列表 MaxHeight=150 只有 6 行，一片空白很不像「没有匹配」。 -->
+      <StackPanel Orientation="Horizontal"
+                  IsVisible="{Binding HasFilteredOutAll}"
+                  HorizontalAlignment="Center"
+                  Spacing="{DynamicResource SpacingSm}"
+                  Margin="0,8">
+        <TextBlock Text="{Binding NoMatchingEntriesText}"
+                   FontSize="12"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+        <Button Content="{Binding ShowAllEntriesText}"
+                FontSize="12"
+                Padding="{DynamicResource SpacingSmThk}"
+                Click="ShowAllEntries_Click"/>
+      </StackPanel>
+      </StackPanel>
     </Border>
 
     <!-- ═══ Row 3: 下方信息区（对齐原型 .overall-info-section；原 Row 4 上移）═══
@@ -873,7 +922,7 @@
              ThemeVariant 必须显式进 MultiBinding —— 换肤只替换 MergedDictionaries，
              百分比与状态都不变，不带主题就收不到重算通知、底纹会停在旧配色。 -->
         <Border x:Name="StatsCardsPanel"
-                IsVisible="{Binding IsFullDensity}"
+                IsVisible="{Binding ShowFullCardsPanel}"
                 CornerRadius="{DynamicResource BorderRadius}"
                 Padding="{DynamicResource SpacingSmThk}">
           <Border.Background>
@@ -1066,9 +1115,110 @@
                                    IsVisible="{Binding HasStatsCompression}" />
 
             </WrapPanel>
-          </StackPanel>
+            </StackPanel>
         </Border>
-            <!-- ══════ 底部合并行（仅完整 / 列表档，§2.6 / T7）══════
+
+        <!-- ══════ 列表档卡片行（仅「列表」档，§2.9 / T12）══════
+             5 张可点过滤卡（已完成 / 跳过 / 出错 / 已覆盖 / 全部）+ 1px 竖线 + 3 张只读卡
+             （扫描 / 已压缩 / 仅存储），共 8 张，宽度 613px < 可用 718px，与完整档同高。
+             为什么必须留三张只读卡：列表档最容易丢的恰恰是扫描计数（扫描期列表还空着，
+             没有任何卡片显示「已发现 N」，用户会以为卡死）；已压缩 / 仅存储是自适应 ZIP
+             的两个分类，列表面板区分不出来。
+             被丢弃的：压缩包 N/M（批处理区表头已有）、已处理（列表本身在显示、且含跳过与出错，
+             与「已完成」口径打架）、暂存（解压专属）、总大小（「全部」卡第三行就是）。
+             卡片与完整档尺码完全一致（同一个 StatCard + 同一套 Window.Styles 度量），
+             只多 hover / 手型指针 / 选中态；点已选中的卡再点一次回「全部」（双出口）。 -->
+        <Border x:Name="ListCardsPanel"
+                IsVisible="{Binding IsListLevel}"
+                CornerRadius="{DynamicResource BorderRadius}"
+                Padding="{DynamicResource SpacingSmThk}">
+          <Border.Background>
+            <MultiBinding Converter="{StaticResource ProgressFillBrush}">
+              <Binding Path="PercentComplete"/>
+              <Binding Path="IsIndeterminate"/>
+              <Binding Path="StatusKind"/>
+              <Binding Path="ActualThemeVariant" RelativeSource="{RelativeSource AncestorType=Window}"/>
+            </MultiBinding>
+          </Border.Background>
+          <WrapPanel Orientation="Horizontal"
+                     HorizontalAlignment="Center"
+                     ItemSpacing="{DynamicResource SpacingXxs}"
+                     LineSpacing="{DynamicResource SpacingXs}">
+
+            <!-- 可点过滤卡：Filter 决定点哪一个档，IsFilterSelected 点亮强调色边框 -->
+            <controls:StatCard Icon="✅"
+                              Title="{Binding StatsCompletedLabel}"
+                              Value="{Binding ListCompletedCountText}"
+                              SubValue="{Binding StatsCompletedSize}"
+                              IconBrushKey="ThemeStatusSuccessBrush"
+                              ValueBrushKey="ThemeStatusSuccessBrush"
+                              Filter="Completed"
+                              IsFilterSelected="{Binding IsCompletedFilterSelected}"
+                              Click="FilterCard_Click"/>
+            <controls:StatCard Icon="⏭"
+                              Title="{Binding StatsSkippedLabel}"
+                              Value="{Binding ListSkippedCountText}"
+                              IconBrushKey="ThemeTextSecondaryBrush"
+                              Filter="Skipped"
+                              IsFilterSelected="{Binding IsSkippedFilterSelected}"
+                              Click="FilterCard_Click"/>
+            <controls:StatCard Icon="❌"
+                              Title="{Binding StatsFailedLabel}"
+                              Value="{Binding ListFailedCountText}"
+                              IconBrushKey="ThemeStatusErrorBrush"
+                              ValueBrushKey="ThemeStatusErrorBrush"
+                              Filter="Failed"
+                              IsFilterSelected="{Binding IsFailedFilterSelected}"
+                              Click="FilterCard_Click"/>
+            <controls:StatCard Icon="🔄"
+                              Title="{Binding StatsOverwrittenLabel}"
+                              Value="{Binding ListOverwrittenCountText}"
+                              IconBrushKey="ThemeProgressFillBrush"
+                              Filter="Overwritten"
+                              IsFilterSelected="{Binding IsOverwrittenFilterSelected}"
+                              Click="FilterCard_Click"/>
+            <!-- 「全部」放最右：过滤后找不到退出时的兜底出口，位置固定在右端更好找 -->
+            <controls:StatCard Icon="🗂"
+                              Title="{Binding AllFilterLabel}"
+                              Value="{Binding ListAllCountText}"
+                              SubValue="{Binding StatsTotalSizeValue}"
+                              IconBrushKey="ThemeTextSecondaryBrush"
+                              Filter="All"
+                              IsFilterSelected="{Binding IsAllFilterSelected}"
+                              Click="FilterCard_Click"/>
+
+            <!-- 竖线：左边是「按状态看」，右边是「整体规模」。
+                 WrapPanel 按子项 DesiredSize 排布，Rectangle 没有内容时高度为 0，
+                 所以不能靠 VerticalAlignment=Stretch —— 高度取紧凑度资源键（规则 5）。 -->
+            <Rectangle Width="1"
+                       Height="{DynamicResource ControlHeightXl}"
+                       VerticalAlignment="Center"
+                       Margin="2,0"
+                       Fill="{DynamicResource ThemeBorderBrush}"/>
+
+            <!-- 3 张只读卡：列表本身显示不出来的规模信息 -->
+            <controls:StatCard IsHitTestVisible="False"
+                              Icon="🔍"
+                              Title="{Binding ScanCardLabel}"
+                              Value="{Binding ScanCardCount}"
+                              SubValue="{Binding ScanCardSize}"
+                              IconBrushKey="ThemeProgressFillBrush"
+                              IsVisible="{Binding HasScanCount}"/>
+            <controls:StatCard IsHitTestVisible="False"
+                              Icon="🗜"
+                              Title="{Binding StatsCompressedLabel}"
+                              Value="{Binding StatsCompressedCount}"
+                              IconBrushKey="ThemeTextSecondaryBrush"/>
+            <controls:StatCard IsHitTestVisible="False"
+                              Icon="📄"
+                              Title="{Binding StatsStoreOnlyLabel}"
+                              Value="{Binding StatsStoreOnlyCount}"
+                              IconBrushKey="ThemeTextSecondaryBrush"/>
+          </WrapPanel>
+        </Border>
+
+
+        <!-- ══════ 底部合并行（仅完整 / 列表档，§2.6 / T7）══════
                  改造前这里是三块：段 2（并行 / 速度 / 压缩汇总）、进度标签行（压缩包 N/M 或已发现）、
                  时间行（已用 / 剩余）、再加一根独立总进度条 —— 共 4 行。
                  轻量三档把百分比 / 已用 / 剩余做成卡片后，这三档连这一行都不要（ShowLiteCards 时整条隐藏），

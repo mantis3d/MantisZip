@@ -1,8 +1,10 @@
+using System.Linq;
 using System.Reflection;
 using Avalonia.Headless.XUnit;
 using MantisZip.Core.Abstractions;
 using MantisZip.Core.Models;
 using MantisZip.Core.Utils;
+using MantisZip.UI.Avalonia.Controls;
 using MantisZip.UI.Avalonia.Models;
 using MantisZip.UI.Avalonia.Services;
 using MantisZip.UI.Avalonia.ViewModels;
@@ -2361,5 +2363,178 @@ public class ProgressViewModelTests
         Assert.Equal(BatchItemStatus.Failed, vm.BatchItems![1].Status);
         Assert.Equal("boom", vm.BatchItems![1].ErrorMessage);
         Assert.True(vm.KeepOpenOnComplete);   // 行 Failed 自动压钉
+    }
+
+    // ── 列表档过滤（§2.9 / T11 / T12 / T18）──────────────────────
+    // 过滤只作用于投影集合 EntryViewItems；全量 EntryItems 一律不动（_entryIndex 的行引用不能脱节）。
+
+    [Fact]
+    public void CompletedCounter_CountsEveryCompletedRow_IncludingZeroByteEntries()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L), ("b.bin", "b.bin", 0L) });
+
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        Assert.Equal(1, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+
+        // 0 字节条目也要计条数，但不该把第三行从 "—" 变成 "0 B"
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Completed, percent: 100);
+        Assert.Equal(2, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+    }
+
+    [Fact]
+    public void CompletedCounter_IsNotDoubleCounted_ForRepeatedTerminalReports()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L) });
+
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+
+        Assert.Equal(1, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+    }
+
+    [Fact]
+    public void CompletedCounter_IncludesRowFinishedByActivateEntryByName()
+    {
+        // 回归：ActivateEntryByName 直接改 State（不走 UpdateEntryStatus），
+        // 漏掉那一处累加会让「已完成」永远比真实数少 1（最后一个活跃行停在 Active）。
+        // 该方法是 private，只能经 SetProgress 的 CurrentFile 推进触发。
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L), ("b.bin", "b.bin", 200L) });
+
+        vm.SetProgress(new ArchiveProgress { CurrentFile = "a.bin", FilePercentComplete = 0 });
+        Assert.Equal(0, vm.StatsCompletedCount);
+
+        // 切到 b 时 a 被就地标为已完成并计入
+        vm.SetProgress(new ArchiveProgress { CurrentFile = "b.bin", FilePercentComplete = 0 });
+
+        Assert.Equal(1, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+        Assert.Equal(EntryRowState.Completed, vm.EntryItems[0].State);
+        Assert.Equal(EntryRowState.Active, vm.EntryItems[1].State);
+    }
+
+    [Fact]
+    public void CompletedCounter_ResetsWithEntryItems()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L) });
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        Assert.Equal(1, vm.StatsCompletedCount);
+
+        vm.ClearEntryItems();
+
+        Assert.Equal(0, vm.StatsCompletedCount);
+        Assert.Equal("—", vm.StatsCompletedSize);
+        Assert.Empty(vm.EntryViewItems);
+    }
+
+    [Fact]
+    public void EntryFilter_NarrowsProjection_ButLeavesFullCollectionIntact()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[]
+        {
+            ("ok1.bin", "ok1.bin", 10L),
+            ("skip.bin", "skip.bin", 20L),
+            ("fail.bin", "fail.bin", 30L),
+            ("ok2.bin", "ok2.bin", 40L),
+        });
+        vm.UpdateEntryStatus("ok1.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("skip.bin", EntryRowState.Skipped, percent: null);
+        vm.UpdateEntryStatus("fail.bin", EntryRowState.Failed, percent: null);
+        vm.UpdateEntryStatus("ok2.bin", EntryRowState.Completed, percent: 100);
+
+        vm.EntryFilter = StatCardFilter.Failed;
+
+        Assert.Equal(4, vm.EntryItems.Count);            // 全量不动
+        Assert.Single(vm.EntryViewItems);                // 投影只留失败行
+        Assert.Equal("fail.bin", vm.EntryViewItems[0].Name);
+        Assert.True(vm.IsFailedFilterSelected);
+        Assert.False(vm.IsAllFilterSelected);
+    }
+
+    [Fact]
+    public void EntryFilter_KeepsSeedOrder_WhenRowsEnterAndLeave()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[]
+        {
+            ("a.bin", "a.bin", 10L),
+            ("b.bin", "b.bin", 20L),
+            ("c.bin", "c.bin", 30L),
+        });
+
+        vm.EntryFilter = StatCardFilter.Completed;
+        Assert.Empty(vm.EntryViewItems);
+
+        // 中间那条先完成、再是第一条：投影顺序必须是播种序（b 在 a 后）
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+
+        Assert.Equal(new[] { "a.bin", "b.bin" }, vm.EntryViewItems.Select(r => r.Name).ToArray());
+    }
+
+    [Fact]
+    public void EntryFilter_ToggleSameFilterTwice_ReturnsToAll()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 10L) });
+
+        vm.ToggleEntryFilter(StatCardFilter.Skipped);
+        Assert.True(vm.IsSkippedFilterSelected);
+
+        vm.ToggleEntryFilter(StatCardFilter.Skipped);
+        Assert.True(vm.IsAllFilterSelected);
+        Assert.Single(vm.EntryViewItems);
+    }
+
+    [Fact]
+    public void EntryFilter_ReportsEmptyState_WhenNothingMatches()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 10L) });
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+
+        vm.EntryFilter = StatCardFilter.Failed;
+
+        Assert.True(vm.HasFilteredOutAll);               // 列表区换空状态
+        Assert.Empty(vm.EntryViewItems);
+    }
+
+    [Fact]
+    public void EntryFilter_DoesNotReactToPercentChanges()
+    {
+        // 过滤只认 State：百分比每帧都变，认它会每帧重算整表
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 10L), ("b.bin", "b.bin", 20L) });
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Active, percent: 0);
+
+        vm.EntryFilter = StatCardFilter.Completed;
+        Assert.Single(vm.EntryViewItems);
+        Assert.False(vm.HasFilteredOutAll);
+
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Active, percent: 55);
+
+        Assert.Single(vm.EntryViewItems);                // 百分比变化不增删投影
+        Assert.Equal("a.bin", vm.EntryViewItems[0].Name);
+    }
+
+    [Fact]
+    public void ShowFullCardsPanel_IsTrueOnlyForFullLevel()
+    {
+        var vm = new ProgressViewModel();
+
+        vm.DetailLevel = Models.ProgressDetailLevel.Full;
+        Assert.True(vm.ShowFullCardsPanel);
+
+        vm.DetailLevel = Models.ProgressDetailLevel.List;
+        Assert.False(vm.ShowFullCardsPanel);
+        Assert.True(vm.IsListLevel);
     }
 }

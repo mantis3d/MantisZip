@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using Avalonia.Threading;
@@ -8,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using MantisZip.Core.Abstractions;
 using MantisZip.Core.Models;
 using MantisZip.Core.Utils;
+using MantisZip.UI.Avalonia.Controls;
 using MantisZip.UI.Avalonia.Models;
 using MantisZip.UI.Avalonia.Services;
 
@@ -72,6 +74,10 @@ public partial class ProgressViewModel : ObservableObject
     private long _statsSkipped;
     private long _statsFailed;
     private long _statsOverwritten;
+
+    /// <summary>列表档「已完成」过滤卡的条数（仅条目行进入 Completed 终态时累加）。
+    /// 与引擎上报的 <see cref="_statsProcessed"/> 不同源：后者含跳过与出错，不能当「完成」用（计划 §2.9）。</summary>
+    private long _statsCompleted;
 
     /// <summary>是否出现过冲突统计（压缩路径恒不上报 → 统计项按 Rule 6 隐藏）。</summary>
     private bool _hasConflictStats;
@@ -259,6 +265,10 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(StatsSkippedLabel));
         OnPropertyChanged(nameof(StatsFailedLabel));
         OnPropertyChanged(nameof(StatsOverwrittenLabel));
+        OnPropertyChanged(nameof(StatsCompletedLabel));
+        OnPropertyChanged(nameof(AllFilterLabel));
+        OnPropertyChanged(nameof(NoMatchingEntriesText));
+        OnPropertyChanged(nameof(ShowAllEntriesText));
         OnPropertyChanged(nameof(StatsTotalSizeLabel));
         OnPropertyChanged(nameof(StatsCompressedLabel));
         OnPropertyChanged(nameof(StatsStoreOnlyLabel));
@@ -777,6 +787,104 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>条目行容器可见性（集合非空时 true；CollectionChanged 驱动通知）。</summary>
     public bool HasEntryItems => _entryItems.Count > 0;
 
+    // ── 列表档过滤（计划 §2.9 / T12）──────────────────────────────
+    // 设计：**全量 _entryItems 一律不动**，过滤只作用于一条投影集合。
+    //  - 不用 ICollectionView：Avalonia 12 主包没有 CollectionViewSource（实测零命中）。
+    //  - 不在原集合上 Clear+Add：会丢滚动位置，且 _entryIndex 里的行引用与列表项脱节。
+    //  - 不用 IsVisible 藏行：虚拟化不认隐藏项，滚动条长度也不会变。
+    // 过滤只认 State（Percent 每帧都变，认它会每帧重算）；切过滤器时全量重算一次，
+    // 之后由 UpdateEntryStatus / ActivateEntryByName 的单行增删维护。
+
+    /// <summary>列表档当前过滤档位（实例级，关窗即忘：与「保持打开」「冲突策略下拉」一致）。</summary>
+    private StatCardFilter _entryFilter = StatCardFilter.All;
+
+    /// <summary>过滤后的条目投影（列表档 ListBox 的数据源）。</summary>
+    private readonly ObservableCollection<EntryProgressItem> _entryViewItems = new();
+
+    /// <summary>列表档列表的数据源（过滤后的投影；<see cref="EntryItems"/> 保持全量）。</summary>
+    public ObservableCollection<EntryProgressItem> EntryViewItems => _entryViewItems;
+
+    /// <summary>当前过滤档位。</summary>
+    public StatCardFilter EntryFilter
+    {
+        get => _entryFilter;
+        set
+        {
+            if (!SetProperty(ref _entryFilter, value))
+                return;
+            RebuildEntryView();
+            OnPropertyChanged(nameof(IsAllFilterSelected));
+            OnPropertyChanged(nameof(IsCompletedFilterSelected));
+            OnPropertyChanged(nameof(IsSkippedFilterSelected));
+            OnPropertyChanged(nameof(IsFailedFilterSelected));
+            OnPropertyChanged(nameof(IsOverwrittenFilterSelected));
+            OnPropertyChanged(nameof(HasFilteredOutAll));
+        }
+    }
+
+    public bool IsAllFilterSelected => _entryFilter == StatCardFilter.All;
+    public bool IsCompletedFilterSelected => _entryFilter == StatCardFilter.Completed;
+    public bool IsSkippedFilterSelected => _entryFilter == StatCardFilter.Skipped;
+    public bool IsFailedFilterSelected => _entryFilter == StatCardFilter.Failed;
+    public bool IsOverwrittenFilterSelected => _entryFilter == StatCardFilter.Overwritten;
+
+    /// <summary>过滤后一条都不剩（且确实有行）⇒ 列表区显示空状态提示，否则用户会当成卡死。</summary>
+    public bool HasFilteredOutAll => _entryItems.Count > 0 && _entryViewItems.Count == 0;
+
+    /// <summary>切到指定过滤档；重复点当前档回「全部」（双出口，过滤后总能退出）。</summary>
+    public void ToggleEntryFilter(StatCardFilter filter)
+        => EntryFilter = filter != StatCardFilter.None && _entryFilter == filter ? StatCardFilter.All : filter;
+
+    /// <summary>按当前档位重建投影（全量重算；仅在切档、播种、清空时调用）。</summary>
+    private void RebuildEntryView()
+    {
+        _entryViewItems.Clear();
+        foreach (var row in _entryItems)
+        {
+            if (MatchesFilter(row))
+                _entryViewItems.Add(row);
+        }
+        OnPropertyChanged(nameof(HasFilteredOutAll));
+    }
+
+    private bool MatchesFilter(EntryProgressItem row) => _entryFilter switch
+    {
+        StatCardFilter.Completed => row.State == EntryRowState.Completed,
+        StatCardFilter.Skipped => row.State == EntryRowState.Skipped,
+        StatCardFilter.Failed => row.State == EntryRowState.Failed,
+        StatCardFilter.Overwritten => row.State == EntryRowState.Overwritten,
+        _ => true,
+    };
+
+    /// <summary>单行维护：状态变化后按需从投影里加/减一行（O(n) 定位，仅在命中行上调用）。</summary>
+    private void SyncEntryViewRow(EntryProgressItem row)
+    {
+        var shouldShow = MatchesFilter(row);
+        var index = _entryViewItems.IndexOf(row);
+        if (shouldShow && index < 0)
+        {
+            // 保持播种顺序：插到「原集合里排在它后面、且已在投影中」的第一行之前
+            var order = _entryItems.IndexOf(row);
+            var insertAt = _entryViewItems.Count;
+            for (var i = 0; i < _entryViewItems.Count; i++)
+            {
+                var other = _entryItems.IndexOf(_entryViewItems[i]);
+                if (other > order)
+                {
+                    insertAt = i;
+                    break;
+                }
+            }
+            _entryViewItems.Insert(insertAt, row);
+            OnPropertyChanged(nameof(HasFilteredOutAll));
+        }
+        else if (!shouldShow && index >= 0)
+        {
+            _entryViewItems.RemoveAt(index);
+            OnPropertyChanged(nameof(HasFilteredOutAll));
+        }
+    }
+
     /// <summary>并行解压线程度（ExtractFlow 接线；null = 未接线或新批次已重置）。</summary>
     public int? ParallelDegree
     {
@@ -858,6 +966,9 @@ public partial class ProgressViewModel : ObservableObject
     private long _statsSkippedBytes;
     private long _statsFailedBytes;
     private long _statsOverwrittenBytes;
+
+    /// <summary>「已完成」字节合计（驱动 <see cref="StatsCompletedSize"/>）。</summary>
+    private long _statsCompletedBytes;
 
     /// <summary>速度文案（如 "12.3 MB/s"）。</summary>
     [ObservableProperty]
@@ -1046,6 +1157,7 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowScanCountInFooter));
         // 轻量三档卡片行：整块可见性与按档分组的子集都随 DetailLevel 变
         OnPropertyChanged(nameof(ShowLiteCards));
+        OnPropertyChanged(nameof(ShowFullCardsPanel));
         OnPropertyChanged(nameof(ShowLiteWideCards));
         OnPropertyChanged(nameof(ShowLiteParallelCard));
         OnPropertyChanged(nameof(ShowLiteDetailCards));
@@ -1093,6 +1205,9 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>统计卡短标签（已覆盖）。</summary>
     public string StatsOverwrittenLabel => LocalizationManager.T("Progress_Stats_Overwritten", string.Empty).Trim();
 
+    /// <summary>统计卡标题（已完成）——复用行内状态文案 key，无占位符故无需 Trim。</summary>
+    public string StatsCompletedLabel => LocalizationManager.T("Progress_Entry_Completed");
+
     /// <summary>统计卡短标签（总大小，从格式化文案剥离占位符得到；与其余短标签一样不随属性变更通知）。</summary>
     public string StatsTotalSizeLabel => LocalizationManager.T("Progress_Stats_TotalSize", string.Empty).Trim();
 
@@ -1120,6 +1235,32 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>统计卡数值（已覆盖）。</summary>
     public long StatsOverwrittenCount => _statsOverwritten;
 
+    /// <summary>列表档「已完成」过滤卡的条数。</summary>
+    public long StatsCompletedCount => _statsCompleted;
+
+    /// <summary>列表档「已完成」过滤卡的第二行；0 字节保持 "—"（未知不装真）。</summary>
+    public string StatsCompletedSize => _statsCompletedBytes > 0 ? FormatUtil.FormatSize(_statsCompletedBytes) : "—";
+
+    // ── 列表档过滤卡取数（§2.9：5 可点 + 3 只读）──────────────────
+    // StatCard.Value 是 string；这里显式成串，不让绑定层做隐式数值转换。
+    public string ListAllCountText => _entryItems.Count.ToString(CultureInfo.InvariantCulture);
+    public string ListCompletedCountText => _statsCompleted.ToString(CultureInfo.InvariantCulture);
+    public string ListSkippedCountText => _statsSkipped.ToString(CultureInfo.InvariantCulture);
+    public string ListFailedCountText => _statsFailed.ToString(CultureInfo.InvariantCulture);
+    public string ListOverwrittenCountText => _statsOverwritten.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>完整档 13 张卡的面板开关（列表档换成 8 张混排卡，不再共用这一块）。</summary>
+    public bool ShowFullCardsPanel => DetailLevel == ProgressDetailLevel.Full;
+
+    /// <summary>列表档「全部」过滤卡标题。</summary>
+    public string AllFilterLabel => LocalizationManager.T("Progress_Stats_All");
+
+    /// <summary>空状态主文案（过滤后一条都不剩）。</summary>
+    public string NoMatchingEntriesText => LocalizationManager.T("Progress_List_NoMatch");
+
+    /// <summary>空状态里的「显示全部」按钮文案。</summary>
+    public string ShowAllEntriesText => LocalizationManager.T("Progress_List_ShowAll");
+
     /// <summary>统计卡数值派生属性集中通知（AGENTS.md 派生属性通知模式，禁逐字段 NotifyPropertyChangedFor）。
     /// 引擎统计上报处调用一次即刷新全部 4 张卡的数值。</summary>
     private void NotifyStatsProperties()
@@ -1139,6 +1280,15 @@ public partial class ProgressViewModel : ObservableObject
         // 否则轻量三档会出现「已处理 60 / 总数量 — / 总大小 —」的半截状态（真机取证发现）。
         OnPropertyChanged(nameof(LiteTotalCountValue));
         OnPropertyChanged(nameof(LiteTotalSizeValue));
+        // 列表档「已完成」过滤卡（T11）：条数与字节都由 AccumulateTerminalBytes 累加
+        OnPropertyChanged(nameof(StatsCompletedCount));
+        OnPropertyChanged(nameof(StatsCompletedSize));
+        // 列表档五张可点卡的数值
+        OnPropertyChanged(nameof(ListCompletedCountText));
+        OnPropertyChanged(nameof(ListSkippedCountText));
+        OnPropertyChanged(nameof(ListFailedCountText));
+        OnPropertyChanged(nameof(ListOverwrittenCountText));
+        OnPropertyChanged(nameof(ListAllCountText));
     }
 
     /// <summary>批处理列表是否至少有一项（Row 0 计数文案的显隐守卫；无批次时隐藏计数而非整区，列表区始终显示）。</summary>
@@ -2081,6 +2231,9 @@ public partial class ProgressViewModel : ObservableObject
             // 归一化后两种来源命中同一行（防后置回填/终态事件新建重复行）。
             _entryIndex[ArchivePath.Normalize(key)] = row;
         }
+        // 播种不改变既有行的状态，但新行要进投影（过滤档位可能是「全部」以外）
+        RebuildEntryView();
+        OnPropertyChanged(nameof(ListAllCountText));
     }
 
     /// <summary>清空条目行、key 索引与终态字节累加器（新批次/新操作前调用，三者必须同步清）。</summary>
@@ -2088,12 +2241,19 @@ public partial class ProgressViewModel : ObservableObject
     {
         _entryItems.Clear();
         _entryIndex.Clear();
+        _entryViewItems.Clear();
+        OnPropertyChanged(nameof(HasFilteredOutAll));
+        OnPropertyChanged(nameof(ListAllCountText));
         _statsSkippedBytes = 0;
         _statsFailedBytes = 0;
         _statsOverwrittenBytes = 0;
+        _statsCompleted = 0;
+        _statsCompletedBytes = 0;
         StatsSkippedSize = "—";
         StatsFailedSize = "—";
         StatsOverwrittenSize = "—";
+        OnPropertyChanged(nameof(StatsCompletedCount));
+        OnPropertyChanged(nameof(StatsCompletedSize));
         // 压缩率计划：整体压缩汇总随条目行一起清空
         _overallCompressedBytes = 0;
         _overallTotalBytes = 0;
@@ -2127,11 +2287,13 @@ public partial class ProgressViewModel : ObservableObject
 
         // 终态字节累加（D4）：同终态重复上报只计一次（检查旧状态）；
         // 字节来源 = fileSize 事件值（前向兼容 FileTotalBytes，非空且 >0）↘ 播种行 Size 回退
-        if (state is EntryRowState.Skipped or EntryRowState.Failed or EntryRowState.Overwritten
+        if (state is EntryRowState.Completed or EntryRowState.Skipped
+                or EntryRowState.Failed or EntryRowState.Overwritten
             && row.State != state)
         {
             var size = fileSize is > 0 ? fileSize.Value : row.Size;
-            if (size > 0)
+            // 「已完成」按条数计入过滤卡，0 字节条目也必须计；其余三类只为卡片第三行累加字节（0 字节保持 "—"）。
+            if (state == EntryRowState.Completed || size > 0)
                 AccumulateTerminalBytes(state, size);
         }
 
@@ -2140,6 +2302,8 @@ public partial class ProgressViewModel : ObservableObject
             row.CompressedSize = compressedBytes.Value;
 
         row.State = state;
+        // 过滤只认 State：状态变化后决定这行该不该留在投影里（Percent 变化不入此路径）
+        SyncEntryViewRow(row);
         // T9: 行内状态文案（本地化）；Active 返回 null 不赋值——视图层改显 PercentText
         string? statusText = ResolveEntryStatusText(state);
         if (statusText != null)
@@ -2164,6 +2328,13 @@ public partial class ProgressViewModel : ObservableObject
             case EntryRowState.Overwritten:
                 _statsOverwrittenBytes += size;
                 StatsOverwrittenSize = FormatUtil.FormatSize(_statsOverwrittenBytes);
+                break;
+            case EntryRowState.Completed:
+                _statsCompleted++;
+                if (size > 0)
+                    _statsCompletedBytes += size;
+                OnPropertyChanged(nameof(StatsCompletedCount));
+                OnPropertyChanged(nameof(StatsCompletedSize));
                 break;
         }
     }
@@ -2206,8 +2377,16 @@ public partial class ProgressViewModel : ObservableObject
         if (target == null)
             return;
         if (previousActive != null && !ReferenceEquals(previousActive, target))
+        {
+            // 此处直接改 State（不走 UpdateEntryStatus），「已完成」累加必须单独补一次，
+            // 否则过滤卡永远比真实完成数少一条（最后一个活跃行停在 Active）。
+            var finishedSize = previousActive.Size;
             previousActive.State = EntryRowState.Completed;
+            SyncEntryViewRow(previousActive);
+            AccumulateTerminalBytes(EntryRowState.Completed, finishedSize);
+        }
         target.State = EntryRowState.Active;
+        SyncEntryViewRow(target);
         if (percent.HasValue)
             target.Percent = percent.Value;
     }

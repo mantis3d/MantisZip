@@ -6,6 +6,22 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-11-30（傍晚）** — 进度窗列表档过滤卡 + 已完成计数 + 窄窗卡片度量（批 3 完成）
+
+- **Purpose**：issue #81 的 A/B 项收尾 —— 列表档只显示文件名太单薄，要让用户能「只看出错 / 只看跳过」；同时把「已完成」这个唯一缺数据的计数补齐，否则过滤卡永远显示 0。
+- **列表档卡行最终形态**：5 张可点过滤卡（✅已完成 / ⏭跳过 / ❌出错 / 🔄已覆盖 / 🗂全部，全部最右）+ 1px `Rectangle` 竖线 + 3 张只读卡（🔍扫描 / 🗜已压缩 / 📄仅存储）。卡片与完整档严格同尺码（同一个 `StatCard` + 同一套 `Window.Styles` 度量），切档时高度不跳。
+- **为什么保留三张只读卡**（用户 m26190「列表要是卡片行只有能点击的过滤作为卡片，信息损失就有点儿多了」）：①「扫描」是列表档最容易丢的信息 —— 扫描期列表还是空的，不给这张卡用户会以为卡死；②「已压缩 / 仅存储」是自适应 ZIP 的两个分类，列表面板本身区分不出来。被丢弃的四项及理由：压缩包（批处理区表头已有「N 个压缩包」）、已处理 / 暂存（列表本身就在显示）、总大小（「全部」卡第三行就是）。
+- **过滤实现：投影集合，全量不动**。`_entryItems` 保持播种时的完整集合与顺序，新增 `_entryViewItems` 作为 `ListBox` 的数据源。**不用 `ICollectionView`** —— 反射确认 Avalonia 12.1.2 主包 `Avalonia.Controls.dll` 里没有这个类型；**不在原集合上 `Clear+Add`** —— 会丢滚动位置，且 `_entryIndex` 持有的行引用会与集合脱节；**不用 `IsVisible` 藏行** —— 虚拟化不认，滚动条长度不变。过滤只认 `State`（`Percent` 每帧都变，认它会每帧重算整表）。
+- **增删时机**：切卡时 `RebuildEntryView()` 全量重算一次；`UpdateEntryStatus` / `ActivateEntryByName` 里对单行调 `SyncEntryViewRow()`，按播种序 Insert/RemoveAt（`_entryItems.IndexOf` 决定位置），保证投影顺序恒等于原序。
+- **「已完成」计数五点改法**：①新增 `_statsCompleted` + `_statsCompletedBytes` + `StatsCompletedCount/Size/Label` ②`AccumulateTerminalBytes` 加 `case Completed` ③`UpdateEntryStatus` 的「只计一次」守卫加 `or Completed` ④**`ActivateEntryByName` 单独补一处累加** —— 它直接写 `previousActive.State = Completed` 不走 `UpdateEntryStatus`，漏掉会让「已完成」永远比真实数少 1（最后一个活跃行停在 Active）⑤`ClearEntryItems()` 里清零。守卫里对 `Completed` 放宽成「0 字节也计条数」，其余三类仍只在 `size > 0` 时累字节（否则第三行从「—」变「0 B」）。
+- **空状态**：过滤后一条不剩时，列表区换成「没有匹配的条目」+「显示全部」按钮。放在 `ListPanel`（`Border`）内的共用 `StackPanel` 里与 `ListBox` 二选一显隐 —— `Border` 只能有一个 `Child`，直接并列两个子元素报 `AVLN3000: Unable to find a setter that allows multiple assignments to the property Child ... Decorator`。
+- **窄窗（500 宽）卡片度量**：`ProgressWindow.axaml.cs` 加 `NarrowCardsThreshold = 600` 与 `ApplyCardWidthMode()`（`SizeChanged` 触发），只给 `RootGrid` 打 `narrowCards` 类；`Window.Styles` 里对应覆盖 `Button.statCard`（`MinWidth=0` / `Padding=1,0`）与四档字号（标题 9.5 / 数值 12 / 副值 10），**并整行隐藏 `TextBlock.cardIcon`**。尺寸全部在样式里（规则 5），code-behind 只切类名。
+- **为什么窄窗必须隐藏图标**：8 列时每张卡只剩约 52px，首版只把图标字号降到 12px，真机仍是「✅ 已处…」被截断（`n500-standard.png` → `zoom-standard.png` 取证）；隐藏图标后「已处理」三字完整，信息量不减、只去掉装饰。
+- **真机实测（500 宽）**：标准 502×538（8 张卡一行）、完整 502×564（13 张换行成三行）、列表 502×701（8 张混排一行，竖线在 x=514 处连续 64px）。800 宽标准档 802×508 卡行仍完整。
+- **踩坑**：①`Border` 只能有一个 `Child`（`AVLN3000`）②`WrapPanel` 里 `Rectangle VerticalAlignment="Stretch"` 塌成 1×0（按 DesiredSize 排布），竖线必须给固定 `Height` + `VerticalAlignment="Center"` ③守卫「按钮样式选型」禁止 `Dialogs/*.axaml` 里挂 `Classes="ToolbarButton"`（空状态按钮只能裸 `Button`）④`verify-repo.ps1 -Task build` 报「0 错误 / 0 警告，exit 1」时看不到真实错误，得用 `dotnet build --no-incremental` 直看；增量构建还会吞掉 XAML 编译错误。
+- **单测**：`ProgressViewModelTests.cs` 新增 10 例（已完成计数 4 / 过滤 5 / `ShowFullCardsPanel` 1）。两例首轮红：`ActivateEntryByName` 是 `private`，测试改用 `SetProgress(new ArchiveProgress { CurrentFile = ... })` 推进；`EntryFilter_DoesNotReactToPercentChanges` 只播种 1 行时 `HasFilteredOutAll` 恰为真，改为播种 2 行。
+- **验证**：`-Task build -Target avalonia` 0 错误 / `-Task test -Target ui-tests` ✅ 通过（50.9s）/ `-Task check` 12 项守卫全过 / `-Task i18n` 1570 key 三语一致。
+
 **2026-11-30（下午）** — 进度窗视图五档归并 + 五档全部卡片化 + 独立总进度条删除（批 2 完成）
 
 - **Purpose**：批 2「五档统一」。批 1 只让完整档有底纹，极简/标准/详细三档仍靠独立总进度条；本批把三档也做成卡片行，独立总条彻底删掉，并顺手把「视图切换」与「信息量分级」两套互不相干的单选合并成五档。
