@@ -97,17 +97,28 @@ public partial class ProgressWindow : Window
         // 按已应用的信息量分级落地行距与批处理列表高度
         ApplyInfoDensity();
 
-        // 动态窗口高度下限：每次布局完成后同步 MinHeight = 内容自然高度（防手动缩窗裁切 UI）
-        RootGrid.LayoutUpdated += (_, _) => UpdateDynamicMinHeight();
+        // 动态窗口高度下限：内容高度变化时同步 MinHeight = 内容自然高度（防手动缩窗裁切 UI）。
+        // ⚠️ 不能挂 RootGrid.LayoutUpdated：Measure 本身会让测量失效，LayoutUpdated 再触发 ⇒
+        // 每帧「测量→失效→测量」自激，窗口空闲时 CPU 跑满（实测单核 112%）。改为监听
+        // 「会改变内容高度」的那几个 VM 属性 + 窗口宽度变化，触发源有限、不会自激。
+        _vm.PropertyChanged += OnViewModelPropertyChanged;
 
         // 窄窗卡片策略：500 宽时内容区只有约 468px，8 张 72px 定宽卡必然折行。
         // 这里只在 RootGrid 上打类，具体度量全在 Window.Styles（规则 5：尺寸不进 code-behind）。
-        SizeChanged += (_, _) => ApplyCardWidthMode();
+        // 宽度变化会同时改变「卡片折行数」与「内容自然高度」，所以这里也顺带重算 MinHeight。
+        SizeChanged += OnWindowSizeChanged;
         ApplyCardWidthMode();
     }
 
     /// <summary>窗口宽度低于该值时切换成「窄卡片」度量（500 宽下 8 张卡才压得进一行）。</summary>
     private const double NarrowCardsThreshold = 600;
+
+    /// <summary>宽度变化：先切卡片度量类，再重算内容高度（折行数变了，自然高度也变）。</summary>
+    private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        ApplyCardWidthMode();
+        QueueDynamicMinHeightUpdate();
+    }
 
     /// <summary>
     /// 按窗口宽度切换卡片度量类：窄窗时卡片放开 MinWidth、字号降一档，
@@ -123,15 +134,38 @@ public partial class ProgressWindow : Window
     }
 
     /// <summary>
-    /// 动态窗口高度下限：MinHeight = 内容自然高度（RootGrid.DesiredSize.Height，已含其 Margin）
-    /// + 窗口 chrome（Height − ClientSize；Avalonia 二者同为客户区语义，通常为 0，留作平台差异兜底）。
-    /// 由 RootGrid.LayoutUpdated 驱动——模式切换/密度切换/错误摘要出现/批处理列表增减都会重新布局，
+    /// 动态窗口高度下限：MinHeight = 内容自然高度 + 窗口 chrome
+    /// （Height − ClientSize；Avalonia 二者同为客户区语义，通常为 0，留作平台差异兜底）。
+    /// 由 <see cref="HeightAffectingProperties"/> 里那几个 VM 属性 + 窗口 <c>SizeChanged</c> 驱动
+    /// （档位切换/错误摘要出现/批处理行增减/宽度变化都会改变内容自然高度），
     /// 窗口下限随之更新，用户无法再缩到裁切 UI。XAML 静态 MinHeight=100 仅作首帧兜底。
     /// 0.5px 节流：MinHeight 变更会触发新一轮布局，差值过小直接跳过以防布局循环。
     /// </summary>
+    /// <remarks>
+    /// ⚠️ 不能用 <c>RootGrid.DesiredSize.Height</c>：<c>DesiredSize</c> 是**受当前窗口高度约束后**的
+    /// 结果，不是内容自然高度。一旦用户手动拖过窗口边框，Avalonia 会把 <c>SizeToContent</c> 退化成
+    /// <c>Manual</c>，此后 <c>DesiredSize</c> 恒等于（被压扁的）窗口高度 ⇒ MinHeight 被钉死在当时那个
+    /// 矮高度上，之后再切到更高的布局（列表档 / 出现错误摘要）窗口长不高，底部按钮行直接被
+    /// <c>ClipToBounds</c> 裁掉。这里改成用**无限高约束**重新测量一次，拿到真正的自然高度。
+    ///
+    /// ⚠️⚠️ 而且**不能在 LayoutUpdated 里同步 Measure**：那属于布局遍历内部，重新测量会立刻把
+    /// <c>IsMeasureValid</c> 打回 false，Avalonia 的 MediaContext 会判定「Infinite layout loop detected」
+    /// 并抛异常（真机拉窗口时稳定复现崩溃）。所以本方法一律经
+    /// <see cref="QueueDynamicMinHeightUpdate"/> 以 Background 优先级推迟到一次布局遍历之外再跑。
+    /// </remarks>
     private void UpdateDynamicMinHeight()
     {
+        if (!_isOpenForLayout)
+            return;
+
+        var width = RootGrid.Bounds.Width;
+        if (double.IsNaN(width) || width <= 0)
+            return;
+
+        // 无限高测量 = 内容自然高度（与 SizeToContent=Height 时的测量约束一致）。
+        RootGrid.Measure(new Size(width, double.PositiveInfinity));
         var needed = RootGrid.DesiredSize.Height;
+
         if (double.IsNaN(needed) || needed <= 0)
             return;
 
@@ -142,6 +176,63 @@ public partial class ProgressWindow : Window
             return;
         MinHeight = target;
     }
+
+    /// <summary>
+    /// 内容高度可能变化的 VM 属性白名单：档位切换、批处理行增减、错误摘要出现/消失、
+    /// 状态行文案换行与否都会改变 <c>RootGrid</c> 的自然高度，命中这些属性时重算 MinHeight。
+    /// 其余高频属性（百分比、速度、已用时间…）一律忽略——它们每帧都在变，挂上就等于自激。
+    /// </summary>
+    private static readonly string[] HeightAffectingProperties =
+    {
+        nameof(ProgressViewModel.DetailLevel),
+        nameof(ProgressViewModel.HasBatchItems),
+        nameof(ProgressViewModel.HasAnySummary),
+        nameof(ProgressViewModel.HasCompletionStats),
+        nameof(ProgressViewModel.StatusMessage),
+        nameof(ProgressViewModel.OperationNoteText),
+        nameof(ProgressViewModel.ConflictPolicyLabel),
+        nameof(ProgressViewModel.HasStatsStaged),
+        nameof(ProgressViewModel.HasFilteredOutAll),
+    };
+
+    /// <summary>
+    /// <see cref="HeightAffectingProperties"/> 命中时才排队重算——这是动态 MinHeight 的唯一触发源，
+    /// 不再依赖 <c>LayoutUpdated</c>（那会因 Measure 自失效而每帧自激，空闲跑满一个核）。
+    /// </summary>
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null)
+            return;
+        if (Array.IndexOf(HeightAffectingProperties, e.PropertyName) < 0)
+            return;
+        QueueDynamicMinHeightUpdate();
+    }
+
+    /// <summary>
+    /// 把 <see cref="UpdateDynamicMinHeight"/> 推到一次布局遍历之外执行（Background 优先级）。
+    /// 同一帧内多次触发用 <see cref="_minHeightUpdateQueued"/> 合并成一个待办。
+    /// </summary>
+    private void QueueDynamicMinHeightUpdate()
+    {
+        if (_minHeightUpdateQueued || !_isOpenForLayout)
+            return;
+        _minHeightUpdateQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _minHeightUpdateQueued = false;
+            UpdateDynamicMinHeight();
+        }, DispatcherPriority.Background);
+    }
+
+    /// <summary>MinHeight 更新的待办标记（LayoutUpdated 高频触发，合并成一帧一次）。</summary>
+    private bool _minHeightUpdateQueued;
+
+    /// <summary>
+    /// 窗口是否已进入可安全执行「测量 + 改 MinHeight」的阶段。
+    /// OnOpened 之后置 true、OnClosed 之前置 false —— 构造函数里的首次布局还没挂到窗口上，
+    /// 此时 Measure 拿不到正确的可用宽度，算出来的 MinHeight 会把窗口撑成怪尺寸。
+    /// </summary>
+    private bool _isOpenForLayout;
 
     /// <summary>
     /// Creates a progress window with a custom title.
@@ -1081,6 +1172,9 @@ if (_vm.IsPaused)
     {
         base.OnOpened(e);
         _currentVisible = this;
+        // 打开后才允许动态 MinHeight 介入（构造函数阶段的首次布局拿不到正确可用宽度）
+        _isOpenForLayout = true;
+        QueueDynamicMinHeightUpdate();
         // 倒计时盒窗口打开即显示（可提前编辑，不倒数）；设置 0 = 不自动关闭 → 整组隐藏
         _countdownRemainingMs = Math.Clamp(AppSettings.Load().AutoCloseDelaySeconds, 0, 60) * 1000;
         if (_countdownRemainingMs > 0)
@@ -1094,6 +1188,7 @@ if (_vm.IsPaused)
 
     protected override void OnClosed(EventArgs e)
     {
+        _isOpenForLayout = false;
         if (ReferenceEquals(_currentVisible, this))
             _currentVisible = null;
         _elapsedTimer.Stop();
@@ -1103,6 +1198,8 @@ if (_vm.IsPaused)
         _copyToastTimer?.Stop();
         _copyToastTimer = null;
         _vm.PauseEvent.Set();
+        // 退订动态 MinHeight 的触发源（VM 在 ctor 订阅；不退订则窗口关闭后 VM 仍被持有）
+        _vm.PropertyChanged -= OnViewModelPropertyChanged;
         // 退订静态 CultureChanged（VM 在 ctor 订阅；不退订则窗口关闭后 VM 被静态事件根引用泄漏）
         _vm.DetachLocalization();
         // 持久化窗口宽度（关闭时写回；非法值回落默认 800）。用户调整宽度后下次打开沿用。

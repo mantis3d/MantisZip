@@ -908,3 +908,24 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 - 最终新增 `ThemeStatusSuccessTextColor` / `ThemeStatusErrorTextColor` + 对应 Brush（浅 `#1B5E20` / `#9E1C1C`，深 `#C8E6C9` / `#FFB3AE`），卡片 **12 处 `ValueBrushKey` / `SubValueBrushKey`** 换到新键；图标仍走原状态色（emoji 本身彩色，换色无差别）。四个取值按真实底纹算 WCAG：**5.13 / 4.77 / 5.6 / 4.98**，全部达 AA（正文 4.5:1）。
 
 **未覆盖**：六态（准备/扫描/暂停/失败/取消）的逐档截图只拍了完成态；三宽只拍了 800 / 500（560 未拍）。实现层已由 `ProgressFillBrushConverterTests` 的 18 例覆盖六态配色，真机只缺目视确认。
+### T9 收尾补修：进度窗高度不跟随布局（2026-11-30）
+
+**用户反馈（原文）**：「测试发现一个问题，切换布局的时候，窗口身高度不会随之变化，导致有时下方按钮会被裁掉。」
+
+**根因一（高度不跟随）**：`src/MantisZip.UI.Avalonia/Dialogs/ProgressWindow.axaml.cs` 的 `UpdateDynamicMinHeight()` 原先读 `RootGrid.DesiredSize.Height` 当内容自然高度。但 `DesiredSize` 是**受当前窗口高度约束后**的测量结果 —— 用户一旦手动拖过窗口边框，Avalonia 会把 `SizeToContent` 从 `Height` 退化成 `Manual`，此后 `DesiredSize` 恒等于（被压扁的）窗口高度 ⇒ `MinHeight` 被钉死在当时那个矮高度，之后再切到更高的布局（列表档 `802×671`、错误摘要出现）时窗口长不高，按钮行被 `RootGrid` 的 `ClipToBounds` 裁掉。headless 探针复现：极简自然 176 → 手动压到 120 → 切列表后 `MinHeight` 仍是 120（应为 166）、`RootGrid.Bounds.Height` 也停在 120。
+
+**根因二（修一才暴露的崩溃）**：换成立即 `RootGrid.Measure(new Size(width, double.PositiveInfinity))` 后，真机拉窗口**稳定崩溃** `System.InvalidOperationException: Infinite layout loop detected`（栈在 `Avalonia.Media.MediaContext.RenderCore`）。原因：在 `LayoutUpdated` 回调里同步 Measure 属于布局遍历内部，会把 `IsMeasureValid` 立刻打回 `false`，渲染循环判定为无限布局。headless 测试以同样异常失败（`Dispatcher.RunJobs()` 里抛出）。
+
+**最终实现**：方法体内改成 `RootGrid.Measure(new Size(width, double.PositiveInfinity))`（`width` 取 `RootGrid.Bounds.Width`）拿真正的自然高度；`QueueDynamicMinHeightUpdate()` 用 `DispatcherPriority.Background` 把测量推到一次布局遍历之外，`_minHeightUpdateQueued` 合并同帧多次触发；`_isOpenForLayout` 闸门（`OnOpened` 置 `true` 并立即排队，`OnClosed` 置 `false`）避免构造函数首帧拿不到正确可用宽度。
+
+**第三坑（必须换掉 `LayoutUpdated` 触发源）**：推迟到 Background 后崩溃消失，但真机复测发现进度窗**空闲时单核 CPU 112%**（修复前 0%）—— `Measure` 会让 `IsMeasureValid` 失效 → `LayoutUpdated` 再触发 → 再 `Measure`，每帧自激。最终触发源改为「会改变内容高度」的有限集合：`_vm.PropertyChanged` 白名单 9 项（`DetailLevel` / `HasBatchItems` / `HasAnySummary` / `HasCompletionStats` / `StatusMessage` / `OperationNoteText` / `ConflictPolicyLabel` / `HasStatsStaged` / `HasFilteredOutAll`）+ 窗口 `SizeChanged`；`OnClosed` 退订。复测空闲 CPU 0.8%，切档/缩窗行为不变。
+
+**为什么不补 `Height = target`**：试过在抬 `MinHeight` 后手动赋 `Height`，headless 里引发同一个 `Infinite layout loop detected`（`Height` → 重布局 → `LayoutUpdated` → 再改 `Height`）。Avalonia 在 `SizeToContent=Manual` 下只要 `MinHeight` 超过当前 `Height`，**窗口自己就会长高**（真机实测 `MinHeight=200` + `Height=120` → 长到 176），不需要写 `Height`。
+
+**回归测试**：新增 `tests/MantisZip.UI.Avalonia.Tests/ProgressWindowDynamicHeightTests.cs` 2 例 —— ①`SwitchingToTallerLayout_GrowsWindow_AfterUserManualResize`（`SizeToContent=Manual` + `Height=120` 后切列表档，断言 `MinHeight` 与 `RootGrid.Bounds.Height` 都 ≥ 自然高度）；②`MinHeight_FollowsContent_NotWindowHeight`。**移除修复后两例均红**（`MinHeight 应为内容自然高度（期望 ≥ 165.0，实际 120.0）`），修复后均绿。
+
+**真机取证**：800 宽极简档起步 `802×508` → 手动压到 200（自动弹回 `788×508`）→ 压矮状态下切「列表」→ `774×671`（按钮行完整）。五档实测：极简 508 / 标准 508 / 详细 445 / 完整 536 / 列表 671，切档高度每次都跟着变。截图 `$env:TEMP\proto-shot\grow3\m{1,2,3}-*.png`。真机点击用 `UIAutomation` 找 `RadioButton`（名字 `极简/标准/详细/完整/列表`）比硬编码像素可靠。
+
+**验证**：`-Task build -Target avalonia` 0 警告 / `-Task test -Target ui-tests` ✅ `ok: true` / `-Task check` 12 项守卫全过。
+
+**踩坑**：①`DesiredSize` 永远是「受约束后」的结果，判断内容自然高度必须自己用无限高约束 `Measure`；②任何 `Measure`/`InvalidateMeasure` 都不能在 `LayoutUpdated` 回调里同步做，否则 `Infinite layout loop detected`；③headless 的 `Dispatcher.UIThread.RunJobs()` 会跑 Background 队列（普通 `UpdateLayout()` 不会），所以推迟后的更新在测试里能落地；④抓图脚本要先判进程 `HasExited` 再 `DwmGetWindowAttribute`，否则拿到 `0×0` 且 `new Bitmap` 抛「Parameter is not valid.」。
