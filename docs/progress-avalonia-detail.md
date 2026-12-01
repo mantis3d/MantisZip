@@ -6,6 +6,18 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-01** — issue #94 修复：静态右键菜单多选压缩时部分文件被静默丢弃
+
+- **起因**（m00552）：用户报「多选压缩拿不全文件」。issue #94 记录：静态层叠菜单下 20 个文件多选压缩，只有 13~14 个进了包，界面还显示「压缩完成」。
+- **机理**：静态 verb 的 `command` 里 `%1` 只展开**第一个**选中项，Explorer 对每个选中项**各启动一次进程**（实测 `%*` / `%L` 展开为空，`MultiSelectModel` 三档都不改变这一点）。所以合并只能靠应用侧 IPC 收集器。解压族在 2026-10-28（issue #55）已经统一走 `src/MantisZip.UI.Avalonia/App.CliInfra.cs` 的 `RunWithPathCollector`（「一整轮没有新路径」才收摊），**压缩族三个入口当年被漏掉**，各写一份 `_ = Task.Delay(800).ContinueWith(...)` 固定延时：800ms 一到就 `cts.Cancel()` 掐管道，后到进程走 `SendPathsThroughPipe` → `pipe.Connect(2000)` 失败 → 异常被 catch 吞掉只 `Debug.WriteLine` → `AppShutdown.Request` 自杀。`lifecycle.log` 证明这些文件**确实起过进程**，是丢在合并阶段而非没启动。
+- **① 三入口并入统一收集器**（`App.CliCompress.cs`）：`HandleCompress`（`--compress`）/ `HandleCompressSeparate`（`--compress-separate`）/ `HandleCompressCombined`（`--compress-combined`）删掉各自手写的 mutex / pipe / `Task.Delay`，改调 `RunWithPathCollector`；执行体抽成 `RunCompressDialogCliAsync` / `RunCompressSeparateThenExitAsync` / `RunCompressCombinedThenExitAsync`，退出收口只留在各自 `finally` 里。该文件 519 → 452 行。
+- **② 投递失败不许静默**（`App.CliInfra.cs`）：`SendPathsThroughPipe` 从 `void` 改 `bool`；后到实例在 `false` 时**自己跑一遍**（`onCollected(alone, null)`）而不是退出 —— 「宁可多开一个窗口，也不能让路径人间蒸发」。同时加重试（`PipeDeliveryAttempts = 8` × `PipeDeliveryRetryDelayMs = 150`、单次 `PipeConnectTimeoutMs = 250`）覆盖「首实例已建互斥量、管道还没挂上」的启动竞态；没有这层重试，兜底会把启动风暴退化成「各开各的窗口」，而 `--compress-combined` 的输出路径对同一批文件是同一个，两个进程抢同一个包就弹「文件冲突」卡死（实测 51 个多选只产出 9 个 entry、剩 1 个进程挂在冲突框上）。
+- **③ 收集循环抽成纯逻辑**：`internal static int CollectUntilConverged(...)` 每轮先查取消、再 sleep、再比路径数，硬上限从隐含的 `collectDelay + 600ms` 改成显式 `MaxCollectWait = 30s`（单文件仍是「一轮没增长」就走，只有路径持续到达时才用满上限 —— 而那时继续等才对）。退出前 `cts.Cancel()` 后 `pipeServer.Wait(1s)` 再交棒并在锁内拷贝快照，避免「刚宣布收齐」与「客户端仍在写」撞车。`StartPipeServer` 改为返回 `Task` 以便等待。
+- **④ 取消按钮真正能打断收集**：`createCollectingWindow` 形参从 `Func<Window>` 改为 `Func<CancellationTokenSource, Window>`；`--compress-separate` 的收集期窗口由新增的 `CreateSeparateCollectingWindow` 提供（`ProgressWindow` + `InitCancellation()` + `InitBatchMode(myPaths)` + `progressWindow.CancellationToken.Register(() => collectCts.Cancel())`），`--compress` 仍用纯文字 `CollectingWindow`，`--compress-combined` 不建收集窗。`App.CliExtract.cs` 相应改一行 `_ => new CollectingWindow()`。
+- **⑤ 测试**：`tests/MantisZip.UI.Avalonia.Tests/PathCollectorPipeTests.cs` 从 1 例扩到 7 例 —— `CollectUntilConverged` 的「持续到达就续期」/「单文件一个周期就走」/「到硬上限停」/「取消立即停」四条，加 `SendPathsThroughPipe` 无服务端返回 false、服务端晚到 200ms 必须重试成功、有服务端返回 true。`AppShutdownWiringTests.AppShutdownRequest_IsUsedThroughoutApp` 的下限 **30 → 20**（当前 28 处；三条 IPC 分支各自的退出收口被合并进收集器，是有意的守卫调整，注释已同步）。
+- **端到端复测**（Debug 构建，真实 IContextMenu 路径 + `Start-Process` 两种方式）：`--compress-separate` 20 个尽快启动 **20/20**（修复前 13~14/20）、错开 200ms **20/20**（修复前 8/20）、51 个并发 **51/51**；`--compress-combined` 20 并发 **1 包 20 个 entry**（修复前 0 个窗口）、51 并发 **1 包 51 个 entry**（加投递重试前只有 9 个）；`--compress` 20 并发只弹 **1 个**设置窗（修复前 3 个）；`--extract-here` 40 并发 **40/40** 无回归；单文件耗时 11008ms vs 修复前 11271ms。
+- **验证**：`-Task build -Target avalonia` 0 警告、`-Task check` 全部守卫通过、`-Task test -Target ui-tests` 82.9s 通过（0 警告）、定向 `PathCollectorPipeTests` 7 例通过。
+
 **2026-11-30** — 根目录名也能存预设 + 设置页补「插入占位符」按钮
 
 - **起因**（m02088 → m02153）：用户说「我记得这个是可以添加预设的吧？好像设置窗口里这个没有添加预设的组件」。核查发现根目录名一处预设都没有：设置页「默认根目录名」只有标签 + 输入框（**连插入占位符按钮都缺**），压缩设置窗只有输入框 + 插入按钮。用户拍板四点：①做、补全；②压缩对话框与设置页**两处都做**；③下拉首项按库里默认值；④设置页补插入按钮。
