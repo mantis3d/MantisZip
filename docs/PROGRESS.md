@@ -25,6 +25,9 @@
 
 按月分组，每月按日期从新到旧排列。
 
+#### 2026-12
+
+- **12-01** - **issue #81 A 组收尾：批处理行图标去 emoji、复制按钮补 ToolTip、取消按钮做危险色区分** —— (1) 批处理行状态图标原先是 emoji 字符（字体缺字渲染成残影、不随主题换色），删除 `BatchStatusToIconConverter`，改由 `BatchItem.StatusIconKey` 给出 `AppIcons.axaml` 的几何键（`IconTimer` / `IconRefresh` / `IconCheckmark` / `IconNext` / `IconDismiss` / `IconQuestion`，全部既有已登记，零新增），行首 `TextBlock` 换 `PathIcon`；(2) 状态行与错误摘要两个复制按钮补 `ToolTip.Tip`（新增三语 key `Progress_CopyStatusTip` / `Progress_CopySummaryTip` 并在 `FillLocalizedStrings()` 登记）；(3) 取消按钮边框与前景改 `ThemeStatusErrorTextBrush` 与暂停按钮区分 —— 不用 `ThemeStatusErrorBrush` 是因为它在按钮底色上只有 2.79:1（浅）/ 1.90:1（深），而 `*TextBrush` 实测 6.03:1 / 6.27:1 达 WCAG AA。新增回归测试 3 例（ToolTip 非空并等于 VM 字典值 / 取消与暂停边框颜色不同且各自命中主题键 / 五个状态键映射且 `AppIcons.axaml` 确有几何定义并带通知）。
 #### 2026-11
 
 - **11-30** — **进度窗手动缩窗后切布局，窗口高度不再跟随内容（底部按钮被裁）** —— 用户拖过窗口边框后 Avalonia 会把 `SizeToContent` 退化成 `Manual`，而 `UpdateDynamicMinHeight` 原先读 `RootGrid.DesiredSize.Height` —— 那是**受当前窗口高度约束后**的结果，不是内容自然高度 ⇒ `MinHeight` 被钉死在矮高度，之后切到列表档 / 完整档 / 错误摘要出现时窗口长不高，底部按钮行被 `ClipToBounds` 裁掉。改为「无限高约束重新 Measure 拿自然高度」，且**不能在 `LayoutUpdated` 里同步 Measure**（属布局遍历内部，会把 `IsMeasureValid` 打回 false，Avalonia 抛 `Infinite layout loop detected`，真机拉窗口稳定崩溃）⇒ 改经 `QueueDynamicMinHeightUpdate()` 以 `DispatcherPriority.Background` 推到布局遍历之外执行，`_minHeightUpdateQueued` 合并同帧多次触发；`_isOpenForLayout`（`OnOpened` 置真、`OnClosed` 置假）避免构造函数首帧拿不到正确可用宽度。**但真正的触发源不能是 `LayoutUpdated`**：`Measure` 本身会让测量失效、`LayoutUpdated` 再触发 ⇒ 每帧「测量→失效→测量」自激，真机实测进度窗空闲时 **单核 CPU 112%**（修复前 0%）。最终改成监听「会改变内容高度」的 9 个 VM 属性（`DetailLevel` / `HasBatchItems` / `HasAnySummary` / `HasCompletionStats` / `StatusMessage` / `OperationNoteText` / `ConflictPolicyLabel` / `HasStatsStaged` / `HasFilteredOutAll`）+ 窗口 `SizeChanged`，触发源有限、不自激，复测空闲 0.8%。新增回归测试 `ProgressWindowDynamicHeightTests` 2 例（切档长高 / MinHeight 跟内容走而非窗口高度），移除修复后两例均红。

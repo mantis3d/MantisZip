@@ -19,8 +19,6 @@
         ShowInTaskbar="True"
         Background="{DynamicResource ThemeWindowBgBrush}">
   <Window.Resources>
-    <!-- 批处理状态转图标转换器 -->
-    <converters:BatchStatusToIconConverter x:Key="BatchStatusIconConverter"/>
     <!-- 进度状态转背景色转换器 -->
     <converters:ProgressStatusToBackgroundConverter x:Key="ProgressStatusBackgroundConverter"/>
     <!-- 字符串非空转可见性（统计项/当前文件名空值隐藏） -->
@@ -228,11 +226,12 @@
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- 第 1 列: 状态图标（通过转换器显示对应图标），前景色取状态画刷资源键 -->
-                <TextBlock Grid.Column="0"
-                           Text="{Binding Status, Converter={StaticResource BatchStatusIconConverter}}"
-                           Foreground="{Binding StatusBrushName, Converter={StaticResource BrushResource}}"
-                           FontSize="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                <!-- 第 1 列: 状态图标（几何图标，Data 经 GeometryResource 物化、前景取状态画刷资源键）。
+                     2026-12-01（issue #81 A 项）：原先是 TextBlock + emoji 字符，字体缺字时渲染成残影。 -->
+                <PathIcon Grid.Column="0"
+                          Data="{Binding StatusIconKey, Converter={StaticResource GeometryResource}}"
+                          Foreground="{Binding StatusBrushName, Converter={StaticResource BrushResource}}"
+                          Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
 
                 <!-- 第 2 列: 文件名 + 完成摘要（进度背景色随进度/状态变化） -->
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -1382,10 +1381,12 @@
                    FontSize="12"
                    Foreground="{DynamicResource ThemeTextSecondaryBrush}" />
       </StackPanel>
-      <!-- 状态行复制按钮：复制 StatusMessage 全文，复用 ShowCopyFeedback（PathIcon 必须直接作 Content） -->
+      <!-- 状态行复制按钮：复制 StatusMessage 全文，复用 ShowCopyFeedback（PathIcon 必须直接作 Content）
+           ToolTip 走 VM 的 LocalizedStrings 字典（FillLocalizedStrings 中登记，切语言会重灌） -->
       <Button x:Name="StatusCopyBtn"
               Grid.Column="2"
               Click="StatusCopyBtn_Click"
+              ToolTip.Tip="{Binding LocalizedStrings[Progress_CopyStatusTip]}"
               Background="{DynamicResource ThemeButtonBgBrush}"
               BorderBrush="{DynamicResource ThemeBorderBrush}"
               BorderThickness="1"
@@ -1435,6 +1436,7 @@
               Grid.Column="1"
               Click="SummaryCopyBtn_Click"
               IsVisible="{Binding HasAnySummary}"
+              ToolTip.Tip="{Binding LocalizedStrings[Progress_CopySummaryTip]}"
               Background="{DynamicResource ThemeButtonBgBrush}"
               BorderBrush="{DynamicResource ThemeBorderBrush}"
               BorderThickness="1"
@@ -1529,19 +1531,26 @@
           <TextBlock x:Name="PauseButtonText" Text="{Binding LocalizedStrings[Progress_Button_Pause]}" />
         </StackPanel>
       </Button>
-      <!-- 取消按钮：Margin 左 8 与暂停按钮保持 8px 间距 -->
+      <!-- 取消按钮：Margin 左 8 与暂停按钮保持 8px 间距。
+           2026-12-01（issue #81 A 项）：与「暂停/继续」做视觉区分——取消是终止性操作，
+           边框与前景改用「状态错误文字色」（ThemeStatusErrorTextBrush：浅 #9E1C1C / 深 #FFB3AE）。
+           不用 ThemeStatusErrorBrush 的原因：该色在按钮底色上对比度不足
+           （浅 #F44336 对 #E0E0E0 仅 2.79:1、深 #C62828 对 #3E3E3E 仅 1.90:1，均低于 3:1）；
+           文字色是专为「有色底上可读」调过的，实测浅 6.03:1 / 深 6.27:1，达 WCAG AA 4.5:1。
+           背景仍与暂停按钮一致，避免两个同形同色按钮被误点。 -->
       <Button x:Name="CancelButton" Grid.Column="3"
               Width="80" Height="{DynamicResource ControlHeightLg}"
               Margin="8,0,0,0"
               Command="{Binding CancelCommand}"
               IsEnabled="{Binding IsCancelEnabled}"
               Background="{DynamicResource ThemeButtonBgBrush}"
-              BorderBrush="{DynamicResource ThemeBorderBrush}"
+              BorderBrush="{DynamicResource ThemeStatusErrorTextBrush}"
               BorderThickness="1">
         <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
           <PathIcon x:Name="CancelButtonIcon" Data="{StaticResource IconDismiss}" Width="16" Height="16"
-                    Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
-          <TextBlock x:Name="CancelButtonText" Text="{Binding LocalizedStrings[Progress_Cancel]}" />
+                    Foreground="{DynamicResource ThemeStatusErrorTextBrush}" />
+          <TextBlock x:Name="CancelButtonText" Text="{Binding LocalizedStrings[Progress_Cancel]}"
+                     Foreground="{DynamicResource ThemeStatusErrorTextBrush}" />
         </StackPanel>
       </Button>
     </Grid>

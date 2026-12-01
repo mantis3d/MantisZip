@@ -865,6 +865,8 @@
   "Progress_Batch_Status_InProgress": "进行中",
   "Progress_Batch_Status_Pending": "待处理",
   "Progress_Batch_Status_Skipped": "已跳过",
+  "Progress_CopyStatusTip": "复制状态信息",
+  "Progress_CopySummaryTip": "复制错误与跳过摘要",
   "Progress_Cancel": "取消",
   "Progress_Cancelling": "正在取消...",
   "Progress_Complete": "完成",

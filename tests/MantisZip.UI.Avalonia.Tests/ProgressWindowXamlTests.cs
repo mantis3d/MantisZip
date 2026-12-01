@@ -1,6 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
+using Avalonia.Markup.Xaml;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
 using MantisZip.Core.Abstractions;
 using MantisZip.Core.Models;
 using MantisZip.UI.Avalonia.Dialogs;
@@ -54,6 +58,151 @@ public class ProgressWindowXamlTests
         Assert.Equal(7, grid!.RowDefinitions.Count);
 
         window.Close();
+    }
+
+    /// <summary>
+    /// issue #81 A 项（2026-12-01）：两处复制按钮必须有 ToolTip，否则用户只能靠猜。
+    /// ToolTip.Tip 走 VM 的 LocalizedStrings 字典（ProgressViewModel.FillLocalizedStrings 登记），
+    /// 本用例同时证明字典里的两个新 key 已真实填充（漏登记会得到空串而不是 null）。
+    /// </summary>
+    [AvaloniaFact]
+    public void ProgressWindow_CopyButtons_HaveToolTips()
+    {
+        var window = new ProgressWindow("test");
+        window.Show();
+
+        var vm = Assert.IsType<ProgressViewModel>(window.DataContext);
+
+        var statusCopy = window.FindControl<Button>("StatusCopyBtn");
+        Assert.NotNull(statusCopy);
+        Assert.Equal(vm.LocalizedStrings["Progress_CopyStatusTip"], ToolTip.GetTip(statusCopy));
+        Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(statusCopy) as string));
+
+        var summaryCopy = window.FindControl<Button>("SummaryCopyBtn");
+        Assert.NotNull(summaryCopy);
+        Assert.Equal(vm.LocalizedStrings["Progress_CopySummaryTip"], ToolTip.GetTip(summaryCopy));
+        Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(summaryCopy) as string));
+
+        window.Close();
+    }
+
+    /// <summary>
+    /// 无头测试宿主只加载 App.axaml，不含 ThemeLight.axaml（所有 Theme* 颜色/画刷都在里面），
+    /// 故取色断言前必须手工并入主题字典；断言 `DynamicResource` 解析后的真实颜色而非实例。
+    /// </summary>
+    private static ResourceInclude EnsureThemeResources()
+    {
+        var uri = new Uri("avares://MantisZip.UI.Avalonia/Themes/ThemeLight.axaml");
+        var app = Application.Current!;
+        var existing = app.Resources.MergedDictionaries.OfType<ResourceInclude>()
+            .FirstOrDefault(r => r.Source == uri);
+        if (existing is not null) return existing;
+
+        var theme = new ResourceInclude(uri) { Source = uri };
+        app.Resources.MergedDictionaries.Add(theme);
+        return theme;
+    }
+
+    /// <summary>把取消/暂停按钮的边框与前景解析成真实颜色（DynamicResource → 画刷实例 → Color）。</summary>
+    private static Color? BrushColor(IBrush? brush) => brush is ISolidColorBrush solid ? solid.Color : null;
+
+    /// <summary>
+    /// issue #81 A 项（2026-12-01）：取消是终止性操作，必须与「暂停/继续」在视觉上区分
+    /// （边框与前景用状态错误色，背景保持一致）。同时锁死暂停按钮仍用常规边框，
+    /// 防止后续把两者又改成同一套样式。
+    /// </summary>
+    [AvaloniaFact]
+    public void ProgressWindow_CancelButton_UsesDangerColorUnlikePause()
+    {
+        var theme = EnsureThemeResources();
+        try
+        {
+            var window = new ProgressWindow("test");
+            window.Show();
+
+            var cancel = window.FindControl<Button>("CancelButton");
+            Assert.NotNull(cancel);
+
+            var pause = window.FindControl<Button>("PauseButton");
+            Assert.NotNull(pause);
+
+            var danger = Assert.IsType<ISolidColorBrush>(
+                theme.Loaded!.TryGetResource("ThemeStatusErrorTextBrush", null, out var d) ? d : null,
+                exactMatch: false);
+            var normal = Assert.IsType<ISolidColorBrush>(
+                theme.Loaded!.TryGetResource("ThemeBorderBrush", null, out var n) ? n : null,
+                exactMatch: false);
+
+            Assert.Equal(danger.Color, BrushColor(cancel!.BorderBrush));
+            Assert.Equal(normal.Color, BrushColor(pause!.BorderBrush));
+            // 两者必须真的不同色（防止主题里两键同值让断言假绿）
+            Assert.NotEqual(BrushColor(cancel.BorderBrush), BrushColor(pause.BorderBrush));
+
+            window.Close();
+        }
+        finally
+        {
+            Application.Current!.Resources.MergedDictionaries.Remove(theme);
+        }
+    }
+
+    /// <summary>把 AppIcons.axaml 合并进无头测试的 Application（图标 Geometry 都在里面）。</summary>
+    private static ResourceDictionary EnsureIconResources()
+    {
+        var uri = new Uri("avares://MantisZip.UI.Avalonia/Resources/Icons/AppIcons.axaml");
+        var app = Application.Current!;
+        var existing = app.Resources.MergedDictionaries
+            .OfType<ResourceDictionary>()
+            .FirstOrDefault(d => d.ContainsKey("IconTimer"));
+        if (existing is not null) return existing;
+
+        var icons = (ResourceDictionary)AvaloniaXamlLoader.Load(uri);
+        app.Resources.MergedDictionaries.Add(icons);
+        return icons;
+    }
+
+    /// <summary>
+    /// issue #81 A 项（2026-12-01）：批处理行状态图标由 emoji 字符改为几何图标，
+    /// 行模板里必须是 PathIcon（TextBlock + 字体字符在缺字字体上会渲染成残影）。
+    /// 绑定路径改走 BatchItem.StatusIconKey + GeometryResource。
+    /// </summary>
+    [AvaloniaFact]
+    public void BatchItem_StatusIconKey_MapsToRegisteredGeometry()
+    {
+        var icons = EnsureIconResources();
+        try
+        {
+            var expected = new Dictionary<BatchItemStatus, string>
+            {
+                [BatchItemStatus.Pending] = "IconTimer",
+                [BatchItemStatus.InProgress] = "IconRefresh",
+                [BatchItemStatus.Completed] = "IconCheckmark",
+                [BatchItemStatus.Skipped] = "IconNext",
+                [BatchItemStatus.Failed] = "IconDismiss",
+            };
+
+            foreach (var (status, iconKey) in expected)
+            {
+                var item = new BatchItem { Name = "x", Status = status };
+                Assert.Equal(iconKey, item.StatusIconKey);
+
+                // 图标必须在 AppIcons.axaml 有真实几何定义，否则 PathIcon 显示空白且构建不报错。
+                Assert.True(icons.TryGetResource(iconKey, null, out var resource),
+                    $"图标资源 {iconKey} 未在 AppIcons.axaml 中定义");
+                Assert.IsAssignableFrom<Geometry>(resource);
+            }
+
+            // 状态切换必须带通知（行模板靠 PropertyChanged 刷新图标）。
+            var changing = new BatchItem { Name = "x", Status = BatchItemStatus.Pending };
+            var notified = new List<string?>();
+            changing.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
+            changing.Status = BatchItemStatus.Failed;
+            Assert.Contains(nameof(BatchItem.StatusIconKey), notified);
+        }
+        finally
+        {
+            Application.Current!.Resources.MergedDictionaries.Remove(icons);
+        }
     }
 
     /// <summary>

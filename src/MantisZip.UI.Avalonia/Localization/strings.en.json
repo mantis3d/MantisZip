@@ -865,6 +865,8 @@
   "Progress_Batch_Status_InProgress": "In Progress",
   "Progress_Batch_Status_Pending": "Pending",
   "Progress_Batch_Status_Skipped": "Skipped",
+  "Progress_CopyStatusTip": "Copy status message",
+  "Progress_CopySummaryTip": "Copy error and skipped summary",
   "Progress_Cancel": "Cancel",
   "Progress_Cancelling": "Cancelling...",
   "Progress_Complete": "Complete",

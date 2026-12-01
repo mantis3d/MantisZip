@@ -157,6 +157,8 @@ public partial class ProgressViewModel : ObservableObject
         s["Progress_Cancelling"] = LocalizationManager.T("Progress_Cancelling");
         s["Progress_Button_Pause"] = LocalizationManager.T("Progress_Button_Pause");
         s["Progress_Button_Resume"] = LocalizationManager.T("Progress_Button_Resume");
+        s["Progress_CopyStatusTip"] = LocalizationManager.T("Progress_CopyStatusTip");
+        s["Progress_CopySummaryTip"] = LocalizationManager.T("Progress_CopySummaryTip");
         s["Progress_Button_Close"] = LocalizationManager.T("Progress_Button_Close");
         s["Progress_KeepOpen"] = LocalizationManager.T("Progress_KeepOpen");
         s["Progress_Paused"] = LocalizationManager.T("Progress_Paused");

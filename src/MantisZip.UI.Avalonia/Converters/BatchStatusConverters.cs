@@ -34,32 +34,6 @@ public class BatchStatusToTextConverter : IValueConverter
 }
 
 /// <summary>
-/// 将 BatchItemStatus 转换为图标字符串。
-/// </summary>
-public class BatchStatusToIconConverter : IValueConverter
-{
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (value is BatchItemStatus status)
-        {
-            return status switch
-            {
-                BatchItemStatus.Pending => "\u23F3",
-                BatchItemStatus.InProgress => "\uD83D\uDD04",
-                BatchItemStatus.Completed => "\u2705",
-                BatchItemStatus.Skipped => "\u23ED\uFE0F",
-                BatchItemStatus.Failed => "\u274C",
-                _ => "\u2753"
-            };
-        }
-        return string.Empty;
-    }
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}
-
-/// <summary>
 /// 将 Progress (double) 和 Status (BatchItemStatus) 转换为背景进度条填充笔刷。
 /// MultiBinding: values[0]=Progress, values[1]=Status
 /// Avalonia 的 IMultiValueConverter 接收 <c>IList&lt;object?&gt;</c> 或 <c>object?[]</c>。
