@@ -6,6 +6,17 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-01** — 全仓排查「在布局回调里重新测量」的自激模式（规则：`LayoutUpdated` 一律不挂）
+
+- **Purpose**：11-30 的进度窗高度修复暴露出一类写法陷阱 —— 把 `Measure` 挂在 `LayoutUpdated` 上会「测量 → 测量失效 → 布局事件 → 再测量」每帧自激（真机表现是窗口空闲时单核 CPU 112%）。用户要求「扫一遍然后修复吧」，即确认本仓是否还有别处踩同一个坑。
+- **排查口径**：`LayoutUpdated` 订阅点 / `Measure(` 调用点 / `SizeChanged +=` 订阅 / `BoundsProperty` 与 `EffectiveViewportChanged` / `DesiredSize` 读取 / `MeasureOverride` 重写 / 全部 35 处 `Dispatcher.UIThread.Post` / 20 个 `SizeToContent="Height"` 窗口的动态 `MinHeight` 写入。
+- **结论：全仓只有进度窗一处存在该模式，且已被 `f7262695` 修掉。** `LayoutUpdated` 在 `src/` 下已无任何订阅点，只剩 `ProgressWindow` 里的 5 处注释文字。
+- **`Measure(` 全仓 4 处，3 处经判定安全**：`Views/PreviewPanel.axaml.cs:601`（`JustifyWrapPanel.MeasureOverride` 内部量孩子，标准面板写法）/ `Controls/PathBreadcrumb.axaml.cs:502`（`MeasureSegmentWidth` 先 `Children.Add` 再量、`finally` 移除，由 `SizeChanged` 驱动）/ `Services/DragPreviewBitmapBuilder.cs:71`（拖拽前一次性离屏量树）。第 4 处是本次修复的 `ProgressWindow.axaml.cs:166`。
+- **`SizeChanged +=` 全仓 5 处，全部是「比尺寸后重排」而非「在布局回调里测量」**：`Controls/PathBreadcrumb.axaml.cs:258`（`OnShellSizeChanged` 里 `Math.Abs(宽度差) < 0.5` 直接返回，`OnDetachedFromVisualTree` 退订）/ `Views/PreviewPanel.axaml.cs:36/40/45`（三个滚动区只更新 VM 视口尺寸，`ReFitIfNeeded()` 仅在「适应视口」模式重算缩放，不触发布局失效）/ `Dialogs/ProgressWindow.axaml.cs:109`（本次新增）。
+- **`BoundsProperty` / `EffectiveViewportChanged` / `GetObservable(...Bounds)` 全仓零命中**；`MeasureOverride` 重写只有 `JustifyWrapPanel` 一处。
+- **20 个 `SizeToContent="Height"` 窗口里除 `ProgressWindow` 外没有任何一处动态写 `MinHeight`**（`MinHeight =` / `.Height =` / `MaxHeight =` 全仓 19 处的其余命中都是分栏 `RowDefinitions[n].Height`、`WindowStateManager` 的窗口尺寸恢复、`WindowPlacement.Apply` 的 `Math.Max(saved, MinWidth/MinHeight)`、`CompressSettingsWindow` 的 `MaxHeight = 屏幕高 × 0.9`、`ProgressWindow` 的 `BatchFileList.MaxHeight` —— 都与「内容自然高度」无关）。
+- **顺带修掉两处过期注释**（代码已改、注释还写着旧机制）：`Dialogs/ProgressWindow.axaml:3` 文件头「`LayoutUpdated` 动态设置为…」→ 改成「在内容高度变化时重算『内容自然高度 + 窗口 chrome』…（⚠️ 不要挂 `LayoutUpdated`）」；`Dialogs/ProgressWindow.axaml.cs:227` 的 `_minHeightUpdateQueued` 摘要「`LayoutUpdated` 高频触发」→「同一帧内多个触发源只算一次，避免重复测量」。
+- **验证**：`-Task build -Target avalonia` 0 错误 / `-Task test -Target ui-tests` 全绿 / `-Task check` 12 项守卫全过。纯注释改动，无行为变化。
 **2026-11-30（深夜）** — 进度窗手动缩窗后切布局，窗口高度不再跟随内容（底部按钮被裁）
 
 - **Purpose**：真机反馈「切换布局的时候，窗口身高度不会随之变化，导致有时下方按钮会被裁掉」。排查后确认是两个缺陷叠加：①动态 `MinHeight` 取错了「内容自然高度」的来源；②修复它所需的重新测量不能放在 `LayoutUpdated` 里同步做。

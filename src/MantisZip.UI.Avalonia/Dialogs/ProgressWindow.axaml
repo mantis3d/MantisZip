@@ -1,6 +1,7 @@
 <!-- 进度窗口。
      高度下限（MinHeight）双机制：XAML 的 100 仅为初始兜底；真实下限由 code-behind
-     LayoutUpdated 动态设置为「内容自然高度 + 窗口 chrome」，保证任何状态 UI 不被裁切。 -->
+     在内容高度变化时重算为「内容自然高度 + 窗口 chrome」，保证任何状态 UI 不被裁切；
+     触发源见 ProgressWindow.axaml.cs 的 HeightAffectingProperties（⚠️ 不要挂 LayoutUpdated）。 -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:MantisZip.UI.Avalonia.Converters"

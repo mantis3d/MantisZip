@@ -224,7 +224,7 @@ public partial class ProgressWindow : Window
         }, DispatcherPriority.Background);
     }
 
-    /// <summary>MinHeight 更新的待办标记（LayoutUpdated 高频触发，合并成一帧一次）。</summary>
+    /// <summary>MinHeight 更新的待办标记（同一帧内多个触发源只算一次，避免重复测量）。</summary>
     private bool _minHeightUpdateQueued;
 
     /// <summary>
