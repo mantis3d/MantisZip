@@ -1922,6 +1922,10 @@ public class ProgressViewModelTests
                      "LiteTotalSizeLabel", "LiteTotalSizeValue",
                      "LiteSpeedLabel", "LiteSpeedValue",
                      "LiteParallelValue", "LiteSkippedValue", "LiteFailedValue",
+                     // 冲突统计卡的静态显示口径（issue #81 收尾：按流程能力判定，不再看实时值）
+                     "ShowSkippedConflictCard", "ShowFailedConflictCard", "ShowOverwrittenConflictCard",
+                     // 底部矮条的速度项（进行中实时速度 / 终态平均速度）
+                     "FooterSpeedValue", "HasFooterSpeed",
                  })
         {
             Assert.NotNull(type.GetProperty(name));
@@ -2536,5 +2540,74 @@ public class ProgressViewModelTests
         vm.DetailLevel = Models.ProgressDetailLevel.List;
         Assert.False(vm.ShowFullCardsPanel);
         Assert.True(vm.IsListLevel);
+    }
+
+    [Fact]
+    public void ConflictCards_VisibilityFollowsFlowCapability_NotRealtimeValue()
+    {
+        // issue #81 收尾：完整档原先按 Stats*Text 非空显隐（值 0 就消失），详细档按档位常驻（值 0 也显示），
+        // 用户看到「完整档比详细档少几张卡」。现在两档共用同一套「按流程能力」判定。
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+
+        // 跳过：解压的冲突跳过 + 压缩的读权限预检 / 追加包冲突跳过，两流程都会产生 → 恒显示
+        Assert.True(vm.ShowSkippedConflictCard);
+        // 出错 / 已覆盖：压缩侧没有逐条目 Failed / Overwritten 上报 → 整卡不出现
+        Assert.False(vm.ShowFailedConflictCard);
+        Assert.False(vm.ShowOverwrittenConflictCard);
+
+        vm.IsCompressFlow = false;
+        Assert.True(vm.ShowSkippedConflictCard);
+        Assert.True(vm.ShowFailedConflictCard);
+        Assert.True(vm.ShowOverwrittenConflictCard);
+    }
+
+    [Fact]
+    public void CompressFlow_SkippedFilesReport_ReachesSkippedCard()
+    {
+        // 压缩侧原先从不写 SkippedFiles（ConflictStatsCounter 只在解压用），
+        // 压缩时「跳过」卡恒显示 0。Core 改为预检 / 逐文件跳过 / 追加包冲突都累计后，
+        // 这条计数必须真的走到统计卡，且不能被 IsPhaseOnlyReport 当纯阶段上报吞掉。
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+        vm.SetProgress(new ArchiveProgress
+        {
+            PercentComplete = 50, ProcessedBytes = 512, TotalBytes = 1024,
+            SkippedFiles = 3,
+        });
+
+        Assert.Equal(3, vm.StatsSkippedCount);
+        Assert.False(string.IsNullOrEmpty(vm.StatsSkippedText));
+        Assert.True(vm.HasConflictStats);
+    }
+
+    [Fact]
+    public void FooterSpeed_SwitchesToAverageSpeed_AfterCompletion()
+    {
+        // 终态 SpeedText 被清空，底部 ⚡ 项原先整块消失（比详细档的「速度」卡还少一项）
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 100, TotalBytes = 8192, ProcessedBytes = 8192 });
+        // 平均速度要求耗时 > 0.5s 才显示（过短会给出虚高值），把计时基线推到 2 秒前
+        typeof(ProgressViewModel)
+            .GetField("_opStartUtc", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(vm, DateTime.UtcNow.AddSeconds(-2));
+
+        vm.SetComplete("done");
+
+        Assert.Equal(string.Empty, vm.SpeedText);              // 瞬时速度终态清空
+        Assert.True(vm.HasFooterSpeed);                        // 但矮条不该整块消失
+        Assert.Equal(vm.CompletionSpeedText, vm.FooterSpeedValue);
+    }
+
+    [Fact]
+    public void StatsRatioValue_KeepsOneDecimal_ForTinyRatios()
+    {
+        // 1.34 MB → 1.43 KB 实际 0.1%，`0` 格式会显示成「0%」，读起来像没压缩
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+        vm.SetProgress(new ArchiveProgress
+        {
+            PercentComplete = 100, TotalBytes = 1_404_928, ProcessedBytes = 1_404_928,
+            TotalCompressedBytes = 1464,
+        });
+
+        Assert.Equal("0.1%", vm.StatsRatioValue);
     }
 }

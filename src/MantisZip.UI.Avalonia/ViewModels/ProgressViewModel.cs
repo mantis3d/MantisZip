@@ -508,7 +508,13 @@ public partial class ProgressViewModel : ObservableObject
     private bool _isCompressFlow;
 
     // 切压缩/解压流程时刷新通道派生属性（ShowCompressChannelHint 依赖本字段）
-    partial void OnIsCompressFlowChanged(bool value) => NotifyChannelProperties();
+    partial void OnIsCompressFlowChanged(bool value)
+    {
+        NotifyChannelProperties();
+        // 冲突统计卡的静态显示口径同样依赖流程（压缩不产生逐条目 Failed / Overwritten）
+        OnPropertyChanged(nameof(ShowFailedConflictCard));
+        OnPropertyChanged(nameof(ShowOverwrittenConflictCard));
+    }
 
     // T5: 红段驱动 HasErrors；false→true 时自动钉住 📌（绝不反向解除，D10）
     partial void OnHasErrorsChanged(bool value)
@@ -636,16 +642,38 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>轻量档最后两张卡（跳过 / 出错）：只有详细档 —— 详细档与「完整」同内容模式，差别就在这里。</summary>
     public bool ShowLiteDetailCards => DetailLevel == ProgressDetailLevel.Detailed;
 
+    // ── 冲突统计卡的显示口径：按「流程能力」静态判定，不看实时值 ────────────
+    // issue #81 收尾（2026-12-01）：原先详细档两张卡只绑 ShowLiteDetailCards（值恒 0 也显示），
+    // 完整档三张卡绑 Stats*Text 的 StringNotEmpty（值为 0 就消失）——同一批数据两档口径相反，
+    // 用户看到的是「完整档比详细档少了几张卡」。
+    // 现在统一成：**这个流程在架构上会不会产生该类事件** → 会就常驻（0 是有意义的零，用户要真实的），
+    // 不会就永远不出现（不拿恒 0 的假数据占位）。
+    //
+    // 跳过：解压的冲突跳过 + 压缩的读权限预检 / 逐文件重试耗尽 / 追加包冲突跳过，两流程都会产生。
+    // 出错：只有解压侧上报（压缩失败是整包抛异常，没有逐条目 Failed）。
+    // 已覆盖：只有解压侧的冲突覆盖（压缩的「覆盖」在引擎内部静默处理，不上报统计）。
+
+    /// <summary>「跳过」统计卡是否显示：解压与压缩都会产生跳过，两流程常驻。</summary>
+    public bool ShowSkippedConflictCard => true;
+
+    /// <summary>「出错」统计卡是否显示：只有解压流程会逐条目上报失败，压缩恒不出现。</summary>
+    public bool ShowFailedConflictCard => !IsCompressFlow;
+
+    /// <summary>「已覆盖」统计卡是否显示：只有解压流程的冲突覆盖会上报，压缩恒不出现。</summary>
+    public bool ShowOverwrittenConflictCard => !IsCompressFlow;
+
     /// <summary>
-    /// 轻量档卡片行的列数：极简 3 / 标准 8 / 详细 9。
+    /// 轻量档卡片行的列数：极简 3 / 标准 8 / 详细 8~9（解压 9、压缩 8）。
     /// <see cref="Avalonia.Controls.Primitives.UniformGrid"/> 跳过 <c>IsVisible=false</c> 的子项且不占位，
     /// 所以同一组 10 张卡 + 不同的列数就能出三种形态。
+    /// 详细档在压缩流程下没有「出错」卡（压缩侧无逐条目 Failed 上报，见 ShowFailedConflictCard），
+    /// 列数必须跟着减 1，否则右侧会空出一整格。
     /// </summary>
     public int LiteColumns => DetailLevel switch
     {
         ProgressDetailLevel.Minimal => 3,
         ProgressDetailLevel.Standard => 8,
-        ProgressDetailLevel.Detailed => 9,
+        ProgressDetailLevel.Detailed => IsCompressFlow ? 8 : 9,
         _ => 3,
     };
 
@@ -738,11 +766,22 @@ public partial class ProgressViewModel : ObservableObject
 
     /// <summary>整体压缩汇总文案（格式 A："300 MB (60%)"＝输出大小 (率%)，D4/D6）。</summary>
     public string OverallCompressionText => _overallCompressedBytes > 0
-        ? $"{FormatUtil.FormatSize(_overallCompressedBytes)} ({_overallCompressedBytes * 100.0 / Math.Max(1, _overallTotalBytes):0}%)"
+        ? $"{FormatUtil.FormatSize(_overallCompressedBytes)} ({_overallCompressedBytes * 100.0 / Math.Max(1, _overallTotalBytes):0.#}%)"
         : string.Empty;
 
     /// <summary>实时速度可用（EMA 平滑后有值；无字节上报的引擎为空）。完整档据此在段 2 显示速度。</summary>
     public bool HasLiveSpeed => !string.IsNullOrEmpty(SpeedText);
+
+    /// <summary>
+    /// 底部合并行「速度」项的值：**进行中显示实时速度，终态自动换成平均速度**。
+    /// 用户实测反馈（issue #81 收尾）：完整档完成后实时速度被清空，底部只剩「100% · 已用 00:00:00」，
+    /// 比详细档的「速度」卡还少一项。终态改显示平均速度（= 总字节 / 实际耗时），与终态汇总行同源。
+    /// </summary>
+    public string FooterSpeedValue =>
+        !string.IsNullOrEmpty(SpeedText) ? SpeedText : CompletionSpeedText;
+
+    /// <summary>底部合并行「速度」项是否显示（实时或平均至少一个有值）。</summary>
+    public bool HasFooterSpeed => !string.IsNullOrEmpty(FooterSpeedValue);
 
     /// <summary>
     /// 底部合并行的「压缩」汇总在什么情况下显示：**完整档不显示** —— 那里已有
@@ -981,6 +1020,8 @@ public partial class ProgressViewModel : ObservableObject
     {
         NotifyChannelMetaVisibility();
         OnPropertyChanged(nameof(LiteSpeedValue));
+        OnPropertyChanged(nameof(FooterSpeedValue));
+        OnPropertyChanged(nameof(HasFooterSpeed));
     }
 
     /// <summary>
@@ -1103,7 +1144,7 @@ public partial class ProgressViewModel : ObservableObject
 
     /// <summary>「压缩率」卡第二行：压缩后 / 压缩前 的百分比（如 "28%"）。</summary>
     public string StatsRatioValue => _overallCompressedBytes > 0
-        ? $"{_overallCompressedBytes * 100.0 / Math.Max(1, _overallTotalBytes):0}%"
+        ? $"{_overallCompressedBytes * 100.0 / Math.Max(1, _overallTotalBytes):0.#}%"
         : "—";
 
     /// <summary>「压缩率」卡第三行：压缩前 → 压缩后（如 "41.76 MB→11.76 MB"）。</summary>
@@ -1164,6 +1205,10 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowLiteParallelCard));
         OnPropertyChanged(nameof(ShowLiteDetailCards));
         OnPropertyChanged(nameof(LiteColumns));
+        // 冲突统计卡的静态显示口径（按流程能力，不看实时值）
+        OnPropertyChanged(nameof(ShowSkippedConflictCard));
+        OnPropertyChanged(nameof(ShowFailedConflictCard));
+        OnPropertyChanged(nameof(ShowOverwrittenConflictCard));
         NotifyChannelMetaVisibility();
         NotifyChannelProperties();
     }
@@ -1674,7 +1719,11 @@ public partial class ProgressViewModel : ObservableObject
         && p.FilePercentComplete == null
         // 自适应分类结果（已压缩 / 仅存储）也是有效数据：只带分类计数的上报必须走常规处理
         && p.CompressedFiles == null
-        && p.StoreOnlyFiles == null;
+        && p.StoreOnlyFiles == null
+        // 冲突统计累计（跳过 / 出错 / 已覆盖）同样是有效数据：压缩侧可能只带这个数字上报
+        && p.SkippedFiles == null
+        && p.FailedFiles == null
+        && p.OverwrittenFiles == null;
 
     /// <summary>
     /// 简约面板「当前文件」进度条取值：有逐文件百分比时用它，否则回退到总进度。
@@ -1907,7 +1956,9 @@ public partial class ProgressViewModel : ObservableObject
             }
         }
 
-        // 冲突统计（压缩路径恒不上报 → HasConflictStats 保持 false，统计项按 Rule 6 隐藏）
+        // 冲突统计：解压由 ConflictStatsCounter 在冲突解析处累计，压缩由
+        // ReadErrorHandler 预检 / 逐文件重试耗尽 / 追加包冲突跳过累计（issue #81 收尾），
+        // 两边都通过 ArchiveProgress.ApplyTo 带出真实条数。
         if (p.SkippedFiles.HasValue || p.FailedFiles.HasValue || p.OverwrittenFiles.HasValue)
         {
             if (!_hasConflictStats)
@@ -2516,6 +2567,10 @@ public partial class ProgressViewModel : ObservableObject
             ? LocalizationManager.T("Progress_Summary_AvgSpeed",
                 FormatUtil.FormatSize((long)(totalBytes / _finalElapsed.Value.TotalSeconds)))
             : string.Empty;
+
+        // 底部合并行的 ⚡ 项终态改显示平均速度（SpeedText 已在 FreezeCompletion 里清空）
+        OnPropertyChanged(nameof(FooterSpeedValue));
+        OnPropertyChanged(nameof(HasFooterSpeed));
     }
 
     /// <summary>

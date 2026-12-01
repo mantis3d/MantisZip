@@ -312,6 +312,11 @@ public class TarGzEngine : IArchiveEngine
 
                 long totalSourceBytes = 0; // 源文件未压缩字节总和（tar 逐文件累加，gz 为单文件大小）
 
+                // 压缩侧冲突统计（issue #81）：与 ZipEngine.CompressAsync 同源 —— tar 逐文件重试
+                // 耗尽的跳过只发逐条目 Skipped 事件，不带 SkippedFiles 计数（解压才有汇总通道），
+                // 收尾时 ApplyTo 出去，「跳过」统计卡才会显示真实条数而不是恒 0。
+                var conflictStats = new ConflictStatsCounter();
+
                 if (isTarGz || ext == ".tar")
                 {
                     using var fileStream = File.Create(outputPath);
@@ -364,6 +369,7 @@ public class TarGzEngine : IArchiveEngine
                         {
                             if (cancellationToken.IsCancellationRequested) break;
                             // 逐条目状态（D2）：读取失败被跳过（ErrorResolver Skip 或重试耗尽）→ Skipped（带原因类别，spec §5.3）
+                            conflictStats.RecordSkipped();
                             progress?.Report(new ArchiveProgress { EntryKey = relativePath, EntryStatus = ArchiveEntryStatus.Skipped, EntryFailureReason = skipReason ?? EntryFailureReason.Other });
                             bytesDone += srcSize; // 跳过也计入已处理字节（ZipEngine.cs 先例）
                             continue;
@@ -415,7 +421,7 @@ public class TarGzEngine : IArchiveEngine
                     }
                 }
 
-                progress?.Report(new ArchiveProgress
+                progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                 {
                     CurrentFile = string.Empty,
                     PercentComplete = 100,
@@ -423,7 +429,7 @@ public class TarGzEngine : IArchiveEngine
                     ProcessedFiles = files.Count,
                     TotalBytes = totalSourceBytes,
                     ProcessedBytes = totalSourceBytes
-                });
+                }));
 
                 CoreLog.Info($"CompressAsync: done, {sw.ElapsedMilliseconds}ms");
                 progress.ReportPhase(ArchivePhase.Finalizing);

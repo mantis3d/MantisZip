@@ -900,15 +900,17 @@
                                Title="{Binding LocalizedStrings[Progress_Stats_Parallel]}"
                                Value="{Binding LiteParallelValue}"
                                ValueBrushKey="ThemeProgressFillBrush"/>
-            <!-- 9 跳过 / 10 出错 ——只详细档（详细与完整同内容模式，差别就在这里） -->
+            <!-- 9 跳过 / 10 出错 ——只详细档（详细与完整同内容模式，差别就在这里）。
+                 可见性按「流程能力」静态判定（见 ProgressViewModel.ShowSkippedConflictCard 注释）：
+                 跳过两流程都会产生 → 常驻显示真实条数；出错只有解压会上报 → 压缩时整卡不出现。 -->
             <controls:StatCard IsHitTestVisible="False"
-                               IsVisible="{Binding ShowLiteDetailCards}"
+                               IsVisible="{Binding ShowSkippedConflictCard}"
                                Icon="⏭"
                                Title="{Binding StatsSkippedLabel}"
                                Value="{Binding LiteSkippedValue}"
                                ValueBrushKey="ThemeTextSecondaryBrush"/>
             <controls:StatCard IsHitTestVisible="False"
-                               IsVisible="{Binding ShowLiteDetailCards}"
+                               IsVisible="{Binding ShowFailedConflictCard}"
                                Icon="❌"
                                Title="{Binding StatsFailedLabel}"
                                Value="{Binding LiteFailedValue}"
@@ -1039,7 +1041,7 @@
                                    TitleBrushKey="ThemeTextSecondaryBrush"
                                    ValueBrushKey="ThemeStatusWarningBrush"
                                    SubValueBrushKey="ThemeStatusWarningBrush"
-                                   IsVisible="{Binding StatsSkippedText, Converter={StaticResource StringNotEmpty}}" />
+                                   IsVisible="{Binding ShowSkippedConflictCard}" />
 
               <!-- 卡 8：出错（失败条目）— 条目数 / 涉及大小 -->
               <controls:StatCard IsHitTestVisible="False"
@@ -1051,7 +1053,7 @@
                                    TitleBrushKey="ThemeTextSecondaryBrush"
                                    ValueBrushKey="ThemeStatusErrorTextBrush"
                                    SubValueBrushKey="ThemeStatusErrorTextBrush"
-                                   IsVisible="{Binding StatsFailedText, Converter={StaticResource StringNotEmpty}}" />
+                                   IsVisible="{Binding ShowFailedConflictCard}" />
 
               <!-- 卡 9：已覆盖（同路径被覆盖的条目）— 条目数 / 大小 -->
               <controls:StatCard IsHitTestVisible="False"
@@ -1063,7 +1065,7 @@
                                    TitleBrushKey="ThemeTextSecondaryBrush"
                                    ValueBrushKey="ThemeTextPrimaryBrush"
                                    SubValueBrushKey="ThemeTextPrimaryBrush"
-                                   IsVisible="{Binding StatsOverwrittenText, Converter={StaticResource StringNotEmpty}}" />
+                                   IsVisible="{Binding ShowOverwrittenConflictCard}" />
 
               <!-- 卡 10：总大小（压缩汇总结论未出时占位；压缩后字节回填后自动让位给下面三张压缩卡，
                    否则同屏会出现两张一模一样的「总大小」）— 条目数 / 总大小 -->
@@ -1208,12 +1210,14 @@
                               Icon="🗜"
                               Title="{Binding StatsCompressedLabel}"
                               Value="{Binding StatsCompressedCount}"
-                              IconBrushKey="ThemeTextSecondaryBrush"/>
+                              IconBrushKey="ThemeTextSecondaryBrush"
+                              IsVisible="{Binding StatsCompressedText, Converter={StaticResource StringNotEmpty}}"/>
             <controls:StatCard IsHitTestVisible="False"
                               Icon="📄"
                               Title="{Binding StatsStoreOnlyLabel}"
                               Value="{Binding StatsStoreOnlyCount}"
-                              IconBrushKey="ThemeTextSecondaryBrush"/>
+                              IconBrushKey="ThemeTextSecondaryBrush"
+                              IsVisible="{Binding StatsStoreOnlyText, Converter={StaticResource StringNotEmpty}}"/>
           </WrapPanel>
         </Border>
 
@@ -1226,7 +1230,18 @@
                  左：压缩包 N/M（批处理时）或 已发现 N 个文件（扫描期，仅非完整档）
                  右：百分比 · 已用 · 剩余
                  底纹已挂在信息区 Border 上，这一行不另画进度。 -->
-            <Grid IsVisible="{Binding ShowFooterRow}" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+            <!-- 底部矮条（仅完整 / 列表档）：把元信息与时间收进一条 28px 高的紧凑条，
+                 用「徽标 + 数值」小组件而不是三行统计卡（完整档 13 张卡已占满两行，
+                 再加一行三行卡会把窗口顶高 60~120px）。 -->
+            <Border IsVisible="{Binding ShowFooterRow}"
+                    Background="{DynamicResource ThemeHeaderBgBrush}"
+                    BorderBrush="{DynamicResource ThemeBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource BorderRadius}"
+                    Padding="{DynamicResource SpacingXsThk}"
+                    MinHeight="{DynamicResource ControlHeightSm}"
+                    Margin="0,6,0,0">
+            <Grid ColumnDefinitions="*,Auto">
               <!-- 左：元信息（三组互斥显隐，避免同一屏两处相同数字） -->
               <StackPanel Grid.Column="0"
                           Orientation="Horizontal"
@@ -1258,15 +1273,15 @@
                              VerticalAlignment="Center"
                              Foreground="{DynamicResource ThemeProgressFillBrush}"/>
                 </StackPanel>
-                <!-- 实时速度 -->
+                <!-- 速度：进行中显示实时速度，终态自动切平均速度（FooterSpeedValue） -->
                 <StackPanel Orientation="Horizontal"
                             Spacing="{DynamicResource SpacingXxs}"
                             VerticalAlignment="Center"
-                            IsVisible="{Binding HasLiveSpeed}">
+                            IsVisible="{Binding HasFooterSpeed}">
                   <TextBlock Text="⚡" FontSize="12"
                              VerticalAlignment="Center"
                              Foreground="{DynamicResource ThemeProgressFillBrush}"/>
-                  <TextBlock Text="{Binding SpeedText}" FontSize="11" FontWeight="SemiBold"
+                  <TextBlock Text="{Binding FooterSpeedValue}" FontSize="11" FontWeight="SemiBold"
                              VerticalAlignment="Center"
                              Foreground="{DynamicResource ThemeProgressFillBrush}"/>
                 </StackPanel>
@@ -1300,6 +1315,7 @@
                            Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
               </StackPanel>
             </Grid>
+            </Border>
             <!-- 终态汇总行（完成 / 失败 / 取消后才出现，规则 6 整行隐藏）：
                  只放统计卡与底部行拿不到的三个维度 —— 生成/解压几个包、平均速度、压缩后体积。
                  文件数看「已处理 / 已压缩」卡、用时看底部行、体积与压缩率看「压缩前/后/率」卡 —— 刻意不重复。 -->

@@ -6,6 +6,25 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-01（晚）** - 进度窗冲突统计卡按流程能力静态显隐 + 压缩侧上报真实跳过数
+
+- **Purpose**：用户对比「完整档 / 详细档」两张真机截图后指出完整档的统计卡反而更少。排查后确认不是某一张卡的问题，而是**显隐策略（实时值 vs 流程能力）+ 数据断链（压缩侧跳过数从不回填）**四条原因叠加，本轮统一收口，并顺手把用户选定的「矮条」布局落地。
+- **根因一：压缩流程的跳过数恒为 0（真缺陷）**。`ReadErrorHandler.CreateSkippedReporter` 只在跳过时发一条 `EntryStatus = ArchiveEntryStatus.Skipped` 的逐条目事件，**从不回填 `ArchiveProgress.SkippedFiles`**；而该字段全仓只由 `src/MantisZip.Core/Utils/ConflictStatsCounter.cs` 的 `ApplyTo` 写入，`ConflictStatsCounter` 又只在解压四路径 new 过。结果：压缩时文件被占用、用户选「跳过」后，列表行变灰、黄段摘要里也列出了，唯独统计卡显示 0。改法：
+  - `ReadErrorHandler.CreateSkippedReporter(progress, sourcePaths, ConflictStatsCounter? stats = null)` 增加可选第三参，回调内 `stats?.RecordSkipped()`；解压侧两参调用行为不变（新增测试锁住「不传 counter 时 `SkippedFiles` 保持 null」）。
+  - 压缩四引擎全部接 `ConflictStatsCounter`：`ZipEngine.Compress.cs`（加密分支预检 / MT 预检 / 串行逐条目跳过 / 快路径收尾 / 加密收尾）、`ZipEngine.CompressGroup.cs`（追加包冲突跳过 + **全部被跳过的早返回路径原先直接 `return`，计数永远出不去**，补收尾上报）、`SevenZipEngine.cs`（`CompressAsync` 与 `AddToArchiveAsync` 各一处）、`TarGzEngine.cs`。
+  - `IsPhaseOnlyReport` 末尾追加 `&& p.SkippedFiles == null && p.FailedFiles == null && p.OverwrittenFiles == null` —— 否则「只带跳过计数」的上报会被当成纯阶段上报吞掉。
+- **根因二：显隐口径是「实时值非空」而不是「流程有没有这个数据」**。完整档 13 张卡全部挂 `Stats*Text` + `StringNotEmpty`，值为 0 时整张卡消失；详细档 9 张卡则全部常驻，值 0 也显示。于是同一语义「跳过 / 出错」在两档一隐一显。改为静态口径（新增于 `ProgressViewModel.cs`，紧邻 `LiteColumns`）：
+  - `ShowSkippedConflictCard => true` —— 解压冲突与压缩预检/重试耗尽/追加包冲突两流程都会产生；
+  - `ShowFailedConflictCard => !IsCompressFlow` —— 压缩三引擎的 `CompressAsync` 内本就无逐条目 `Failed` 上报，按能力就该隐藏而不是显示假 0；
+  - `ShowOverwrittenConflictCard => !IsCompressFlow` —— 覆盖只发生在解压。
+  详细档两张卡、完整档三张卡统一改绑这三个属性；`OnIsCompressFlowChanged` 与 `NotifyDisplayProperties()` 补通知。**连带修 `LiteColumns`：详细档在压缩流程下从 9 降为 8** —— `UniformGrid` 跳过 `IsVisible=false` 的子项且不占位，列数不减会让右侧空出一整格（真机截图发现）。
+- **根因三：底部行的速度终态是空的**。`SpeedText` 在 `RefreshCompletionStats()` 里被清空，底部行终态只剩「100% · 已用 00:00:00」。新增 `FooterSpeedValue => SpeedText 非空 ? SpeedText : CompletionSpeedText` 与 `HasFooterSpeed`，底部速度项改绑这两个；`OnSpeedTextChanged` 与 `RefreshCompletionStats()` 末尾补通知。选择「速度→平均速度」而非「剩余→平均速度」：剩余清空后显示「—」更符合直觉。
+- **根因四：完整档 5 项数据不是卡片而是底部散排**。进度 / 已用 / 剩余 / 速度 / 并行度一直渲染在底部合并行，视觉上比详细档少 5 张卡。按用户拍板的「矮条」方案：把 `ProgressWindow.axaml` 的 `<Grid IsVisible="{Binding ShowFooterRow}">` 外面包一层 `<Border Background="{DynamicResource ThemeHeaderBgBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource BorderRadius}" Padding="{DynamicResource SpacingXsThk}" MinHeight="{DynamicResource ControlHeightSm}" Margin="0,6,0,0">`，做成灰底圆角单行，与上方卡片区同处底纹 Border 内分两段，不额外占窗口高度（三行卡方案会让完整档再高 60~120px）。
+- **附带两处一致性修复**：① 列表档「已压缩 / 仅存储」两张只读卡补 `IsVisible`（原文无条件，解压时恒显示 0，与完整档同名卡规则不一致）；② 压缩率格式 `:0` → `:0.#`（`StatsRatioValue` 与 `OverallCompressionText`），1.34 MB → 1.43 KB 实际 0.1% 原先显示「0%」。
+- **回归测试 9 例**：Core 5 例 —— `ReadErrorHandlerSkipStatsTests` 2 例（带 counter 时 `SkippedFiles == 1` / 不带时保持 null），`CompressSkipStatsTests` 3 例（冲突跳过带计数 / 全部跳过仍上报 / 无冲突显式上报 0）；UI 4 例 —— `ConflictCards_VisibilityFollowsFlowCapability_NotRealtimeValue`、`CompressFlow_SkippedFilesReport_ReachesSkippedCard`、`FooterSpeed_SwitchesToAverageSpeed_AfterCompletion`、`StatsRatioValue_KeepsOneDecimal_ForTinyRatios`。`CompositionStatsCardProperties_ExistForXamlBindings` 的属性名清单同步加 5 个新属性。
+- **真机取证**（862 宽、`--compress-separate` 5 源目录各 6 个 20 万字节文件）：完整档 → 7 张三行卡（压缩包 3/6 / 已处理 3 / 已压缩 6 / 仅存储 0 / 跳过 0 / 压缩前 1.34 MB / 压缩后 1.43 KB / 压缩率 **0.1%**）+ 底部矮条（灰底圆角 28px，「100% 已用」）+ 终态汇总行，「出错」「已覆盖」按能力隐藏；详细档 → **8 张两行卡且右侧不留空格**，「出错」卡消失、「跳过 0」保留。
+- **验证**：`-Task build -Target core` 通过 / `-Task build -Target avalonia`（Release，`--no-incremental`）0 警告 / `-Task test -Target tests` 通过 / `-Task test -Target ui-tests` 通过 / `-Task check` 12 项守卫全过。
+- **踩坑**：① `progress?.Report(conflictStats.ApplyTo(new ArchiveProgress { ... }))` 必须写 `}));`，漏一个右括号报 `CS1026: ) expected` 且编译器指向对象初始化器结束行而非真正的缺口；② 单测里不能用 `System.Progress<T>`（线程池异步派发，`await` 返回时回调可能未到），必须自写同步 `IProgress<T>` 实现；③ 断言「终态平均速度」必须先反射把 `_opStartUtc` 推到 2 秒前，否则 `_finalElapsed.TotalSeconds > 0.5` 不成立、`CompletionSpeedText` 为空导致假红；④ **PowerShell 双引号字符串 / 可扩展 here-string 会把反引号当转义符** —— 写含反引号的 Markdown 必须用单引号 here-string（`@'...'@`），否则 `` `alpha `` 变成 BEL 控制字符、`` `beta `` 变成退格、其余标识符上的反引号被直接吞掉。
 **2026-12-01（下午）** - 进度窗卡片行计划归档（`progress-stats-card-fill.md` 进行中 → 已完成）
 
 - **Purpose**：issue #81 拆成 A（紧急修复）/ B（信息去重）/ C（五档归并）/ D（#76 三张统计卡）四组。本计划从 2026-11-27 立项起，历经批 1（底纹总条 + 卡片化基础）、批 2（视图五档 + 列表过滤卡）、批 3（六态配色 + 窄窗度量）、T9 收尾（底纹可读文字色 / 高度跟随内容 / 全仓 `LayoutUpdated` 排查），到本次 A 组三处收尾，四组全部落地，按规则 1 归档。

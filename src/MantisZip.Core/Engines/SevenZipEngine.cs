@@ -1312,6 +1312,10 @@ public class SevenZipEngine : IArchiveEngine
                 var compr = new SharpSevenZipCompressor();
                 ConfigureCompressor(compr, options);
 
+                // 压缩侧冲突统计（issue #81）：7z 原生单次调用，跳过只可能来自下面的读权限预检；
+                // 累计后经收尾上报 ApplyTo 出去，进度窗「跳过」卡才显示真实条数而非恒 0。
+                var conflictStats = new ConflictStatsCounter();
+
                 // 预检：7z 原生压缩是单次调用，无法逐文件恢复。先展开待压缩文件集，
                 // 统一做读权限预检（文件被占用/权限不足 → ErrorResolver 弹窗 重试/跳过/中止），
                 // 跳过则从文件集中剔除，避免单个不可读文件导致整个压缩直接中止。
@@ -1320,7 +1324,7 @@ public class SevenZipEngine : IArchiveEngine
                 if (options.FileWhitelist != null)
                     files = files.Where(f => options.FileWhitelist.Contains(f)).ToArray();
                 var validated = ReadErrorHandler.FilterUnreadableFiles(files, options, cancellationToken,
-                    ReadErrorHandler.CreateSkippedReporter(progress, files));
+                    ReadErrorHandler.CreateSkippedReporter(progress, files, conflictStats));
 
                 long totalSourceBytes = SumSourceFileSizes(validated);
                 AttachCompressorProgress(compr, progress, totalSourceBytes);
@@ -1406,14 +1410,14 @@ public class SevenZipEngine : IArchiveEngine
                 }
 
                 // 压缩完成后必须把文件进度条也置满（仅 PercentComplete=100 时文件进度条会停在 accumulatedPercent）
-                progress?.Report(new ArchiveProgress
+                progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                 {
                     CurrentFile = string.Empty,
                     PercentComplete = 100,
                     FilePercentComplete = 100,
                     TotalBytes = totalSourceBytes,
                     ProcessedBytes = totalSourceBytes,
-                });
+                }));
 
                 CoreLog.Info($"CompressAsync: done, {sw.ElapsedMilliseconds}ms");
                 progress.ReportPhase(ArchivePhase.Finalizing);
@@ -2527,6 +2531,10 @@ public class SevenZipEngine : IArchiveEngine
             ConfigureCompressor(compr, options);
             compr.CompressionMode = CompressionMode.Append; // 追加到已有归档
 
+            // 压缩侧冲突统计（issue #81）：追加时的「冲突策略=跳过」原先连日志以外什么都没有，
+            // 这里与解压同源累计，收尾上报 ApplyTo 出去，「跳过」统计卡才有真实条数。
+            var conflictStats = new ConflictStatsCounter();
+
             // entryBasePath 前缀（与 ZipEngine 语义一致）："docs" → 条目名 "docs/<相对路径>"。
             // 空/根目录时无前缀，条目落在归档根目录。
             var basePath = string.IsNullOrEmpty(entryBasePath) ? "" : entryBasePath.TrimEnd('/') + "/";
@@ -2599,6 +2607,14 @@ public class SevenZipEngine : IArchiveEngine
                 if (finalName == null)
                 {
                     CoreLog.Info($"AddToArchiveAsync: skipped '{entryName}' (conflict action)");
+                    // 冲突策略=跳过：原先连逐条目事件都不发（issue #81）
+                    conflictStats.RecordSkipped();
+                    progress?.Report(new ArchiveProgress
+                    {
+                        EntryKey = normalized,
+                        EntryStatus = ArchiveEntryStatus.Skipped,
+                        EntryFailureReason = EntryFailureReason.Other,
+                    });
                     continue;
                 }
                 if (existingNames.Contains(normalized) && finalName == normalized)
@@ -2628,13 +2644,13 @@ public class SevenZipEngine : IArchiveEngine
                 archivePath,
                 options.Encrypt ? options.Password ?? "" : "");
 
-            progress?.Report(new ArchiveProgress
+            progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
             {
                 CurrentFile = string.Empty,
                 PercentComplete = 100,
                 TotalBytes = totalSourceBytes,
                 ProcessedBytes = totalSourceBytes,
-            });
+            }));
 
             CoreLog.Info($"AddToArchiveAsync: done, {sw.ElapsedMilliseconds}ms");
         }, cancellationToken).ConfigureAwait(false);

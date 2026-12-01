@@ -30,6 +30,11 @@ public partial class ZipEngine
         await Task.Run(async () =>
         {
 
+            // 压缩侧冲突统计（issue #81）：追加包的「冲突策略=跳过」与「预检不可读剔除」
+            // 都只发逐条目 Skipped 事件、不带 SkippedFiles 计数 ⇒ 进度窗「跳过」卡恒 0。
+            // 这里与解压同源累计，两个收尾上报各 ApplyTo 一次。
+            var conflictStats = new ConflictStatsCounter();
+
             // 收集需要添加的新文件
             var newFiles = new List<(string FullPath, string EntryName)>();
             foreach (var sourcePath in sourcePaths)
@@ -99,6 +104,14 @@ public partial class ZipEngine
                 if (finalName == null)
                 {
                     CoreLog.Info($"AddToArchiveAsync: skipped '{entryName}' (conflict action)");
+                    // 冲突策略=跳过：原先只写日志，逐条目事件与统计计数双缺（issue #81）
+                    conflictStats.RecordSkipped();
+                    progress?.Report(new ArchiveProgress
+                    {
+                        EntryKey = normalized,
+                        EntryStatus = ArchiveEntryStatus.Skipped,
+                        EntryFailureReason = EntryFailureReason.Other,
+                    });
                     continue;
                 }
                 if (existingNames.Contains(normalized) && finalName == normalized)
@@ -109,6 +122,13 @@ public partial class ZipEngine
             if (resolvedFiles.Count == 0)
             {
                 CoreLog.Info("AddToArchiveAsync: all files skipped by conflict handling");
+                // 全部被冲突策略跳过时也要把计数带出去，否则进度窗「跳过」卡停在 0
+                progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
+                {
+                    CurrentFile = string.Empty,
+                    PercentComplete = 100,
+                    FilePercentComplete = 100,
+                }));
                 return;
             }
 
@@ -117,7 +137,7 @@ public partial class ZipEngine
             // 被占用的新文件按用户选择剔除并上报 Skipped，而不是整次 Add 失败。
             var readableAddPaths = ReadErrorHandler.FilterUnreadableFiles(
                 resolvedFiles.Select(f => f.FullPath), options, cancellationToken,
-                ReadErrorHandler.CreateSkippedReporter(progress, sourcePaths));
+                ReadErrorHandler.CreateSkippedReporter(progress, sourcePaths, conflictStats));
             if (readableAddPaths.Count != resolvedFiles.Count)
             {
                 var readableSet = new HashSet<string>(readableAddPaths, StringComparer.OrdinalIgnoreCase);
@@ -204,12 +224,12 @@ public partial class ZipEngine
                             }
                         }
 
-                        progress?.Report(new ArchiveProgress
+                        progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                         {
                             CurrentFile = string.Empty,
                             PercentComplete = 100,
                             FilePercentComplete = 100
-                        });
+                        }));
 
                         CoreLog.Info($"AddToArchiveAsync: copy-mode fast path done, {result.EntriesCopied} entries copied, {result.EntriesAdded} entries added");
                         return;
@@ -859,12 +879,12 @@ public partial class ZipEngine
                     }
                 }
 
-                progress?.Report(new ArchiveProgress
+                progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                 {
                     CurrentFile = string.Empty,
                     PercentComplete = 100,
                     FilePercentComplete = 100
-                });
+                }));
 
                 CoreLog.Info($"AddToArchiveAsync: done, {newFiles.Count} files added ({oldEntryCount} old entries kept), {sw.ElapsedMilliseconds}ms");
             }
