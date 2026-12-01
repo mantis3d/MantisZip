@@ -27,6 +27,7 @@
 
 #### 2026-12
 
+- **12-01** - **进度窗卡片行计划归档（v0.5.9 第四项交付完成）**：issue #81 的 A / B / C / D 四组全部落地，`progress-stats-card-fill.md` 从「进行中」移入「已完成」，里程碑计入 v0.5.9。
 - **12-01** - **issue #81 A 组收尾：批处理行图标去 emoji、复制按钮补 ToolTip、取消按钮做危险色区分** —— (1) 批处理行状态图标原先是 emoji 字符（字体缺字渲染成残影、不随主题换色），删除 `BatchStatusToIconConverter`，改由 `BatchItem.StatusIconKey` 给出 `AppIcons.axaml` 的几何键（`IconTimer` / `IconRefresh` / `IconCheckmark` / `IconNext` / `IconDismiss` / `IconQuestion`，全部既有已登记，零新增），行首 `TextBlock` 换 `PathIcon`；(2) 状态行与错误摘要两个复制按钮补 `ToolTip.Tip`（新增三语 key `Progress_CopyStatusTip` / `Progress_CopySummaryTip` 并在 `FillLocalizedStrings()` 登记）；(3) 取消按钮边框与前景改 `ThemeStatusErrorTextBrush` 与暂停按钮区分 —— 不用 `ThemeStatusErrorBrush` 是因为它在按钮底色上只有 2.79:1（浅）/ 1.90:1（深），而 `*TextBrush` 实测 6.03:1 / 6.27:1 达 WCAG AA。新增回归测试 3 例（ToolTip 非空并等于 VM 字典值 / 取消与暂停边框颜色不同且各自命中主题键 / 五个状态键映射且 `AppIcons.axaml` 确有几何定义并带通知）。
 #### 2026-11
 
@@ -475,7 +476,7 @@
 | 功能 | 设计文档 | 实现版本 |
 |------|----------|:--------:|
 | 文件选择器「新建文件夹」（所有模式：地址行按钮 + `Ctrl+Shift+N` + 校验留窗的 `InputDialog`；PickFolder/ExtractFolder/SaveFile 建完进新目录，PickItems/OpenFile 只刷新） | [picker-new-folder.md](.omo/plans/已完成/picker-new-folder.md) | v0.5.6（2026-11-04 实施，2026-11-26 归档） |
-| 文件选择器地址区拆两行（按钮行 左导航 / 右新建+收藏，面包屑整宽行 392 → ≈610px；两个 headless 用例钉住布局关系） | [picker-address-two-rows.md](.omo/plans/已完成/picker-address-two-rows.md) | v0.5.6（2026-11-05 实施，2026-11-26 归档） |
+| 进度窗卡片行底纹进度条 + 视图五档归并 + 列表过滤卡（issue #81：底纹取代独立总条、五档全部卡片化、列表档 5 张可点过滤卡 + 3 张只读卡、`EntryViewItems` 投影过滤、`_statsCompleted` 计数、窄窗卡片度量、卡片数值「底纹可读」文字色、进度窗高度跟随内容、批处理行图标去 emoji + 复制按钮 ToolTip + 取消按钮危险色） | [progress-stats-card-fill.md](.omo/plans/已完成/progress-stats-card-fill.md) | v0.5.9（2026-11-30 分三批实施 + T9 收尾，2026-12-01 归档） || 文件选择器地址区拆两行（按钮行 左导航 / 右新建+收藏，面包屑整宽行 392 → ≈610px；两个 headless 用例钉住布局关系） | [picker-address-two-rows.md](.omo/plans/已完成/picker-address-two-rows.md) | v0.5.6（2026-11-05 实施，2026-11-26 归档） |
 | 出厂默认命名模板 + 删除「保留源扩展名」开关（新装即带 `{name:auto}` + 两条内置预设；`KeepOriginalExtension` 连根去掉，语义由 `{ext}` 覆盖） | [default-filename-template.md](.omo/plans/已完成/default-filename-template.md) | v0.5.7（2026-11-22 实施，2026-11-26 归档） |
 | 出厂默认设置内嵌进程序 + 安装器不再预置 settings.json（默认值收敛成编译进程序的 `Resources/Defaults/settings.json` 117 键；向导语言/主题改走一次性 `install-choices.json` 并在首启落盘后才删；加程序集级测试沙箱 `AppSettingsTestRedirect`） | [embedded-default-settings.md](.omo/plans/已完成/embedded-default-settings.md) | v0.5.7（2026-11-22 实施，2026-11-26 归档） |
 | 右键菜单用一次就消失（issue #80：handler 自报心跳 `LastRenderUtc`/`LastRenderExplorerPid` 替掉「dll 被 Explorer 加载」这个错误健康信号，`DecideComAction` 纯函数决策表，`active` 可回退；`EnableDynamicMenu` 出厂默认关闭降为实验开关；`CleanupRegistrations` 拆掉 Explorer 重启、命名互斥、幂等写） | [shell-menu-disappear.md](.omo/plans/已完成/shell-menu-disappear.md) | v0.5.7（2026-11-11 实施，2026-11-26 归档） |

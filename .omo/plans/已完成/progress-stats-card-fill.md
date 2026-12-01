@@ -1,6 +1,6 @@
 # 进度窗卡片行：底纹进度条 + 视图五档归并 + 列表过滤
 
-> **状态**: 📋 待实施（已按批次拆解，等待排期）| **创建日期**: 2026-11-27 | **最近修正**: 2026-11-28（第五轮：按可交付批次拆解）
+> **状态**: ✅ 已完成（2026-12-01 归档）| **创建日期**: 2026-11-27 | **最近修正**: 2026-12-01（批 1 / 2 / 3 + T9 收尾 + issue #81 A 组三处全部落地）
 > **关联计划**: issue #81（进度窗口信息冗余）、`progress-stats-cards-three-row.md`（✅ 已完成的 9 张三行统计卡，本计划在它的容器上加底纹）、`progress-bar-segments.md`（按压缩包状态分段着色，本计划**不做**，已排 v0.5.10）
 > **范围（2026-11-28 扩为五件）**: ① 卡片行改底纹进度条（**五档全给**，不只是完整档）② 状态面板 7 行 → **2 行（轻量三档）/ 3 行（完整、列表）** ③ **列表档卡行换可点统计卡做过滤 + 混排只读卡**（§2.9）④ **轻量档（极简 / 标准 / 详细）也放卡片行**，百分比 / 已用 / 剩余改卡片（§2.11）⑤ **完整档卡片补足第三行分母**（§2.12） ⑥ **按三个可交付批次实施**（§三，每批独立验证、独立提交、可独立回退）
 > **前置**: 无（纯 Avalonia UI 层，规则 11）
@@ -929,3 +929,30 @@ html[data-width="500"] .card .cs   { font-size: 9.5px; }    /* 标签与副值�
 **验证**：`-Task build -Target avalonia` 0 警告 / `-Task test -Target ui-tests` ✅ `ok: true` / `-Task check` 12 项守卫全过。
 
 **踩坑**：①`DesiredSize` 永远是「受约束后」的结果，判断内容自然高度必须自己用无限高约束 `Measure`；②任何 `Measure`/`InvalidateMeasure` 都不能在 `LayoutUpdated` 回调里同步做，否则 `Infinite layout loop detected`；③headless 的 `Dispatcher.UIThread.RunJobs()` 会跑 Background 队列（普通 `UpdateLayout()` 不会），所以推迟后的更新在测试里能落地；④抓图脚本要先判进程 `HasExited` 再 `DwmGetWindowAttribute`，否则拿到 `0×0` 且 `new Bitmap` 抛「Parameter is not valid.」。
+
+### issue #81 A 组三处收尾（2026-12-01）
+
+**背景**：issue #81 拆成 A（紧急修复）/ B（信息去重）/ C（五档归并）/ D（#76 三张统计卡）四组。本计划的批 1-3 与 T9 收尾覆盖了 B / C / D 三组的主体；A 组还剩三处**与本计划同窗、但一直没做**的缺陷，本次一并收掉后本计划归档。
+
+| # | 缺陷 | 修法 | 落点 |
+|---|---|---|---|
+| A1 | 批处理行状态图标是 emoji 字符（⏳ / 🔄 / ✅ / ⏭️ / ❌ / ❓），字体缺字时渲染成残影，且无法随主题换色 | 删 `BatchStatusToIconConverter`；`BatchItem` 新增 `StatusIconKey` 映射到 `AppIcons.axaml` 既有几何键；行首 `TextBlock` 换 `PathIcon`，`Data` 走窗口内既有 `GeometryResource` 转换器、`Foreground` 仍走 `StatusBrushName` + `BrushResource`。`Status` setter 补 `OnPropertyChanged(nameof(StatusIconKey))` | `Converters/BatchStatusConverters.cs`、`Core/Models/ProgressBatchItem.cs`、`Dialogs/ProgressWindow.axaml` |
+| A2 | 状态行与错误摘要两个复制按钮没有任何 ToolTip | 两个按钮补 `ToolTip.Tip` 绑定 `LocalizedStrings[Progress_CopyStatusTip]` / `[Progress_CopySummaryTip]`；新增两个三语 key 并在 `ProgressViewModel.FillLocalizedStrings()` 登记 | 同上 + 三份 `strings.*.json` + `ViewModels/ProgressViewModel.cs` |
+| A3 | 暂停与取消两个按钮样式完全相同（同宽同高同底色同边框），取消是不可逆操作却与暂停长得一样 | 取消按钮 `BorderBrush` 与图标/文字 `Foreground` 改 `ThemeStatusErrorTextBrush`（浅 `#9E1C1C` / 深 `#FFB3AE`），`Background` 保持与暂停一致 | `Dialogs/ProgressWindow.axaml` |
+
+**A3 为什么不直接用 `ThemeStatusErrorBrush`**：那是状态色（浅 `#F44336` / 深 `#C62828`），在按钮底色上实测对比度只有 **2.79:1**（浅，底 `#E0E0E0`）与 **1.90:1**（深，底 `#3E3E3E`），远低于 WCAG 非文字 3:1。`ThemeStatusErrorTextBrush` 是 11-30 T9 收尾为「有色底上可读」专门调过的，实测 **6.03:1 / 6.27:1**，达 AA 4.5:1。
+
+**A1 为什么不新增图标**：五个键（`IconTimer` / `IconRefresh` / `IconCheckmark` / `IconNext` / `IconDismiss`）全部是 `AppIcons.axaml` 既有几何且已在 `IconTestViewModel.LoadAllIcons()` 登记，规则 8 守卫无需改动。**注意规则 8 守卫扫不到本改动** —— 它用正则比对 `AppIcons.axaml` 的 `x:Key="..."` 与 `IconTestViewModel.cs` 里的 `"IconXxx"` 字面量，而 `StatusIconKey` 的键名写在 `MantisZip.Core` 里的 `switch` 常量；键名正确性只能靠新增单测 `BatchItem_StatusIconKey_MapsToRegisteredGeometry` 兜。
+
+**A2 为什么必须手工登记**：规则 13 的 i18n 绑定守卫只扫 `MainWindow.axaml` + `FilterBar.axaml`，不扫 `ProgressWindow.axaml`；`LocalizedStrings` 又是逐键填充的字典（不是全量加载 JSON），漏登记会让 ToolTip 空白且构建不报错。
+
+**回归测试 3 例**（`tests/MantisZip.UI.Avalonia.Tests/ProgressWindowXamlTests.cs`）：
+- `ProgressWindow_CopyButtons_HaveToolTips` —— 两个按钮 `ToolTip.Tip` 非空且等于 VM 字典值（顺带证明两个新 key 已真实填充）。
+- `ProgressWindow_CancelButton_UsesDangerColorUnlikePause` —— 取消边框 = `ThemeStatusErrorTextBrush` 颜色、暂停边框 = `ThemeBorderBrush` 颜色、两者确实不同色（防主题里两键同值导致假绿）。
+- `BatchItem_StatusIconKey_MapsToRegisteredGeometry` —— 五状态键名映射 + 每个键在 `AppIcons.axaml` 里确有 `Geometry` 定义 + 状态切换带 `StatusIconKey` 通知。
+
+**无头测试的两个坑**：①宿主只加载 `App.axaml`，主题与图标字典都不在里面，取色/取几何前必须手工 `MergedDictionaries.Add`、`finally` 移除，否则 `FindResource` 返回 `Avalonia.UnsetValueType`（不是「键不存在」）；②测试命名空间 `MantisZip.UI.Avalonia.Tests` 下 `Avalonia.` 前缀会先命中 `MantisZip.UI.Avalonia` 子命名空间，`ISolidColorBrush` / `ResourceInclude` / `Application` 都报 `CS0234`，须补 `using Avalonia;` + `using Avalonia.Media;` + `using Avalonia.Markup.Xaml.Styling;`。
+
+**真机取证**：`--compress-separate` 五个源目录跑批量压缩，列表档逐帧抓图（`$env:TEMP\proto-shot\i81\batch-0{0..4}.png` + `zoom-batchlist.png` / `zoom-buttons.png` 放大图）—— 行首图标已是清晰矢量（完成=绿勾、进行中=蓝圈、待处理=灰钟），底部「暂停」常规边框、「取消」红框红字。
+
+**验证**：`-Task build -Target avalonia -ExtraArgsJson '["-c","Release"]'` 0 错误 0 警告 / `-Task test -Target ui-tests` 全绿（75.0s）/ `-Task check` 12 项守卫全过 / `-Task i18n` 1572 key 三语一致。提交 `adf05b59`。
