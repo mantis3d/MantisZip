@@ -440,7 +440,7 @@ public partial class App : Application
                 collectingWindow?.Close();
                 _ = RunExtractDialogCliAsync(allPaths, desktop);
             },
-            () => new CollectingWindow());
+            _ => new CollectingWindow());
     }
 
     /// <summary>

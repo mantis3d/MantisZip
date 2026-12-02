@@ -366,6 +366,28 @@ public partial class CompressSettingsWindow : Window
     private void OnTemplatePresetMessageDismissed(object? sender, EventArgs e)
         => ViewModel.DismissTemplatePresetMessage();
 
+    /// <summary>根名预设被点中 → 把它的模板填进根名框（名字留在预设名框里，覆盖/删除都指它那条）。</summary>
+    private void OnRootNamePresetSelected(object? sender, MantisZip.Core.Utils.FileNameTemplatePreset preset)
+        => ViewModel.ApplyRootNamePreset(preset);
+
+    /// <summary>「存为预设」→ 用预设名框里的名字 + 当前根目录名写回设置（同名覆盖）。</summary>
+    private void OnRootNamePresetSaveRequested(object? sender, string name)
+    {
+        ViewModel.RootNamePresetName = name;
+        ViewModel.SaveRootNamePresetCommand.Execute(null);
+    }
+
+    /// <summary>「删除」→ 删掉预设名框里那条根名预设。</summary>
+    private void OnRootNamePresetDeleteRequested(object? sender, string name)
+    {
+        ViewModel.RootNamePresetName = name;
+        ViewModel.DeleteRootNamePresetCommand.Execute(null);
+    }
+
+    /// <summary>根名预设消息气泡自动收起后回调：清空消息，让下次同样的消息还能重新弹出。</summary>
+    private void OnRootNamePresetMessageDismissed(object? sender, EventArgs e)
+        => ViewModel.DismissRootNamePresetMessage();
+
     private void OnTabSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         // 切换 Tab 后窗口高度可能变化，等布局完成后再检查位置

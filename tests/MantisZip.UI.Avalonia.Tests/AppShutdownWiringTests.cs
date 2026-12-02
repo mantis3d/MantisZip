@@ -254,19 +254,20 @@ public class AppShutdownWiringTests
     }
 
     /// <summary>
-    /// 测试 4：App 全部 partial 内的退出漏斗调用点合计数量不低于 30 ——
+    /// 测试 4：App 全部 partial 内的退出漏斗调用点合计数量不低于 20 ——
     /// 锁定的回归：有人把收口「改回去一半」（例如整段替换回 desktop.Shutdown()）。
     ///
-    /// 为什么不匹固定数字：收口点数量会随 CLI 分支增减而变（当前 39 处），
-    /// 写死数字会让每次新增 CLI 分支都要改测试；下限断言只锁「收口没有被大规模回退」这一事实，
+    /// 为什么不匹固定数字：收口点数量会随 CLI 分支增减而变（当前 28 处；多实例合并统一收敛到
+    /// <c>RunWithPathCollector</c> 时，原先每条 IPC 分支各写一遍的「投递失败也退出」被合并掉了）。
+    /// 写死数字会让每次新增/合并 CLI 分支都要改测试；下限断言只锁「收口没有被大规模回退」这一事实，
     /// 真正的完整性由测试 2（裸调用清零）保证。
     /// </summary>
     [Fact]
     public void AppShutdownRequest_IsUsedThroughoutApp()
     {
         var hits = AppRelPaths.Sum(rel => CountTokenInCode(ReadSource(rel), "AppShutdown.Request("));
-        Assert.True(hits >= 30,
-            $"App 全部 partial 中 AppShutdown.Request( 合计仅出现 {hits} 次（下限 30）；" +
+        Assert.True(hits >= 20,
+            $"App 全部 partial 中 AppShutdown.Request( 合计仅出现 {hits} 次（下限 20）；" +
             "退出调用疑似被改回裸 desktop.Shutdown()（见测试 2 与 Services/AppShutdown.cs）。");
     }
 }

@@ -150,6 +150,55 @@ public class RootNameTemplateTests
     }
 
     [Fact]
+    public void Parent_MultipleSources_UsesCommonParentName()
+    {
+        // 与 {name} 的多源口径一致：取公共父目录名，不随「先选谁」漂移
+        var paths = new[] { @"D:\dl\photos\a.jpg", @"D:\dl\photos\b.jpg" };
+        Assert.Equal("photos", Render("{parent}", Ctx(paths)));
+
+        // 反序选中必须得到同一个名字
+        var reversed = new[] { @"D:\dl\photos\b.jpg", @"D:\dl\photos\a.jpg" };
+        Assert.Equal("photos", Render("{parent}", Ctx(reversed)));
+    }
+
+    [Fact]
+    public void Parent_MultipleSourcesInDifferentFolders_UsesTheirCommonAncestor()
+    {
+        // D:\work\docs\a.txt + D:\work\img\b.png ⇒ 公共父目录 D:\work ⇒ work
+        var paths = new[] { @"D:\work\docs\a.txt", @"D:\work\img\b.png" };
+        Assert.Equal("work", Render("{parent}", Ctx(paths)));
+    }
+
+    [Fact]
+    public void Parent_MultipleSourcesWithoutCommonParent_FallsBackToFirstSource()
+    {
+        // 跨盘取不到公共父目录 ⇒ 退回旧行为（首源的上级目录名）
+        var paths = new[] { @"D:\dl\a.txt", @"E:\other\b.txt" };
+        Assert.Equal("dl", Render("{parent}", Ctx(paths)));
+    }
+
+    [Fact]
+    public void Parent_MultipleSourcesAtDriveRoot_FallsBackToFirstSource()
+    {
+        // 公共父目录退化成盘符根时不能用（GetFileName 会得到空串）⇒ 同样退回首源
+        var paths = new[] { @"D:\a.txt", @"D:\b.txt" };
+        Assert.Equal(string.Empty, FileNameTemplate.GetParentName(paths[0]));
+        Assert.False(
+            RootNameTemplate.TryRender("{parent}", Ctx(paths), out _, out var error));
+        Assert.Equal(FileNameTemplateErrorKind.EmptyResult, error!.Kind);
+    }
+
+    [Fact]
+    public void NameAndParent_AgreeOnDirectionForSameBatch()
+    {
+        // 两个占位符对「多源」的口径必须一致：同一批源换顺序，两个结果都不许变
+        var ab = new[] { @"D:\dl\photos\a.jpg", @"D:\dl\photos\b.jpg" };
+        var ba = new[] { @"D:\dl\photos\b.jpg", @"D:\dl\photos\a.jpg" };
+        Assert.Equal(Render("{name}", Ctx(ab)), Render("{name}", Ctx(ba)));
+        Assert.Equal(Render("{parent}", Ctx(ab)), Render("{parent}", Ctx(ba)));
+    }
+
+    [Fact]
     public void Parent_OfDriveRoot_IsEmptyAndRejected()
     {
         Assert.False(

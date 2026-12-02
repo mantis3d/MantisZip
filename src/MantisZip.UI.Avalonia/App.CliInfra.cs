@@ -227,22 +227,45 @@ public partial class App : Application
     // ════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// 多实例路径收集：首个实例用命名管道接收其它实例传来的路径，等待
-    /// <paramref name="collectDelay"/> 后把合并结果交给 <paramref name="onCollected"/>；
-    /// 后到实例把路径塞进管道后立即退出。非 Windows 直接执行回调。
+    /// 收集阶段的硬上限。超过它就不再等后到实例 —— 剩下的靠
+    /// <see cref="SendPathsThroughPipe"/> 失败时的「自己跑一遍」兜底，绝不静默丢弃路径。
+    /// </summary>
+    /// <remarks>
+    /// 为什么是 30 秒而不是几秒：正常情况下收集循环「一整轮没有新路径」就退出了（单文件仍是
+    /// 一个 collectDelay 就走），这个上限只在**路径还在持续到达**时才生效 —— 而那种时候继续等
+    /// 恰恰是对的。Explorer 逐个启动进程本身很慢（本机实测 40 个约 6 秒），上限压到 10 秒以内会
+    /// 在超多选时把尾巴切给「各开各的窗口」。
+    /// </remarks>
+    private static readonly TimeSpan MaxCollectWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>投递重试次数：覆盖「首实例已建互斥量、管道还没挂上」的启动竞态。</summary>
+    private const int PipeDeliveryAttempts = 8;
+
+    /// <summary>单次连接超时（管道不存在时立刻抛异常，不会真等满这么久）。</summary>
+    private const int PipeConnectTimeoutMs = 250;
+
+    /// <summary>两次投递之间退避多久，让首实例把管道挂起来。</summary>
+    private const int PipeDeliveryRetryDelayMs = 150;
+
+    /// <summary>
+    /// 多实例路径收集：首个实例用命名管道接收其它实例传来的路径，等到
+    /// 「一个 <paramref name="collectDelay"/> 内没有新路径」或达到 <see cref="MaxCollectWait"/> 后
+    /// 把合并结果交给 <paramref name="onCollected"/>；后到实例把路径塞进管道后立即退出。
+    /// 非 Windows 直接执行回调。
     /// </summary>
     /// <remarks>
     /// 背景：Explorer 多选时，静态层叠兜底菜单的动词只带 <c>%1</c>，会为每个选中项各启动一个
-    /// 进程（COM 动态菜单才一次带全部路径）。解压族全部动词都靠这里把多进程合并成一个窗口。
+    /// 进程（COM 动态菜单才一次带全部路径）。解压族与压缩族的全部动词都靠这里把多进程合并成一个窗口。
     /// </remarks>
     /// <param name="myPaths">本实例收到的路径（已过滤存在性）。</param>
     /// <param name="desktop">应用生命周期（用于设置 MainWindow / 退出）。</param>
     /// <param name="mutexName">该动词专属的互斥量名，不同动词互不干扰。</param>
     /// <param name="pipeName">该动词专属的管道名。</param>
-    /// <param name="collectDelay">等待后续实例的时长；弹设置窗的流程可长一些，直接开始的流程应短一些。</param>
+    /// <param name="collectDelay">静默判定周期；弹设置窗的流程可长一些，直接开始的流程应短一些。</param>
     /// <param name="onCollected">收集结束后的执行体；第二个参数是收集期窗口（没建则为 null），
     /// 调用方负责关闭它。</param>
-    /// <param name="createCollectingWindow">收集期是否显示提示窗；返回 null 表示不显示。</param>
+    /// <param name="createCollectingWindow">收集期是否显示提示窗；参数是该次收集的取消源，
+    /// 宿主可把窗口的取消按钮接上去（取消后收集立即收尾，不再等）。返回 null 表示不显示。</param>
     internal static void RunWithPathCollector(
         List<string> myPaths,
         IClassicDesktopStyleApplicationLifetime desktop,
@@ -250,22 +273,34 @@ public partial class App : Application
         string pipeName,
         TimeSpan collectDelay,
         Action<List<string>, Window?> onCollected,
-        Func<Window>? createCollectingWindow = null)
+        Func<CancellationTokenSource, Window>? createCollectingWindow = null)
     {
         if (!OperatingSystem.IsWindows())
         {
             // 非 Windows 没有命名管道多实例合并，直接执行
-            Dispatcher.UIThread.Post(() => onCollected(myPaths, null));
+            var only = new List<string>(myPaths);
+            Dispatcher.UIThread.Post(() => onCollected(only, null));
             return;
         }
 
         var mutex = new Mutex(true, mutexName, out bool firstInstance);
         if (!firstInstance)
         {
-            // 后到实例：把路径交给首实例后退出，避免多开窗口
-            SendPathsThroughPipe(myPaths, pipeName);
+            // 后到实例：把路径交给首实例后退出，避免多开窗口。
+            // 但首实例可能已经收摊（管道关了）：此时绝不能直接退出——那条路径会人间蒸发、
+            // 用户毫无感知。宁可自己多开一个窗口，也要把自己的路径处理掉。
+            if (SendPathsThroughPipe(myPaths, pipeName))
+            {
+                App.DebugLog($"IPC({pipeName}) 后到实例：已投递 {myPaths.Count} 条路径，退出");
+                mutex.Dispose();
+                AppShutdown.Request(desktop.Shutdown);
+                return;
+            }
+
+            App.DebugLog($"IPC({pipeName}) 后到实例：管道不可用 → 自己跑一遍（{myPaths.Count} 条路径）");
             mutex.Dispose();
-            AppShutdown.Request(desktop.Shutdown);
+            var alone = new List<string>(myPaths);
+            Dispatcher.UIThread.Post(() => onCollected(alone, null));
             return;
         }
 
@@ -276,37 +311,45 @@ public partial class App : Application
         Window? collectingWindow = null;
         if (createCollectingWindow != null)
         {
-            collectingWindow = createCollectingWindow();
+            collectingWindow = createCollectingWindow(cts);
             collectingWindow.Show();
             desktop.MainWindow = collectingWindow;
         }
 
-        StartPipeServer(allPaths, cts.Token, pipeName, pipeReady);
+        var pipeServer = StartPipeServer(allPaths, cts.Token, pipeName, pipeReady);
         pipeReady.Wait(3000);
 
-        // 静默窗口 + 有上限的续期：单文件时只等一个 collectDelay（不拖慢单击解压），
-        // 多选时只要还有新路径陆续到达就继续等，避免后到的进程被丢掉（其压缩包会静默消失）
         _ = Task.Run(() =>
         {
+            // 单文件时只等一个 collectDelay（不拖慢单击右键），多选时只要还有新路径陆续到达
+            // 就继续等 —— 固定一刀切会丢掉冷启动较慢的那批进程（issue #94）
             var stopwatch = Stopwatch.StartNew();
-            var maxWait = collectDelay + TimeSpan.FromMilliseconds(600);
-            var lastCount = SnapshotCount(allPaths);
-            while (true)
-            {
-                Thread.Sleep(collectDelay);
-                var count = SnapshotCount(allPaths);
-                if (count == lastCount || stopwatch.Elapsed >= maxWait)
-                    break;
-                lastCount = count;
-            }
+            CollectUntilConverged(
+                () => SnapshotCount(allPaths),
+                collectDelay,
+                MaxCollectWait,
+                () => stopwatch.Elapsed,
+                Thread.Sleep,
+                () => cts.IsCancellationRequested);
 
+            // 先停管道、等它真的退出，再交棒：否则「刚宣布收齐」与「客户端仍在写」会撞车，
+            // 已经写进 allPaths 却没人处理的路径，同样是丢失
             cts.Cancel();
+            try { pipeServer.Wait(TimeSpan.FromSeconds(1)); }
+            catch (AggregateException) { }
+
             mutex.Dispose();
+
+            List<string> collected;
+            lock (allPaths) { collected = new List<string>(allPaths); }
+
+            App.DebugLog($"IPC({pipeName}) 首实例：收集结束，共 {collected.Count} 条路径");
+
             Dispatcher.UIThread.Post(() =>
             {
                 try
                 {
-                    onCollected(allPaths, collectingWindow);
+                    onCollected(collected, collectingWindow);
                 }
                 catch (Exception ex)
                 {
@@ -317,6 +360,37 @@ public partial class App : Application
         });
     }
 
+    /// <summary>
+    /// 收集静默循环（纯逻辑，便于单测）：每隔 <paramref name="collectDelay"/> 取一次路径数，
+    /// 与上一轮相同即认为「来齐了」；期间只要有增长就续期，硬上限 <paramref name="maxWait"/>。
+    /// </summary>
+    /// <returns>实际等待的轮次数。</returns>
+    internal static int CollectUntilConverged(
+        Func<int> snapshotCount,
+        TimeSpan collectDelay,
+        TimeSpan maxWait,
+        Func<TimeSpan> elapsedProvider,
+        Action<TimeSpan> sleep,
+        Func<bool>? shouldStopCollecting = null)
+    {
+        var lastCount = snapshotCount();
+        var rounds = 0;
+        while (elapsedProvider() < maxWait)
+        {
+            if (shouldStopCollecting?.Invoke() == true)
+                break;
+
+            sleep(collectDelay);
+            rounds++;
+            var count = snapshotCount();
+            if (count == lastCount)
+                break;
+            lastCount = count;
+        }
+
+        return rounds;
+    }
+
     private static int SnapshotCount(List<string> allPaths)
     {
         lock (allPaths)
@@ -325,9 +399,9 @@ public partial class App : Application
         }
     }
 
-    internal static void StartPipeServer(List<string> allPaths, CancellationToken ct, string pipeName, ManualResetEventSlim readyEvent)
+    internal static Task StartPipeServer(List<string> allPaths, CancellationToken ct, string pipeName, ManualResetEventSlim readyEvent)
     {
-        Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try
             {
@@ -362,24 +436,46 @@ public partial class App : Application
             }
             catch (OperationCanceledException) { }
             catch (Exception pipeEx) { Debug.WriteLine($"PipeServer ({pipeName}): error: {pipeEx.Message}"); }
-        });
+        }, ct);
     }
 
-    internal static void SendPathsThroughPipe(List<string> paths, string pipeName)
+    /// <summary>
+    /// 把路径交给首实例。
+    /// </summary>
+    /// <remarks>
+    /// 首实例刚建好互斥量、还没把命名管道挂上去的那个瞬间，后到实例的 <c>Connect</c> 必然失败。
+    /// 这时若直接判定「管道不可用」，就会退化成「各开各的窗口」，而合并压缩的输出路径是同一个，
+    /// 两个进程抢同一个包 → 弹「文件冲突」对话框卡住（实测：51 个多选只产出 9 个 entry）。
+    /// 所以这里要重试：互斥量在手就说明首实例存在，等它把管道挂起来是值得的。
+    /// </remarks>
+    /// <returns>
+    /// <c>true</c> = 首实例收下了（本实例可以退出）；<c>false</c> = 重试后仍然没有管道，
+    /// 调用方必须自己处理这些路径，**不能**当作已投递而静默退出（issue #94 的根因之一）。
+    /// </returns>
+    internal static bool SendPathsThroughPipe(List<string> paths, string pipeName)
     {
-        try
+        for (var attempt = 0; attempt < PipeDeliveryAttempts; attempt++)
         {
-            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.Out);
-            pipe.Connect(2000);
-            using var writer = new StreamWriter(pipe);
-            foreach (var p in paths)
-                writer.WriteLine(p);
-            writer.Flush();
+            try
+            {
+                using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.Out);
+                pipe.Connect(PipeConnectTimeoutMs);
+                using var writer = new StreamWriter(pipe);
+                foreach (var p in paths)
+                    writer.WriteLine(p);
+                writer.Flush();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"SendPathsThroughPipe ({pipeName}) attempt {attempt + 1} failed: {ex.Message}");
+            }
+
+            if (attempt < PipeDeliveryAttempts - 1)
+                Thread.Sleep(PipeDeliveryRetryDelayMs);
         }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"SendPathsThroughPipe ({pipeName}) failed: {ex.Message}");
-        }
+
+        return false;
     }
 
 }

@@ -139,12 +139,19 @@ public class PlaceholderInsertButton : Button
     }
 
     /// <summary>占位符的一句话说明（走本地化；未知 token 只显示自身）。</summary>
-    private static string DescribeToken(string token) => token switch
+    /// <remarks>
+    /// <c>{parent}</c> 两套集合口径不同：文件名模板恒取**首源**的上级目录（一个包名只对应一个源），
+    /// 根目录名在多源时取**公共父目录名**。所以它按 <see cref="Placeholders"/> 选文案，
+    /// 其余 token 两套同义、共用一条。
+    /// </remarks>
+    private string DescribeToken(string token) => token switch
     {
         "{name}" => LocalizationManager.T("Compress_FileNameTemplate_Token_Name"),
         "{name:auto}" => LocalizationManager.T("Compress_FileNameTemplate_Token_NameAuto"),
         "{ext}" => LocalizationManager.T("Compress_FileNameTemplate_Token_Ext"),
-        "{parent}" => LocalizationManager.T("Compress_FileNameTemplate_Token_Parent"),
+        "{parent}" => Placeholders == PlaceholderSet.RootName
+            ? LocalizationManager.T("Compress_RootName_Token_Parent")
+            : LocalizationManager.T("Compress_FileNameTemplate_Token_Parent"),
         "{date}" => LocalizationManager.T("Compress_FileNameTemplate_Token_Date"),
         "{datetime}" => LocalizationManager.T("Compress_FileNameTemplate_Token_DateTime"),
         "{seq}" => LocalizationManager.T("Compress_FileNameTemplate_Token_Seq"),
