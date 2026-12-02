@@ -1242,11 +1242,62 @@
                     MinHeight="{DynamicResource ControlHeightSm}"
                     Margin="0,6,0,0">
             <Grid ColumnDefinitions="*,Auto">
-              <!-- 左：元信息（三组互斥显隐，避免同一屏两处相同数字） -->
+              <!-- 左：终态汇总 + 元信息（同一条，不另起一行）。
+                   终态汇总原先单独占一行并居中，与这条矮条各占一行显得松散；
+                   合并后左端是「产出了什么」、右端是「进度与用时」，一条读完。
+                   SpacingMd 把「汇总组」与「元信息组」拉开，避免读成同一串数字。 -->
               <StackPanel Grid.Column="0"
                           Orientation="Horizontal"
-                          Spacing="{DynamicResource SpacingXs}"
+                          Spacing="{DynamicResource SpacingMd}"
                           VerticalAlignment="Center">
+                <!-- 终态汇总（完成 / 失败 / 取消后才出现，规则 6 整组隐藏）：
+                     只放统计卡拿不到的维度 —— 生成/解压几个包、平均速度、压缩后体积。
+                     文件数看「已处理 / 已压缩」卡、用时看本条右端、体积与压缩率看「压缩前/后/率」卡。 -->
+                <StackPanel Orientation="Horizontal"
+                            Spacing="{DynamicResource SpacingLg}"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding ShowTerminalSummary}">
+                  <StackPanel Orientation="Horizontal"
+                              Spacing="{DynamicResource SpacingXxs}"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding CompletionArchivesText, Converter={StaticResource StringNotEmpty}}">
+                    <TextBlock Text="📦" FontSize="13"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
+                    <TextBlock x:Name="TerminalCompletionArchives"
+                               Text="{Binding CompletionArchivesText}" FontSize="12" FontWeight="SemiBold"
+                               IsVisible="{Binding CompletionArchivesText, Converter={StaticResource StringNotEmpty}}"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal"
+                              Spacing="{DynamicResource SpacingXxs}"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding CompletionSpeedText, Converter={StaticResource StringNotEmpty}}">
+                    <TextBlock Text="⚡" FontSize="13"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeProgressFillBrush}"/>
+                    <TextBlock x:Name="TerminalCompletionSpeed"
+                               Text="{Binding CompletionSpeedText}" FontSize="12" FontWeight="SemiBold"
+                               IsVisible="{Binding CompletionSpeedText, Converter={StaticResource StringNotEmpty}}"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeProgressFillBrush}"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal"
+                              Spacing="{DynamicResource SpacingXxs}"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding CompletionCompressedText, Converter={StaticResource StringNotEmpty}}">
+                    <TextBlock Text="📉" FontSize="13"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
+                    <TextBlock x:Name="TerminalCompletionCompressed"
+                               Text="{Binding CompletionCompressedText}" FontSize="12" FontWeight="SemiBold"
+                               IsVisible="{Binding CompletionCompressedText, Converter={StaticResource StringNotEmpty}}"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
+                  </StackPanel>
+                </StackPanel>
+                <!-- 元信息组（三组互斥显隐，避免同一屏两处相同数字） -->
                 <!-- 压缩包序号（批处理时） -->
                 <TextBlock x:Name="FileCountText"
                            Text="{Binding FileCountText}"
@@ -1344,51 +1395,6 @@
               </StackPanel>
             </Grid>
             </Border>
-            <!-- 终态汇总行（完成 / 失败 / 取消后才出现，规则 6 整行隐藏）：
-                 只放统计卡与底部行拿不到的三个维度 —— 生成/解压几个包、平均速度、压缩后体积。
-                 文件数看「已处理 / 已压缩」卡、用时看底部行、体积与压缩率看「压缩前/后/率」卡 —— 刻意不重复。 -->
-            <StackPanel Orientation="Horizontal"
-                        Spacing="{DynamicResource SpacingLg}"
-                        HorizontalAlignment="Center"
-                        Margin="0,6,0,0"
-                        IsVisible="{Binding ShowTerminalSummary}">
-              <StackPanel Orientation="Horizontal"
-                          Spacing="{DynamicResource SpacingXxs}"
-                          IsVisible="{Binding CompletionArchivesText, Converter={StaticResource StringNotEmpty}}">
-                <TextBlock Text="📦" FontSize="13"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                <TextBlock x:Name="TerminalCompletionArchives"
-                           Text="{Binding CompletionArchivesText}" FontSize="12" FontWeight="SemiBold"
-                           IsVisible="{Binding CompletionArchivesText, Converter={StaticResource StringNotEmpty}}"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-              </StackPanel>
-              <StackPanel Orientation="Horizontal"
-                          Spacing="{DynamicResource SpacingXxs}"
-                          IsVisible="{Binding CompletionSpeedText, Converter={StaticResource StringNotEmpty}}">
-                <TextBlock Text="⚡" FontSize="13"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ThemeProgressFillBrush}"/>
-                <TextBlock x:Name="TerminalCompletionSpeed"
-                           Text="{Binding CompletionSpeedText}" FontSize="12" FontWeight="SemiBold"
-                           IsVisible="{Binding CompletionSpeedText, Converter={StaticResource StringNotEmpty}}"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ThemeProgressFillBrush}"/>
-              </StackPanel>
-              <StackPanel Orientation="Horizontal"
-                          Spacing="{DynamicResource SpacingXxs}"
-                          IsVisible="{Binding CompletionCompressedText, Converter={StaticResource StringNotEmpty}}">
-                <TextBlock Text="📉" FontSize="13"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                <TextBlock x:Name="TerminalCompletionCompressed"
-                           Text="{Binding CompletionCompressedText}" FontSize="12" FontWeight="SemiBold"
-                           IsVisible="{Binding CompletionCompressedText, Converter={StaticResource StringNotEmpty}}"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-              </StackPanel>
-            </StackPanel>
       </StackPanel>
     </Border>
 

@@ -35,6 +35,7 @@
 - **剩余时间整项隐藏**：ETA 算不出来时 `RemainingText` 为空，`StackPanel` 连同图标一起 `IsVisible=false`（规则 6：不写占位的「—」）；已用则始终显示（`LiteElapsedValue` 自带「—」兜底，因为计时器在准备期也要给个占位）。
 - **实测**：862 宽完整档 7 张卡 + 矮条，右端显示 `📊 100%  ⏱ 0:00:00`（终态 ETA 为空故 ⏳ 项整块消失）；802 宽（用户把窗口拖窄后 `ProgressWindowWidth` 被钳到 802）同一行完整显示三项 `📊 100%  ⏱ 0:00:00  ⏳ 0:00:00`，未换行、未截断。
 - **验证**：`-Task build -Target avalonia -ExtraArgsJson '["-c","Release"]'` 0 警告；`-Task test -Target ui-tests` 全绿；`-Task check` 12 项守卫全过（1572 key 未变，本轮无新增文案）。
+- **补充（同日）**：用户随即指出矮条上方还压着一行居中的「终态汇总」（`📦 生成 6 个压缩包  📉 压缩后 1.43 KB`），两条各占一行显得松散。**已把那行整块搬进矮条左端**：左端 `StackPanel` 的 `Spacing` 由 `SpacingXs` 提到 `SpacingMd`，内部先放终态汇总组（仍整体受 `ShowTerminalSummary` 控制）、再放原有元信息组（并行 / 速度 / 压缩后 / 文件数 / 扫描数，各自 `IsVisible` 互斥）。原独立 `StackPanel` 整块删除（45 行），`TerminalCompletionArchives` / `TerminalCompletionSpeed` / `TerminalCompletionCompressed` 三个 `x:Name` 随块一起搬过去，`ProgressWindowXamlTests` 的三处 `FindControl` 无需改动。实测 802 宽：矮条一行内左端「📦 生成 6 个压缩包  📉 压缩后 1.43 KB」、右端「📊 100%  ⏱ 0:00:00」，窗口总高由 716 降到 680（省掉一整行 + 间距）。
 **2026-12-01（下午）** - 进度窗卡片行计划归档（`progress-stats-card-fill.md` 进行中 → 已完成）
 
 - **Purpose**：issue #81 拆成 A（紧急修复）/ B（信息去重）/ C（五档归并）/ D（#76 三张统计卡）四组。本计划从 2026-11-27 立项起，历经批 1（底纹总条 + 卡片化基础）、批 2（视图五档 + 列表过滤卡）、批 3（六态配色 + 窄窗度量）、T9 收尾（底纹可读文字色 / 高度跟随内容 / 全仓 `LayoutUpdated` 排查），到本次 A 组三处收尾，四组全部落地，按规则 1 归档。
