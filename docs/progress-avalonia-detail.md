@@ -25,6 +25,16 @@
 - **真机取证**（862 宽、`--compress-separate` 5 源目录各 6 个 20 万字节文件）：完整档 → 7 张三行卡（压缩包 3/6 / 已处理 3 / 已压缩 6 / 仅存储 0 / 跳过 0 / 压缩前 1.34 MB / 压缩后 1.43 KB / 压缩率 **0.1%**）+ 底部矮条（灰底圆角 28px，「100% 已用」）+ 终态汇总行，「出错」「已覆盖」按能力隐藏；详细档 → **8 张两行卡且右侧不留空格**，「出错」卡消失、「跳过 0」保留。
 - **验证**：`-Task build -Target core` 通过 / `-Task build -Target avalonia`（Release，`--no-incremental`）0 警告 / `-Task test -Target tests` 通过 / `-Task test -Target ui-tests` 通过 / `-Task check` 12 项守卫全过。
 - **踩坑**：① `progress?.Report(conflictStats.ApplyTo(new ArchiveProgress { ... }))` 必须写 `}));`，漏一个右括号报 `CS1026: ) expected` 且编译器指向对象初始化器结束行而非真正的缺口；② 单测里不能用 `System.Progress<T>`（线程池异步派发，`await` 返回时回调可能未到），必须自写同步 `IProgress<T>` 实现；③ 断言「终态平均速度」必须先反射把 `_opStartUtc` 推到 2 秒前，否则 `_finalElapsed.TotalSeconds > 0.5` 不成立、`CompletionSpeedText` 为空导致假红；④ **PowerShell 双引号字符串 / 可扩展 here-string 会把反引号当转义符** —— 写含反引号的 Markdown 必须用单引号 here-string（`@'...'@`），否则 `` `alpha `` 变成 BEL 控制字符、`` `beta `` 变成退格、其余标识符上的反引号被直接吞掉。
+**2026-12-02** - 进度窗底部矮条：进度 / 已用 / 剩余 改成与左半同构的徽标项
+
+- **Purpose**：`bcb9a841` 把底部合并行包成矮条后，左半（并行 ⚙ / 速度 ⚡ / 压缩后 🗜）是「徽标 + 数值」小组件，右半仍是三段裸文字（`100% 已用 00:00:00`）。用户在真机截图上指出这半边样式不统一，要求把百分比、已用时间、剩余时间也做成徽标项。
+- **修法**（只改 `src/MantisZip.UI.Avalonia/Dialogs/ProgressWindow.axaml` 右半 `StackPanel`）：三个 `TextBlock` 换成三个横向 `StackPanel`，每个 = 图标 `TextBlock`（FontSize 12）+ 数值 `TextBlock`（FontSize 11 SemiBold），结构与左半完全一致。
+- **图标与轻量三档对齐**：📊 进度 / ⏱ 已用 / ⏳ 剩余 —— 与 `LiteCardsPanel` 前三张卡同一套图标，换档时同一项在两个位置长得一样，不会被当成新数字。
+- **数值复用 `LiteElapsedValue` / `LiteRemainValue`**：这两个属性已经做了「去掉 `Progress_Time_Elapsed` / `Progress_Time_Remaining` 文字前缀」+「空值回落破折号」两件事，矮条里文字标签由图标承担，直接用它们就不会出现「⏱ 已用 已用 00:00:00」。百分比仍走 `PercentComplete` + `StringFormat`（`LitePercentValue` 在扫描期会变身「已发现 N」，矮条不需要该行为）。
+- **进度百分比保留强调**：图标用 `ThemeProgressFillBrush`、数字 FontSize 12 Bold + `ThemeTextPrimaryBrush`，是整条矮条唯一的主信息；已用 / 剩余用 `ThemeTextSecondaryBrush`。
+- **剩余时间整项隐藏**：ETA 算不出来时 `RemainingText` 为空，`StackPanel` 连同图标一起 `IsVisible=false`（规则 6：不写占位的「—」）；已用则始终显示（`LiteElapsedValue` 自带「—」兜底，因为计时器在准备期也要给个占位）。
+- **实测**：862 宽完整档 7 张卡 + 矮条，右端显示 `📊 100%  ⏱ 0:00:00`（终态 ETA 为空故 ⏳ 项整块消失）；802 宽（用户把窗口拖窄后 `ProgressWindowWidth` 被钳到 802）同一行完整显示三项 `📊 100%  ⏱ 0:00:00  ⏳ 0:00:00`，未换行、未截断。
+- **验证**：`-Task build -Target avalonia -ExtraArgsJson '["-c","Release"]'` 0 警告；`-Task test -Target ui-tests` 全绿；`-Task check` 12 项守卫全过（1572 key 未变，本轮无新增文案）。
 **2026-12-01（下午）** - 进度窗卡片行计划归档（`progress-stats-card-fill.md` 进行中 → 已完成）
 
 - **Purpose**：issue #81 拆成 A（紧急修复）/ B（信息去重）/ C（五档归并）/ D（#76 三张统计卡）四组。本计划从 2026-11-27 立项起，历经批 1（底纹总条 + 卡片化基础）、批 2（视图五档 + 列表过滤卡）、批 3（六态配色 + 窄窗度量）、T9 收尾（底纹可读文字色 / 高度跟随内容 / 全仓 `LayoutUpdated` 排查），到本次 A 组三处收尾，四组全部落地，按规则 1 归档。

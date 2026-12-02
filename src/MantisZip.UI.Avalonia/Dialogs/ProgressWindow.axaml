@@ -1298,21 +1298,49 @@
                              Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
                 </StackPanel>
               </StackPanel>
-              <!-- 右：百分比 · 已用 · 剩余 -->
+              <!-- 右：进度 · 已用 · 剩余 —— 与左半同构的「徽标 + 数值」小组件。
+                   三个图标刻意与轻量三档的前三张卡（📊 进度 / ⏱ 已用 / ⏳ 剩余）保持一致，
+                   换档时同一项在两个位置长得一样，不会让人以为是新数字。
+                   数值取去掉文字标签的 Lite*Value（「已用」由图标承担），避免「⏱ 已用 00:00:00」重复。 -->
               <StackPanel Grid.Column="1"
                           Orientation="Horizontal"
                           Spacing="{DynamicResource SpacingSm}"
                           VerticalAlignment="Center">
-                <TextBlock Text="{Binding PercentComplete, StringFormat=\{0\}%}"
-                           FontSize="12" FontWeight="Bold"
-                           Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-                <TextBlock Text="{Binding ElapsedText}"
-                           FontSize="11"
-                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                <TextBlock Text="{Binding RemainingText}"
-                           IsVisible="{Binding RemainingText, Converter={StaticResource StringNotEmpty}}"
-                           FontSize="11"
-                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                <!-- 进度百分比：整条矮条唯一的主信息，字号与颜色都高一档 -->
+                <StackPanel Orientation="Horizontal"
+                            Spacing="{DynamicResource SpacingXxs}"
+                            VerticalAlignment="Center">
+                  <TextBlock Text="📊" FontSize="12"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeProgressFillBrush}"/>
+                  <TextBlock Text="{Binding PercentComplete, StringFormat=\{0\}%}"
+                             FontSize="12" FontWeight="Bold"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
+                </StackPanel>
+                <!-- 已用：计时器未启动时显示破折号（LiteElapsedValue 自带兜底） -->
+                <StackPanel Orientation="Horizontal"
+                            Spacing="{DynamicResource SpacingXxs}"
+                            VerticalAlignment="Center">
+                  <TextBlock Text="⏱" FontSize="12"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                  <TextBlock Text="{Binding LiteElapsedValue}" FontSize="11" FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                </StackPanel>
+                <!-- 剩余：ETA 算不出来时整项隐藏（规则 6），不写占位的「—」 -->
+                <StackPanel Orientation="Horizontal"
+                            Spacing="{DynamicResource SpacingXxs}"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding RemainingText, Converter={StaticResource StringNotEmpty}}">
+                  <TextBlock Text="⏳" FontSize="12"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                  <TextBlock Text="{Binding LiteRemainValue}" FontSize="11" FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                </StackPanel>
               </StackPanel>
             </Grid>
             </Border>
