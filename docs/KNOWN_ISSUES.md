@@ -47,6 +47,7 @@
 | **KI-021** | 模板帮助的示例固定写 `.zip`（非 zip 格式下示例与产物扩展名不符） | 文档 / 文案 | 成本超阈值 | 有用户对示例扩展名提出疑问时；或下次整体重写模板帮助文案时 |
 | **KI-022** | 「解压选中项到…」与「拖拽兜底」两个入口的初始目录仍是 `父目录\包名`，与解压设置对话框改后的「父目录」不一致 | 功能一致性 | — | 已修复（两处改传父目录，包名那层交给 `RootMode`；`ExtractDefaultDestWiringTests` 防复发） | 已修复（2026-11-24） |
 | **KI-023** | `.mht/.mhtml` 预览的天花板是 Chromium 自己的 MHTML 实现：IE 时代第三方工具存的 MHT 可能白屏，脚本与表单被禁，部分 content-encoding 不支持 | 功能留白 | 等上游 | Edge/WebView2 放开 MHTML 兼容性（可跟踪 Chromium MHTML 相关 issue 是否关闭） | 阻塞中 |
+| **KI-024** | `test_encoding/` 下有 37 个构建产物被 git 跟踪（6 个 `bin/Debug/net9.0/` + 31 个 `obj/`），合计 0.6MB，是 `.gitignore` 加 `bin/` `obj/` 规则之前的存量 | 仓库卫生 | 缺决策 + 成本超阈值 | 下次清理仓库存量产物时（与其它误入库文件合并一次 `git rm --cached` 提交）；或有人报告 clone 体积异常时 | 阻塞中 |
 
 ---
 
@@ -277,6 +278,15 @@
 - **为什么现在不修**：**等上游**。这是 Chromium 的能力边界，不是我们的实现缺陷；我们能做的最优解（保留 `.mht` 后缀 + `file://` 直导航 + 不注入 CSP meta）已经写在 `.omo/plans/未开始/html-mht-chm-preview.md` §3.2，做完就到顶了。
 - **复评条件**：Chromium 放宽 MHTML 兼容性（跟踪 [chromium MHTML issue 列表](https://bugs.chromium.org/p/chromium/issues/list?q=summary%3AMHTML) 中「第三方 MHT 白屏」类条目是否关闭）；或用户提供具体打不开的样本、且我们能确认是本题而非实现 bug。
 - **关联**：`.omo/plans/未开始/html-mht-chm-preview.md`（B 档设计）；issue #79。
+
+## KI-024 `test_encoding/` 下 37 个构建产物被 git 跟踪
+
+- **发现**：2026-12-03（用户问「git 里现在的文件有用吗」，清理 `*.lscache` 时顺带发现）
+- **现象**：`.gitignore` 第 2-3 行已有 `bin/` 与 `obj/`，但那两条规则是后加的 —— 加之前已经入库的文件不会自动失效。`git ls-files` 仍有 37 个构建产物被跟踪，全部集中在 `test_encoding/`：6 个 `bin/Debug/net9.0/`（`ICSharpCode.SharpZipLib.dll`、`test.dll`、`test.exe`、`test.pdb`、`test.deps.json`、`test.runtimeconfig.json` + `apphost.exe`）+ 31 个 `obj/`（MSBuild 中间产物、`project.assets.json`、`nuget` 三件套），合计约 0.6MB。该目录只有 `Program.cs`（4458B）与 `test.csproj`（306B）两个源文件是真正需要的。
+- **证据**：`git ls-files | Where-Object { $_ -match '(^|/)(bin|obj)/' }` 返回 37 条；`git log --format="%h %an %ad %s" -- "*.lscache"` 同源，都是 `.gitignore` 规则成型前的存量。
+- **为什么现在不修**：**缺决策 + 成本超阈值**。本次诉求只是「把两个 `.lscache` 弄掉」，顺手改 37 个文件的跟踪状态会把一个「两行改动」的提交变成「40 个文件删除」的提交，review 成本与回滚粒度都不划算；而且 `test_encoding/` 是编码调试工具、不参与产品构建，留着不影响任何东西。
+- **复评条件**：① 下次清理仓库存量误入库产物时，与本条合并成一次 `git rm --cached` 提交；② 有人报告 clone 体积异常、或 `git status` 又出现「莫名改动」时。
+- **关联**：`docs/progress-avalonia-detail.md` 的「v0.5.9 (2026-12-03) 构建：`*.lscache` 停止入库」条目。
 
 ## 档案区（已修 / 不会修）
 > 修掉或决定放弃的条目移到这里，**保留 commit 或理由**。不要删行 —— 下次撞到同一个栈，靠这里判断「上次怎么处理的」。

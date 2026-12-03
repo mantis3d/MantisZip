@@ -15,7 +15,7 @@
 - UI build currently blocked by Explorer.exe holding ShellExt.dll lock — not our issue
 ## 2026-06-05: CompressSettingsWindow.xaml.cs OutputMode → CompressOutputMode
 
-- Removed private num OutputMode { Manual, Separate, Combined } declaration (was line 24)
+- Removed private `enum OutputMode { Manual, Separate, Combined } declaration (was line 24)
 - Changed _outputMode field type from OutputMode to CompressOutputMode
 - Replaced all OutputMode.Manual → CompressOutputMode.Manual, OutputMode.Separate → CompressOutputMode.Separate, OutputMode.Combined → CompressOutputMode.Combined
 - Gotcha: Using replaceAll for OutputMode.Manual also matched inside CompressOutputMode.Manual (substring match), causing a double-replacement (CompressCompressOutputMode). Had to fix one occurrence manually.

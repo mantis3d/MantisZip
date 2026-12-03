@@ -30,7 +30,26 @@ public partial class ZipEngine
         await Task.Run(async () =>
         {
 
+            // 压缩侧冲突统计（issue #81）：追加包的「冲突策略=跳过」与「预检不可读剔除」
+            // 都只发逐条目 Skipped 事件、不带 SkippedFiles 计数 ⇒ 进度窗「跳过」卡恒 0。
+            // 这里与解压同源累计，两个收尾上报各 ApplyTo 一次。
+            var conflictStats = new ConflictStatsCounter();
+
             // 收集需要添加的新文件
+            // 「包内根目录」四态：追加到已有包必须和新建走同一套判定（ArchiveRootPolicy.ResolveSourceRoots），
+            // 否则用户在对话框里选了「剥/加根」、冲突策略又恰好是「追加」时，包内层级会和预览树不一致。
+            // 默认 Original 时 strip/wrap 都为 null，条目名与引入本功能前逐字节一致。
+            var (stripRoot, wrapRootName) = ArchiveRootPolicy.ResolveSourceRoots(
+                options.CompressRootMode,
+                sourcePaths,
+                options.CompressWrapRoot,
+                archivePath,
+                options.CompressWrapRootTimestamp);
+            if (stripRoot != null || wrapRootName != null)
+            {
+                CoreLog.Info($"AddToArchiveAsync: rootMode={options.CompressRootMode}, strip='{stripRoot}', wrap='{wrapRootName}'");
+            }
+
             var newFiles = new List<(string FullPath, string EntryName)>();
             foreach (var sourcePath in sourcePaths)
             {
@@ -46,13 +65,17 @@ public partial class ZipEngine
                         if (options.FileWhitelist != null && !options.FileWhitelist.Contains(file))
                             continue;
                         var relativePath = Path.Combine(dirName, Path.GetRelativePath(sourcePath, file));
+                        // 剥根时若整条路径就是那个根目录本身 → null（丢弃），与 FileScanner 同语义
+                        relativePath = ArchiveRootPolicy.Apply(relativePath, stripRoot, wrapRootName) ?? relativePath;
                         var entryName = string.IsNullOrEmpty(entryBasePath) ? relativePath : entryBasePath + "/" + relativePath;
                         newFiles.Add((file, entryName));
                     }
                 }
                 else if (File.Exists(sourcePath))
                 {
-                    var entryName = string.IsNullOrEmpty(entryBasePath) ? Path.GetFileName(sourcePath) : entryBasePath + "/" + Path.GetFileName(sourcePath);
+                    var leafName = ArchiveRootPolicy.Apply(Path.GetFileName(sourcePath), null, wrapRootName)
+                        ?? Path.GetFileName(sourcePath);
+                    var entryName = string.IsNullOrEmpty(entryBasePath) ? leafName : entryBasePath + "/" + leafName;
                     newFiles.Add((sourcePath, entryName));
                 }
             }
@@ -99,6 +122,14 @@ public partial class ZipEngine
                 if (finalName == null)
                 {
                     CoreLog.Info($"AddToArchiveAsync: skipped '{entryName}' (conflict action)");
+                    // 冲突策略=跳过：原先只写日志，逐条目事件与统计计数双缺（issue #81）
+                    conflictStats.RecordSkipped();
+                    progress?.Report(new ArchiveProgress
+                    {
+                        EntryKey = normalized,
+                        EntryStatus = ArchiveEntryStatus.Skipped,
+                        EntryFailureReason = EntryFailureReason.Other,
+                    });
                     continue;
                 }
                 if (existingNames.Contains(normalized) && finalName == normalized)
@@ -109,6 +140,13 @@ public partial class ZipEngine
             if (resolvedFiles.Count == 0)
             {
                 CoreLog.Info("AddToArchiveAsync: all files skipped by conflict handling");
+                // 全部被冲突策略跳过时也要把计数带出去，否则进度窗「跳过」卡停在 0
+                progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
+                {
+                    CurrentFile = string.Empty,
+                    PercentComplete = 100,
+                    FilePercentComplete = 100,
+                }));
                 return;
             }
 
@@ -117,7 +155,7 @@ public partial class ZipEngine
             // 被占用的新文件按用户选择剔除并上报 Skipped，而不是整次 Add 失败。
             var readableAddPaths = ReadErrorHandler.FilterUnreadableFiles(
                 resolvedFiles.Select(f => f.FullPath), options, cancellationToken,
-                ReadErrorHandler.CreateSkippedReporter(progress, sourcePaths));
+                ReadErrorHandler.CreateSkippedReporter(progress, sourcePaths, conflictStats));
             if (readableAddPaths.Count != resolvedFiles.Count)
             {
                 var readableSet = new HashSet<string>(readableAddPaths, StringComparer.OrdinalIgnoreCase);
@@ -204,12 +242,12 @@ public partial class ZipEngine
                             }
                         }
 
-                        progress?.Report(new ArchiveProgress
+                        progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                         {
                             CurrentFile = string.Empty,
                             PercentComplete = 100,
                             FilePercentComplete = 100
-                        });
+                        }));
 
                         CoreLog.Info($"AddToArchiveAsync: copy-mode fast path done, {result.EntriesCopied} entries copied, {result.EntriesAdded} entries added");
                         return;
@@ -287,7 +325,9 @@ public partial class ZipEngine
                             Directory.CreateDirectory(outDir);
 
                         var entrySize = entry.Size;
-                        using (var entryStream = entry.OpenEntryStream())
+                        // WinZip AES 条目（issue #91）改走 ZipEntryAccess 自研解密层（密码字节编码可探测），
+                        // 其余条目内部仍走 entry.OpenEntryStream()，行为不变。
+                        using (var entryStream = ZipEntryAccess.OpenReadStream(archivePath, entry, options.Password))
                         using (var outStream = File.Create(outPath))
                         {
                             var buffer = new byte[CopyBufferSize];
@@ -859,12 +899,12 @@ public partial class ZipEngine
                     }
                 }
 
-                progress?.Report(new ArchiveProgress
+                progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                 {
                     CurrentFile = string.Empty,
                     PercentComplete = 100,
                     FilePercentComplete = 100
-                });
+                }));
 
                 CoreLog.Info($"AddToArchiveAsync: done, {newFiles.Count} files added ({oldEntryCount} old entries kept), {sw.ElapsedMilliseconds}ms");
             }
@@ -1121,7 +1161,9 @@ public partial class ZipEngine
                             Directory.CreateDirectory(outDir);
 
                         var entrySize = entry.Size;
-                        using (var entryStream = entry.OpenEntryStream())
+                        // WinZip AES 条目（issue #91）改走 ZipEntryAccess 自研解密层（密码字节编码可探测），
+                        // 其余条目内部仍走 entry.OpenEntryStream()，行为不变。
+                        using (var entryStream = ZipEntryAccess.OpenReadStream(archivePath, entry, password))
                         using (var outStream = File.Create(outPath))
                         {
                             var buffer = new byte[CopyBufferSize];

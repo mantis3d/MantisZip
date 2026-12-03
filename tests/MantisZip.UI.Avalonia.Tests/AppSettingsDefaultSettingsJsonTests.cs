@@ -91,6 +91,30 @@ public class AppSettingsDefaultSettingsJsonTests
     }
 
     [Fact]
+    public void Defaults_CarryFactoryRootNamePresets()
+    {
+        // 根目录名预设是**另一份库**（根名只有 5 个占位符，没有 {ext}/{seq}），
+        // 出厂两条也要能直接用在压缩对话框的根名框里。
+        var settings = JsonSerializer.Deserialize(ReadDefaultJson(), AppSettingsJsonContext.Default.AppSettings);
+
+        Assert.NotNull(settings);
+        Assert.Equal("{parent}", settings!.CompressRootName);
+
+        Assert.Collection(
+            settings.RootNamePresets,
+            first =>
+            {
+                Assert.Equal("Parent", first.Name);
+                Assert.Equal("{parent}", first.Template);
+            },
+            second =>
+            {
+                Assert.Equal("Name & Date", second.Name);
+                Assert.Equal("{name}_{date}", second.Template);
+            });
+    }
+
+    [Fact]
     public void Defaults_DoNotCarryMachineSpecificState()
     {
         // 窗口几何 / 面板宽度 / 上次所在页 / 更新检查时间戳都属于「这台机器此刻的状态」，

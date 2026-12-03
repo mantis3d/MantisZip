@@ -84,7 +84,7 @@
 
 ### QA Policy
 Every task MUST include agent-executed QA scenarios:
-- Registry: eg query to verify verb registration
+- Registry: `reg query to verify verb registration
 - Build: dotnet build → 0 errors
 - File output: Create test dirs, run --compress-separate, verify .zip files
 
@@ -220,7 +220,7 @@ Scenario: Properties exist and default to true
 \\\
 
 **Commit**: YES
-- Message: \eat(settings): add EnableCompressSeparate and EnableCompressCombined\
+- Message: \`feat(settings): add EnableCompressSeparate and EnableCompressCombined\
 - Files: \src/MantisZip.UI/AppSettings.cs\
 
 ---
@@ -228,9 +228,9 @@ Scenario: Properties exist and default to true
 ## 3. Rename + renumber ShellIntegration verb constants
 
 **What to do**:
-1. Rename constant \QuickVerb\ → \CompressSeparateVerb\ and update its value from \ 5_MantisZipQuick\ → \ 5_MantisZipCompressSeparate\
-2. Add new constant \CompressCombinedVerb\ = \ 6_MantisZipCompressCombined\ (after CompressSeparateVerb)
-3. Renumber \CompressVerb\ from \ 6_MantisZipCompress\ → \ 7_MantisZipCompress\
+1. Rename constant \QuickVerb\ → \CompressSeparateVerb\ and update its value from \`05_MantisZipQuick\ → \`05_MantisZipCompressSeparate\
+2. Add new constant \CompressCombinedVerb\ = \`06_MantisZipCompressCombined\ (after CompressSeparateVerb)
+3. Renumber \CompressVerb\ from \`06_MantisZipCompress\ → \`07_MantisZipCompress\
 4. Rename display name:
    - \QuickDisplay\ → \CompressSeparateDisplay\ using localize (L.T(L.Shell_CompressSeparate))
    - Add \CompressCombinedDisplay\ using localize (L.T(L.Shell_CompressCombined))
@@ -265,7 +265,7 @@ Scenario: Constants renamed correctly
 \\\
 
 **Commit**: YES (groups with Task 6)
-- Message: \efactor(shell): rename QuickVerb→CompressSeparateVerb, add CompressCombinedVerb\
+- Message: \`refactor(shell): rename QuickVerb→CompressSeparateVerb, add CompressCombinedVerb\
 - Files: \src/MantisZip.UI/ShellIntegration.cs\
 
 ---
@@ -407,7 +407,7 @@ In \App.xaml.cs\:
    \\\
 
 6. If common parent found:
-   - \rchiveName = Path.GetFileName(commonParent)\
+   - \`archiveName = Path.GetFileName(commonParent)\
    - \outputPath = Path.Combine(commonParent, archiveName + extension)\
    - Standard compress flow with single ProgressWindow
 
@@ -458,7 +458,7 @@ Scenario: --compress-combined with cross-drive items prompts
 \\\
 
 **Commit**: YES (groups with Task 4)
-- Message: \eat(cli): add --compress-separate and --compress-combined handlers\
+- Message: \`feat(cli): add --compress-separate and --compress-combined handlers\
 - Files: \src/MantisZip.UI/App.xaml.cs\
 
 ---
@@ -519,7 +519,7 @@ Scenario: New verbs registered after --install-shell
 \\\
 
 **Commit**: YES (groups with Task 3)
-- Message: \eat(shell): register compress-separate and compress-combined verbs\
+- Message: \`feat(shell): register compress-separate and compress-combined verbs\
 - Files: \src/MantisZip.UI/ShellIntegration.cs\
 
 ---
@@ -566,7 +566,7 @@ Scenario: Build compiles and property binding is correct
 \\\
 
 **Commit**: YES (groups with Task 2)
-- Message: \eat(settings): replace EnableQuickCheck with separate+combined toggles\
+- Message: \`feat(settings): replace EnableQuickCheck with separate+combined toggles\
 - Files: \src/MantisZip.UI/SettingsWindow.xaml\, \src/MantisZip.UI/SettingsWindow.xaml.cs\
 
 ---

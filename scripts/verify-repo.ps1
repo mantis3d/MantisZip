@@ -933,6 +933,15 @@ $RE_RESOURCES_INDEXER = [regex]::new('Resources\["([^"]+)"\]')
 # 运行时拼接注入的键（如 Resources[k + "Thk"]）：后缀 → 前缀必须能在 .cs 里找到字面量
 $RESOURCE_KEY_COMPOSED_SUFFIX = @('Thk')
 
+# 规则 26：文本文件里的控制字符 / 空文件（PowerShell 转义吞掉反引号、WriteAllText 被清空）
+# 只扫 .md：反引号在 Markdown 里才是行内代码标记，被吞掉才会产生「文字少了一块」的用户可见损坏；
+# .cs 里反引号本就非法，.ps1 里它是合法转义符（扫了必然误报）。
+# tests/corpus 下的二进制语料天然含控制字符，靠扩展名白名单天然排除。
+$CTRLCHAR_SCAN_FILES = @('AGENTS.md', 'CLAUDE.md', 'docs/MAINTENANCE.md')
+$CTRLCHAR_SCAN_GLOBS = @('*.md')
+$CTRLCHAR_SCAN_SKIP_DIRS = @('bin', 'obj', 'node_modules', '.git', '.codegraph')
+$RE_CONTROL_CHAR = [regex]::new('[\x00-\x08\x0B\x0C\x0E-\x1F]')
+
 # 文档时效性（规则 3）：AGENTS.md / MAINTENANCE.md 是「每次 session 必读」的门面，
 # 写着已删除的文件、或把守卫条数写死在正文里，都会在无人察觉时变成误导。
 $AGENTSDOC_FILES = @('AGENTS.md', 'docs/MAINTENANCE.md')
@@ -1931,10 +1940,75 @@ function Test-GuardAgentsDoc {
         })
 }
 
+function Test-GuardTextIntegrity {
+    param([string]$RepoRoot)
+
+    # 规则 26：文本文件里的控制字符与空文件。
+    # 事故：PowerShell 双引号 here-string 里反引号是转义符，写 Markdown 时 `alpha 变 BEL、
+    # `beta 变退格、`0 变 NUL（git 直接拒绝提交），文字在界面上少一块而构建/测试全绿。
+    # 另一类同源事故：`.Replace()` 参数类型错导致赋值失败，WriteAllText 把整份文档写成 0 字节。
+    $issues = [System.Collections.Generic.List[string]]::new()
+    $scanned = 0
+    $scannedBytes = 0
+
+    $roots = @()
+    foreach ($entry in $CTRLCHAR_SCAN_FILES) {
+        $p = Join-Path $RepoRoot $entry
+        if (Test-Path -LiteralPath $p) { $roots += (Get-Item -LiteralPath $p) }
+    }
+
+    # 文档目录 + .omo 计划/笔记：这两处是踩坑记录本身，也是这类事故最多的地方
+    foreach ($dir in @('docs', '.omo')) {
+        $p = Join-Path $RepoRoot $dir
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $roots += @(Get-ChildItem -LiteralPath $p -Recurse -File -Filter '*.md' -ErrorAction SilentlyContinue |
+            Where-Object {
+                $rel = $_.FullName.Substring($RepoRoot.Length).TrimStart('\', '/')
+                $segments = $rel -split '[\\/]'
+                -not ($segments | Where-Object { $CTRLCHAR_SCAN_SKIP_DIRS -contains $_ })
+            })
+    }
+
+    foreach ($file in $roots) {
+        $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+        $rel = $file.FullName.Substring($RepoRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+
+        if ($bytes.Length -eq 0) {
+            $issues.Add("$rel 是 0 字节 —— 很可能是 WriteAllText 在替换表达式抛错后被调用，整份内容已丢失")
+            continue
+        }
+
+        $scanned++
+        $scannedBytes += $bytes.Length
+
+        # 按行定位，报告能直接跳到出问题的那一行
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+        if (-not $RE_CONTROL_CHAR.IsMatch($text)) { continue }
+
+        $line = 1
+        foreach ($segment in ($text -split "`n")) {
+            $hit = $RE_CONTROL_CHAR.Match($segment)
+            if ($hit.Success) {
+                $codes = ($RE_CONTROL_CHAR.Matches($segment) | ForEach-Object {
+                        '0x{0:X2}' -f [int][char]$_.Value
+                    }) -join ' '
+                $issues.Add(("$rel`:$line 含控制字符 $codes —— PowerShell 双引号串/可扩展 here-string 会把反引号当转义符，写含反引号的文本请用单引号 here-string（@'…'@），改完用字节级复核"))
+            }
+            $line++
+        }
+    }
+
+    return New-GuardResult -Id 'textintegrity' -Title '文本文件完整性（规则 26）' -Ok ($issues.Count -eq 0) -Issues $issues -Details ([ordered]@{
+            files = $scanned
+            bytes = $scannedBytes
+        })
+}
+
 function Test-Guards {
     param([string]$RepoRoot, [string]$RelativeLocalizationDir)
 
     $guards = [System.Collections.Generic.List[object]]::new()
+    $guards.Add((Test-GuardTextIntegrity -RepoRoot $RepoRoot))
     $guards.Add((Test-GuardKeyBindings -RepoRoot $RepoRoot))
     $guards.Add((Test-GuardI18nBindings -RepoRoot $RepoRoot -RelativeLocalizationDir $RelativeLocalizationDir))
     $guards.Add((Test-GuardFilePicker -RepoRoot $RepoRoot))

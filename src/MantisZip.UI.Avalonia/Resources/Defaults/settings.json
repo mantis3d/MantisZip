@@ -108,6 +108,9 @@
   "ZipEncryptionMethod": "aes256",
   "SevenZipEncryptHeaders": true,
   "CompressFileConflictAction": "ask",
+  "CompressRootMode": 2,
+  "CompressRootName": "{parent}",
+  "ExtractRootMode": 2,
   "FileNameTemplateDialog": "{name:auto}",
   "FileNameTemplateQuick": "",
   "FileNameTemplateSeparate": "",
@@ -119,6 +122,16 @@
     {
       "Name": "Name & Date",
       "Template": "{name:auto}-{date}"
+    }
+  ],
+  "RootNamePresets": [
+    {
+      "Name": "Parent",
+      "Template": "{parent}"
+    },
+    {
+      "Name": "Name & Date",
+      "Template": "{name}_{date}"
     }
   ],
   "SplitSizeTag": "0",
@@ -151,7 +164,7 @@
   "EnableCompressSeparate": true,
   "EnableCompressCombined": true,
   "ShowMenuIcons": true,
-  "EnableDynamicMenu": false,
+  "EnableDynamicMenu": true,
   "SevenZipPath": "",
   "PreserveDirectoryRoot": true,
   "CleanTempOnStartup": true,
@@ -179,6 +192,10 @@
   "AllowNavigation": false,
   "ShowPasswordMatchNotification": true,
   "PasswordRevealByDefault": false,
+  "PasswordModeDefault": "library",
+  "AutoGenerateRulesByDefault": true,
+  "UpdateMatchingRulesByDefault": true,
+  "SavePermanentlyByDefault": false,
   "Theme": "System",
   "MaxRecentFiles": 10,
   "AppFontFamily": "",

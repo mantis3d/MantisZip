@@ -60,12 +60,13 @@
 `-Task check` = `version` + `i18n` + `guards`，纯文件校验，不构建。JSON 形状是
 `{ ok, checks: [ { task, result: {…} } ] }` —— 每项结果是完整对象，不平铺（避免与 `task` 字段抢名字）。
 
-## 4. 十二条规则守卫（`-Task guards`）
+## 4. 十三条规则守卫（`-Task guards`）
 
 把 AGENTS.md 里本可机器校验的人工自查变成门禁：
 
 | 守卫 | 规则 | 校验内容 |
 |------|------|---------|
+| textintegrity | 26 | 扫 `AGENTS.md` / `CLAUDE.md` / `docs/MAINTENANCE.md` + `docs/` 与 `.omo/` 下全部 `.md`：**含控制字符**（`\x00-\x08` / `\x0B` / `\x0C` / `\x0E-\x1F`）或**是 0 字节**即失败，报 `文件:行` + 具体码位。**事故**：PowerShell 双引号 here-string 把反引号当转义符 —— `docs/PLAN.md` 混进 ESC(0x1B) 显示成「mbedded-default-settings」、`docs/PROGRESS.md` 10-22 那行 5 个字符（`\x08` 退格 / `\x07` 响铃）在 HEAD 里躺了一个多月、`.omo/` 归档笔记 15 处；另有一类同源：`WriteAllText` 在替换表达式抛错后仍执行，把 `docs/PROGRESS.md` 清空过两次、`ThemeLight.axaml` + `ThemeDark.axaml` 各一次。**同一个坑曾在 `docs/progress-avalonia-detail.md` 里被文字记录过两次后仍第三次复现**，故从「写文档提醒」升级为机器检查 |
 | keybindings | 10.1 | `MainWindow.axaml` 的 `InputGesture` ↔ `MainWindow.axaml.cs` 的 `RegisterKeyBindings` ↔ `MainWindowKeyBindingsTests` 期望清单，三方一致（`Ctrl+,` 与 `Ctrl+OemComma` 归一化） |
 | i18n-bindings | 13 | XAML `LocalizedStrings[Key]` 的 key 必须登记在 `MainWindowViewModel.UpdateLocalizedStrings()` 的 keys 数组，且该 key 必须存在于三语 JSON（**双向**） |
 | filepicker | 16 | `OpenFilePickerAsync` / `SaveFilePickerAsync` / `OpenFolderPickerAsync` 只允许命中 `CustomFilePickerDialog.SystemBrowse_Click` |

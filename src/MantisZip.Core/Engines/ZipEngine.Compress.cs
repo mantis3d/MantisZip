@@ -51,6 +51,12 @@ public partial class ZipEngine
             int totalFiles = files.Count;
             int processedFiles = 0;
 
+            // 压缩侧冲突统计（issue #81）：解压有 ConflictStatsCounter 的逐条目汇总通道，
+            // 压缩没有 —— 读权限预检剔除 / 逐文件重试耗尽跳过都只发逐条目 Skipped 事件，
+            // 不带 SkippedFiles 计数 ⇒ 进度窗「跳过」统计卡在压缩时恒显示 0（实测缺陷）。
+            // 这里与解压同源地累计，并在每个收尾上报里 ApplyTo 出去。
+            var conflictStats = new ConflictStatsCounter();
+
             try
             {
                 var outputStream = options.SplitSize > 0
@@ -61,6 +67,26 @@ public partial class ZipEngine
                 var lastReportTime = DateTime.Now;
                 var reportInterval = TimeSpan.FromMilliseconds(100);
                 var isEncrypted = options.Encrypt && !string.IsNullOrEmpty(options.Password);
+
+                // issue #92：7z.dll 写 ZIP+AES 时会把密码转成系统 ANSI 交给加密回调，
+                // 密码只要含任意 >127 的字符就抛 E_INVALIDARG（"Invalid arguments provided"）。
+                // 唯一绕法：先用纯 ASCII 占位密码压出包，再在字节层把 AES 密钥换成真实密码。
+                // 传统 ZipCrypto 的密钥派生是 CRC 迭代，换不了，只能给出明确报错。
+                var requiresRekey = isEncrypted && ZipWinZipAesRekey.NeedsRekey(options.Password);
+                if (requiresRekey
+                    && (MapZipEncryptionMethod(options.ZipEncryptionMethod) == ZipEncryptionMethod.ZipCrypto
+                        || options.SplitSize > 0))
+                {
+                    throw new NotSupportedException(
+                        "ZIP 传统加密（ZipCrypto）与分卷压缩不支持含中文等非 ASCII 字符的密码，"
+                        + "请改用 AES 加密或不含非 ASCII 字符的密码。"
+                        + " Legacy ZIP encryption (ZipCrypto) and split volumes do not support "
+                        + "passwords with non-ASCII characters; switch to AES or use an ASCII password.");
+                }
+
+                var compressionPassword = requiresRekey
+                    ? ZipWinZipAesRekey.PlaceholderPassword
+                    : options.Password ?? "";
 
                 if (isEncrypted)
                 {
@@ -129,10 +155,23 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
                     // 跳过则剔除，避免单个不可读文件导致整个加密压缩直接中止。
                     // 剔除的同时经 CreateSkippedReporter 上报逐条目 Skipped + 原因（spec §5.3）。
                     var validated = ReadErrorHandler.FilterUnreadableFiles(sourceFilePaths, options, cancellationToken,
-                        ReadErrorHandler.CreateSkippedReporter(progress, sourceFilePaths));
+                        ReadErrorHandler.CreateSkippedReporter(progress, sourceFilePaths, conflictStats));
                     if (validated.Count > 0)
                     {
-                        s7zCompressor.CompressFilesEncrypted(outputPath, options.Password ?? "", validated.ToArray());
+                        s7zCompressor.CompressFilesEncrypted(
+                            outputPath, compressionPassword, validated.ToArray());
+
+                        // 密码含非 ASCII 字符（issue #92）：7z.dll 在把密码转成系统 ANSI 时会抛
+                        // E_INVALIDARG，所以上面用的是纯 ASCII 占位密码，这里再把 AES 密钥换成真实密码。
+                        // WinZip AES 是纯 CTR keystream，换密钥只需两遍 AES-CTR 异或，不必解压、长度不变。
+                        if (requiresRekey)
+                        {
+                            ZipWinZipAesRekey.Rekey(
+                                outputPath, ZipWinZipAesRekey.PlaceholderPassword, options.Password!);
+                            CoreLog.Info(
+                                $"CompressAsync: re-keyed WinZip AES entries to the real password "
+                                + $"({options.Password!.Length} chars)");
+                        }
                     }
                     else
                     {
@@ -141,14 +180,15 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
 
                     // SharpSevenZip 的 Compressing 事件 delta 累积通常达不到 100，
                     // 压缩完成后必须补发最终报告，否则进度条停在最后一个文件的中间值。
-                    progress?.Report(new ArchiveProgress
+                    // ApplyTo：把预检剔除的跳过数带出去（加密路径没有串行循环，这里是唯一收尾上报）。
+                    progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                     {
                         CurrentFile = string.Empty,
                         PercentComplete = 100,
                         FilePercentComplete = 100,
                         TotalFiles = totalFiles,
                         ProcessedFiles = totalFiles,
-                    });
+                    }));
 
                     processedBytes = totalBytes;
                     processedFiles = totalFiles;
@@ -220,7 +260,7 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
                         // 预检：不可读文件经 ErrorResolver 处理后剔除，并上报 Skipped。
                         var readablePaths = ReadErrorHandler.FilterUnreadableFiles(
                             files.Select(f => f.FullPath), options, cancellationToken,
-                            ReadErrorHandler.CreateSkippedReporter(progress, sourcePaths));
+                            ReadErrorHandler.CreateSkippedReporter(progress, sourcePaths, conflictStats));
                         if (readablePaths.Count != files.Count)
                         {
                             int removed = files.Count - readablePaths.Count;
@@ -558,14 +598,14 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
 
                                 processedBytes = totalBytes;
                                 processedFiles = totalFiles;
-                                progress?.Report(new ArchiveProgress
+                                progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                                 {
                                     CurrentFile = string.Empty,
                                     PercentComplete = 100,
                                     FilePercentComplete = 100,
                                     TotalFiles = totalFiles,
                                     ProcessedFiles = totalFiles,
-                                });
+                                }));
                             }
                             finally
                             {
@@ -633,12 +673,14 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
                             if (cancellationToken.IsCancellationRequested) break;
                             // 逐条目状态（D2）：读取被跳过 → Skipped（带原因类别，spec §5.3）
                             var skippedFileSize = SafeFileSize(fullPath);
+                            conflictStats.RecordSkipped();
                             progress?.Report(new ArchiveProgress { EntryKey = relativePath, EntryStatus = ArchiveEntryStatus.Skipped, FileTotalBytes = skippedFileSize, EntryFailureReason = skipReason ?? EntryFailureReason.Other });
                             // 主进度报告：跳过条目也刷新进度（连续大量跳过时窗口长时间无更新、看似卡死）。
                             // 跳过不计入 ProcessedFiles（已处理），但计入字节进度 skippedBytes 使总进度条推进；
                             // 压缩率仍按实际压缩字节 processedBytes 计算，不受跳过影响。
+                            // ApplyTo：把跳过累计数带给统计卡（否则压缩时「跳过」卡恒为 0，issue #81）。
                             skippedBytes += skippedFileSize;
-                            progress?.Report(new ArchiveProgress
+                            progress?.Report(conflictStats.ApplyTo(new ArchiveProgress
                             {
                                 CurrentFile = relativePath,
                                 PercentComplete = totalBytes > 0
@@ -653,7 +695,7 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
                                 BatchProcessedBytes = processedBytes + skippedBytes,
                                 BatchTotalBytes = totalBytes,
                                 CompressionRatio = TryStreamOutputRatio(fsOut, processedBytes)
-                            });
+                            }));
                             continue;
                         }
 

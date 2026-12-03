@@ -86,6 +86,43 @@ public partial class SettingsWindow : Window
     private static bool TryParseRow(string tag, out FileNameTemplateRow row)
         => Enum.TryParse(tag, ignoreCase: true, out row);
 
+    /// <summary>
+    /// 根目录名预设选中（与文件名模板那三行走同一个控件，但这里是**单独一份库**：
+    /// 根名只有 5 个占位符，没有 <c>{ext}</c>/<c>{seq}</c>，所以不能与模板预设共用）。
+    /// </summary>
+    private void OnRootNamePresetSelected(object? sender, MantisZip.Core.Utils.FileNameTemplatePreset preset)
+    {
+        if (DataContext is not SettingsWindowViewModel vm) return;
+
+        vm.ApplyRootNamePreset(preset);
+    }
+
+    /// <summary>「存为预设」：用根名预设名框里的名字 + 当前默认根目录名写回设置（同名覆盖）。</summary>
+    private void OnRootNamePresetSaveRequested(object? sender, string name)
+    {
+        if (DataContext is not SettingsWindowViewModel vm) return;
+
+        vm.RootNamePresetName = name;
+        vm.SaveRootNamePreset();
+    }
+
+    /// <summary>「删除」：删掉根名预设名框里那条预设。</summary>
+    private void OnRootNamePresetDeleteRequested(object? sender, string name)
+    {
+        if (DataContext is not SettingsWindowViewModel vm) return;
+
+        vm.RootNamePresetName = name;
+        vm.DeleteRootNamePreset();
+    }
+
+    /// <summary>根名预设消息气泡自动收起后回调：清空消息，让下次同样的消息还能重新弹出。</summary>
+    private void OnRootNamePresetMessageDismissed(object? sender, EventArgs e)
+    {
+        if (DataContext is not SettingsWindowViewModel vm) return;
+
+        vm.DismissRootNamePresetMessage();
+    }
+
     /// <summary>关闭时写回窗口尺寸（非法值回落 XAML 默认 900×640）。</summary>
     private void OnClosed(object? sender, EventArgs e)
     {

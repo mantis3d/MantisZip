@@ -120,10 +120,16 @@ public sealed class ArchiveEntryToMemoryTests : IClassFixture<ArchiveEntryExtrac
     }
 
     /// <summary>
-    /// 如实断言现有语义：**缺失密码**与**错误密码**在 SharpCompress 下都表现为
-    /// <see cref="SharpCompress.Common.CryptographicException"/>（"The password did not match."）。
-    /// 注意这里**不是** <see cref="ArchiveEntryExtractor.PasswordRequiredException"/>——
-    /// 后者只用于「加密文件名」的 7z（连条目列表都读不出来），本夹具是加密条目内容、文件名可见。
+    /// 如实断言现有语义：**缺失密码**与**错误密码**都收敛成
+    /// <see cref="SharpCompress.Common.InvalidFormatException"/>，且消息含 "password"。
+    ///
+    /// <para>
+    /// 为什么不是 <c>CryptographicException</c>：SharpCompress 校验 ZipCrypto 密码只比对 12 字节
+    /// 加密头里的 1 个校验字节，错密码有 1/256 概率「碰巧通过」并静默返回垃圾字节，另有约 1/400
+    /// 概率在 inflate 阶段抛 <c>ZlibException</c>。因此 <see cref="ZipEntryAccess.OpenReadStream"/>
+    /// 对加密条目统一套了一层收口：异常归一 + EOF 时按 CRC32 复核明文，三种表现都变成同一种
+    /// 「密码错误」异常（由 <c>PasswordService</c> 按消息里的 "password" 归类）。本用例测的就是这个契约。
+    /// </para>
     /// </summary>
     [Fact]
     public async Task ExtractEntryToMemoryAsync_Zip_EncryptedEntry_MissingPassword_Throws()
@@ -131,8 +137,8 @@ public sealed class ArchiveEntryToMemoryTests : IClassFixture<ArchiveEntryExtrac
         var ex = await Record.ExceptionAsync(() => ArchiveEntryExtractor.ExtractEntryToMemoryAsync(
             _fx.EncryptedZipPath, "secret.txt", ArchiveFormat.Zip, maxBytes: 4096));
 
-        var crypto = Assert.IsType<SharpCompress.Common.CryptographicException>(ex);
-        Assert.Contains("password", crypto.Message, StringComparison.OrdinalIgnoreCase);
+        var bad = Assert.IsType<SharpCompress.Common.InvalidFormatException>(ex);
+        Assert.Contains("password", bad.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>同 <see cref="ExtractEntryToMemoryAsync_Zip_EncryptedEntry_MissingPassword_Throws"/>：错误密码同类型失败。</summary>
@@ -143,12 +149,40 @@ public sealed class ArchiveEntryToMemoryTests : IClassFixture<ArchiveEntryExtrac
             _fx.EncryptedZipPath, "secret.txt", ArchiveFormat.Zip, maxBytes: 4096,
             password: "wrong-password"));
 
-        var crypto = Assert.IsType<SharpCompress.Common.CryptographicException>(ex);
-        Assert.Contains("password", crypto.Message, StringComparison.OrdinalIgnoreCase);
+        var bad = Assert.IsType<SharpCompress.Common.InvalidFormatException>(ex);
+        Assert.Contains("password", bad.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 反复用「缺密码 / 错密码」读同一个加密包，每次都必须是**密码错误**异常。
+    ///
+    /// <para>
+    /// 这是本文件两个 <c>..._EncryptedEntry_..._Throws</c> 用例的稳定性护栏：SharpCompress 对
+    /// ZipCrypto 的校验只有 1 个字节（1/256 假阳性会静默返回垃圾明文），另有约 1/400 概率抛
+    /// inflate 层的 <c>ZlibException</c>。没有收口层时本用例会在几十轮内必然变红（既有 flaky，
+    /// 实测 100 次失败 3 次）；<see cref="ZipEntryAccess.OpenReadStream"/> 的异常归一 + CRC 兜底
+    /// 之后 300 轮恒绿。
+    /// </para>
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("wrong-password")]
+    public async Task ExtractEntryToMemoryAsync_Zip_EncryptedEntry_BadPassword_IsAlwaysPasswordFailure(string? password)
+    {
+        const int rounds = 300;
+
+        for (int i = 0; i < rounds; i++)
+        {
+            var ex = await Record.ExceptionAsync(() => ArchiveEntryExtractor.ExtractEntryToMemoryAsync(
+                _fx.EncryptedZipPath, "secret.txt", ArchiveFormat.Zip, maxBytes: 4096,
+                password: password));
+
+            var bad = Assert.IsType<SharpCompress.Common.InvalidFormatException>(ex);
+            Assert.Contains("password", bad.Message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     // ===== 4. 7z：内容与完整解压一致；超限不返回截断数据 =====
-
     [Fact]
     public async Task ExtractEntryToMemoryAsync_SevenZip_MatchesFullExtract()
     {

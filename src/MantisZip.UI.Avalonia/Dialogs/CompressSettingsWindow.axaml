@@ -467,11 +467,11 @@
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
-                  <!-- 根目录名：只在真会加根时出现（留空 = 用压缩包文件名去扩展名）。
+                  <!-- 根目录名：只在真会加根时出现（出厂默认 {parent}；留空 = 用压缩包文件名去扩展名）。
                        内层用 Grid 而不是横向 StackPanel —— StackPanel 里子控件只拿到自身想要
                        的宽度，输入框会被 watermark 的字数决定宽窄，撑不满剩余空间。 -->
                   <Grid Grid.Column="1"
-                        ColumnDefinitions="Auto,*,Auto"
+                        ColumnDefinitions="Auto,*,Auto,Auto"
                         ColumnSpacing="{DynamicResource SpacingXs}"
                         IsVisible="{Binding IsWrapRootVisible}">
                     <TextBlock Grid.Column="0"
@@ -489,6 +489,19 @@
                                                       TargetTextBox="{Binding #WrapRootBox}"
                                                       Content="{Binding LocalizedStrings[Compress_RootName_Insert]}"
                                                       ToolTip.Tip="{Binding LocalizedStrings[Compress_RootName_InsertTip]}" />
+                    <!-- 根名预设：与模板预设同一控件、同一套交互，但绑的是**另一份库**
+                         （根名只有 5 个占位符）。行首标签由上方说明承担，这里不再重复。 -->
+                    <controls:TemplatePresetPicker Grid.Column="3"
+                                                   MinWidth="150"
+                                                   Presets="{Binding RootNamePresetOptions}"
+                                                   PresetName="{Binding RootNamePresetName, Mode=TwoWay}"
+                                                   WatermarkKey="Compress_FileNameTemplate_PresetName"
+                                                   Message="{Binding RootNamePresetMessage}"
+                                                   IsMessageError="{Binding IsRootNamePresetMessageError}"
+                                                   PresetSelected="OnRootNamePresetSelected"
+                                                   SaveRequested="OnRootNamePresetSaveRequested"
+                                                   DeleteRequested="OnRootNamePresetDeleteRequested"
+                                                   MessageDismissed="OnRootNamePresetMessageDismissed" />
                   </Grid>
                 </Grid>
                 <!-- 示例 / 错误行：只在加根时出现。合法时显示「本批的根目录会叫 xxx」，

@@ -91,8 +91,32 @@ public class AppSettings
     /// <summary>压缩端「包内根目录」默认值。</summary>
     public RootDirectoryMode CompressRootMode { get; set; } = RootDirectoryMode.Original;
 
-    /// <summary>压缩端套根时的默认根名；空 = 每次按压缩包文件名去扩展名推导。</summary>
-    public string CompressRootName { get; set; } = "";
+    /// <summary>
+    /// 压缩端套根时的默认根名。出厂值 <c>{parent}</c>：单源取源的上级目录名、多源取公共父目录名
+    /// —— 与「包名默认模板 <c>{name:auto}</c>」在单源时给出同一个名字，用户不会看到
+    /// 「包叫 photos、里面一层叫 photos」之外的意外差异。
+    /// </summary>
+    /// <remarks>
+    /// 留空（用户主动清空）仍然回落「压缩包文件名去扩展名」，与引入模板前逐字节一致；
+    /// 这是显式留空的语义，不再是出厂默认。
+    /// </remarks>
+    public string CompressRootName { get; set; } = "{parent}";
+
+    /// <summary>
+    /// 根目录名预设（压缩对话框与设置页共用同一份，增删即时持久化，最多
+    /// <see cref="MaxRootNamePresets"/> 条）。
+    /// </summary>
+    /// <remarks>
+    /// **不和 <see cref="FileNameTemplatePresets"/> 共用一份**：两套模板的占位符集合不同
+    /// （根名只有 <c>{name}</c> <c>{parent}</c> <c>{date}</c> <c>{datetime}</c> <c>{archive}</c>，
+    /// 没有 <c>{ext}</c> 与 <c>{seq}</c>）。共库会让用户在根名框里选到带 <c>{ext}</c> 的预设，
+    /// 选中即红框报错。类型复用 <see cref="FileNameTemplatePreset"/> 是因为它只是
+    /// 「名字 + 模板正文」两个字段的载体，没有文件名专属语义。
+    /// </remarks>
+    public List<FileNameTemplatePreset> RootNamePresets { get; set; } = new();
+
+    /// <summary>根目录名预设条数上限（与文件名模板预设、文件过滤预设保持一致）。</summary>
+    public const int MaxRootNamePresets = 20;
 
     /// <summary>解压端「压缩包顶层目录」默认值。</summary>
     /// <remarks>
@@ -160,6 +184,36 @@ public class AppSettings
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         return FileNameTemplatePresets.RemoveAll(
+            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+    }
+
+    /// <summary>
+    /// 添加根目录名预设（同名覆盖、上限 <see cref="MaxRootNamePresets"/> 条）。
+    /// 语义与 <see cref="AddFileNameTemplatePreset"/> 一致，只是落点换成独立的那份库。
+    /// </summary>
+    public bool AddRootNamePreset(FileNameTemplatePreset preset)
+    {
+        if (preset is null || string.IsNullOrWhiteSpace(preset.Name) || string.IsNullOrWhiteSpace(preset.Template))
+            return false;
+
+        var existing = RootNamePresets.FindIndex(
+            p => string.Equals(p.Name, preset.Name, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+        {
+            RootNamePresets[existing] = preset;
+            return true;
+        }
+
+        if (RootNamePresets.Count >= MaxRootNamePresets) return false;
+        RootNamePresets.Add(preset);
+        return true;
+    }
+
+    /// <summary>按名字删除根目录名预设；返回是否真的删掉了。</summary>
+    public bool RemoveRootNamePreset(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        return RootNamePresets.RemoveAll(
             p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
     }
 
@@ -276,6 +330,20 @@ public class AppSettings
     public bool ShowPasswordMatchNotification { get; set; } = true;
     public bool PasswordRevealByDefault { get; set; } = false;
 
+    /// <summary>
+    /// 密码相关控件的默认值（issue #87）。四项都只影响「窗口/对话框打开时的初始状态」，
+    /// 用户在某次压缩里临时改动不会回写这里 —— 与其它设置项的语义不同，别把它当成实时状态。
+    /// 默认值刻意与 v0.5.8 之前的硬编码行为逐项一致，没改过设置的老用户升级后行为不变。
+    /// </summary>
+    /// <summary>压缩设置窗加密页默认选中的密码模式："library"（密码库，默认）或 "new"（新密码）。</summary>
+    public string PasswordModeDefault { get; set; } = "library";
+    /// <summary>「自动产生规则」是否默认勾选（压缩设置窗与密码对话框共用）。</summary>
+    public bool AutoGenerateRulesByDefault { get; set; } = true;
+    /// <summary>「更新符合规则」是否默认勾选（压缩设置窗的密码库模式）。</summary>
+    public bool UpdateMatchingRulesByDefault { get; set; } = true;
+    /// <summary>密码对话框里「永久保存到密码库」是否默认勾选。</summary>
+    public bool SavePermanentlyByDefault { get; set; } = false;
+
     // ===== 外观 =====
     /// <summary>主题：System=跟随系统 / Light=亮色 / Dark=暗色（三态）</summary>
     public string Theme { get; set; } = "System";
@@ -368,6 +436,11 @@ public class AppSettings
     public string ProgressContentMode { get; set; } = "detailed";
     /// <summary>进度窗口信息量分级持久化（"minimal"/"medium"/"full"；默认 "full"，2026-11-08 按用户配置固化）。</summary>
     public string ProgressInfoDensity { get; set; } = "full";
+    /// <summary>
+    /// 进度窗口视图档位持久化（"minimal"/"standard"/"detailed"/"full"/"list"；空串 = 老配置，由两个旧字段反推）。
+    /// 五档取代了原先「内容模式 + 信息量分级」两套单选（issue #81 第 2 条）。
+    /// </summary>
+    public string ProgressDetailLevel { get; set; } = "";
     /// <summary>进度窗口宽度持久化（像素；默认 800，窗口 MinWidth=500 兜底）。</summary>
     public double ProgressWindowWidth { get; set; } = 800;
 
@@ -677,6 +750,13 @@ public class AppSettings
         {
             settings.OpenDialogExtensions = AssocPreferences.Normalize(settings.OpenDialogExtensions);
         }
+
+        // 密码模式默认值只有 library / new 两个合法值。手改 settings.json 写错（或将来改名）时
+        // 回落到 library，否则压缩设置窗打开后两档单选都不亮，用户会以为这是新引入的 bug。
+        if (!string.Equals(settings.PasswordModeDefault, "new", StringComparison.OrdinalIgnoreCase))
+        {
+            settings.PasswordModeDefault = "library";
+        }
     }
 
     /// <summary>
@@ -895,6 +975,8 @@ public class AppSettings
         settings.FileNameTemplateDialog = "{name:auto}";
         settings.FileNameTemplatePresets.Add(new FileNameTemplatePreset("Auto Name", "{name:auto}"));
         settings.FileNameTemplatePresets.Add(new FileNameTemplatePreset("Name & Date", "{name:auto}-{date}"));
+        settings.RootNamePresets.Add(new FileNameTemplatePreset("Parent", "{parent}"));
+        settings.RootNamePresets.Add(new FileNameTemplatePreset("Name & Date", "{name}_{date}"));
         return settings;
     }
 

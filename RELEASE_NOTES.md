@@ -1,3 +1,15 @@
+## v0.5.9
+
+### 文件说明 / File Description
+
+MantisZip-0.5.9-Setup-WebSetup.exe 是需要联网才能安装的。MantisZip-0.5.9-Setup-Offline.exe 是离线安装包。MantisZip-0.5.9-Portable.zip 是便携版，解压即用。MantisZip-0.5.9-Portable-Web.zip 是无依赖便携版，需要电脑安装有 .NET 10 运行时才能正常使用。
+
+MantisZip-0.5.9-Setup-WebSetup.exe requires internet during installation. MantisZip-0.5.9-Setup-Offline.exe is a fully offline installer. MantisZip-0.5.9-Portable.zip is the portable version, extract and run. MantisZip-0.5.9-Portable-Web.zip is a dependency-free portable version that requires the .NET 10 runtime to be installed on your computer.
+
+### 更新内容 / Changelog
+
+> 本节改动随 v0.5.9 阶段（拖拽收尾与碎片清仓）的落地逐条补充。上一个尚未发版的 v0.5.8 章节列出的改动同样包含在 0.5.9 安装包内，详见下方 `## v0.5.8`。
+
 ## v0.5.8
 
 ### 文件说明 / File Description
@@ -10,34 +22,33 @@ MantisZip-0.5.8-Setup-WebSetup.exe requires internet during installation. Mantis
 
 **界面 / UI**
 
-- **压缩与解压都能指定「包内根目录」了** — 压缩设置窗新增「包内根目录」下拉：保持原样 / 智能去根 / 智能加根 / 始终加根；后两档还能填「根目录名」，留空则用压缩包文件名（与下拉同一行，省一行高度）。解压设置窗的「压缩包顶层目录」是同样的四档。右侧预览树显示的就是最终落进包里的结构，与实际输出共用同一套判定；某一档当前不适用时会直接从下拉里拿掉并附一行说明（只选了一个目录才有唯一根可去、分别压缩时不套根），不会留一个选了也不生效的开关。
-- **A root folder policy for both compression and extraction** — the compression window gains a "Folder inside archive" dropdown (Leave as is / Smart strip / Smart wrap / Always wrap); the last two also accept a custom root name that falls back to the archive name, sitting on the same row as the dropdown. The extraction window offers the same four choices as "Top folder of the archive". The preview tree already shows the structure that will end up in the archive, using the same rules as the real output, and a choice that does not apply right now is removed from the list with a note (only a single selected folder has a root to strip, separate compression adds no root), so there is never a switch that silently does nothing.
+- **压缩与解压都能指定「包内根目录」了** — 两个设置窗都提供「保持原样 / 智能去根 / 智能加根 / 始终加根」四档，当前不适用的档位会从下拉里移除并说明原因，右侧预览树实时显示最终结构。根目录名默认 `{parent}`，支持 `{name}` `{parent}` `{date}` `{datetime}` `{archive}` 五个占位符并可存为预设，留空则沿用压缩包文件名。
+- **A root folder policy for both compression and extraction** — both windows offer four choices (leave as is / smart strip / smart wrap / always wrap), an inapplicable choice is removed from the list with a note, and the preview tree shows the resulting structure. Root names default to `{parent}`, accept the `{name}` `{parent}` `{date}` `{datetime}` `{archive}` placeholders, can be saved as presets, and fall back to the archive name when empty.
 - ![压缩设置窗「压缩设置」页的「包内根目录」卡：选「始终加根」时同一行出现「根目录名」输入框，右侧预览树显示最终结构](docs/images/version/v0.5.8/CompressRootFolder.png)
 - ![解压设置窗「压缩包顶层目录」：四档与压缩端一致，右侧预览树显示解压后的层级](docs/images/version/v0.5.8/ExtractRootFolder.png)
-- **「智能解压」可以选择加根还是去根了** — 设置 → 解压 新增「智能解压」卡片，两档：「智能加根」（默认）与以前的行为逐型一致（单根包落在包自带的那层、散装包补一层以包名命名的目录），「智能去根」则去掉包内唯一的顶层目录（散装与多根包本来就没有唯一根，因此原地平铺、不做改动）。工具栏、右键菜单与双击关联里的「智能解压」共用这一项设置。
-- **Smart extract can add or strip the top folder** — Settings → Extraction gains a "Smart extract" card with two choices: the default "smart-add a root" behaves exactly as before for every archive layout (a single-root archive keeps its own top folder, a loose archive gains a folder named after the archive), while "smart-remove the single root" drops the lone top folder — loose and multi-root archives have no single root, so their files simply land where they are. The toolbar button, the context menu and the double-click association all follow this setting.
-- **解压设置窗的默认目标目录改为压缩包所在目录** — 打开「解压设置」时不再预填「父目录\包名」，而是直接指向压缩包所在的目录，包名那一层改由「压缩包顶层目录」负责。可见差异有两处：单根包不再套两层同名目录（原来的「包名\包内根\」变成「包内根\」），自定义目标目录时散装包会多出一层以包名命名的目录。若想完全回到以前的层级，把「压缩包顶层目录」选成「保持原样」即可。
-- **The extraction window now defaults to the archive's own folder** — opening "extract settings" pre-fills the folder the archive sits in rather than "parent\archive-name", with the archive-name level now handled by the top-folder setting. Two visible differences: a single-root archive no longer nests two identically named folders (the old "name\inner-root\" becomes "inner-root\"), and a loose archive extracted into a chosen folder gains one folder named after the archive. Selecting "Leave as is" for the top folder restores the previous layout exactly.
-- **「根目录名」也能用占位符了** — 压缩设置窗「包内根目录」的根目录名与设置 → 压缩的「默认根目录名」都支持 5 个占位符：`{name}`（源文件或目录的主名；多选时取公共父目录名）、`{parent}`（源的上级目录名）、`{date}`（日期）、`{datetime}`（日期时间）、`{archive}`（压缩包主名）。输入框右侧的「插入占位符」会列出这 5 项，输入框下方的示例行实时显示这一批会用的根名；填了不认识的占位符或路径分隔符时示例行转红，点「开始压缩」会被拦下并说明原因。留空或填普通文字时行为与以前完全一致（`a:b` 这类仍按老规则净化成 `a_b`，不会突然报错）。
-- **The root folder name now accepts placeholders** — the root folder name in the compression window's "Folder inside archive" card and the "Default root folder name" under Settings → Compression both support five placeholders: `{name}` (the source file or folder name, or the shared parent folder name when several items are selected), `{parent}` (the source's parent folder name), `{date}`, `{datetime}`, and `{archive}` (the archive's own name). The "Insert placeholder" button beside the box lists exactly those five, and the example line under the box shows the root name this batch will use. An unknown placeholder or a path separator turns that line red and blocks "Start" with an explanation. Leaving it empty or typing plain text keeps the previous behavior byte for byte (something like `a:b` is still sanitized to `a_b` rather than rejected).
-- ![压缩设置窗「压缩设置」页的「包内根目录」卡：根目录名填 `{name}_{date}`，示例行显示本批会用的根名 `photos_2026-11-18`，右侧预览树根节点同值](docs/images/version/v0.5.8/RootNameTemplate.png)
-- **解压设置窗重新分了工** — 「输出设置」页此前塞了目标目录、文件冲突策略、完成后行为与压缩包顶层目录四张常驻卡，把目录选择器挤到只剩几十像素。现在行为类选项整体搬到新加的「解压设置」页（第 3 个页签，与压缩端的「压缩设置」页同构），「输出设置」页只剩「解压到哪」。另外那条与地址栏面包屑完全重复的整条路径输入框（连同选择器里的一行灰色全路径）一并去掉，路径统一由面包屑承担：既可直接点段导航，也可点末段或按 Ctrl+L 进编辑态。
-- **The extraction window now splits its options across two pages** — the "Output" tab used to hold four always-visible cards (destination, file conflict policy, after-extraction behaviour, and the archive top folder), squeezing the folder picker down to a few dozen pixels. The behaviour options moved to a new "Extraction" tab (third tab, mirroring the compression window's "Compression" tab), leaving the "Output" tab with nothing but "where to extract". The full-width path text box that duplicated the breadcrumb — plus a second grey full-path line inside the picker — is gone; the breadcrumb is now the single place for the path: click a segment to jump, or click the last segment (or press Ctrl+L) to edit it.
+- ![根目录名填 `{name}_{date}` 时，示例行与预览树根节点同步显示本批会用的根名](docs/images/version/v0.5.8/RootNameTemplate.png)
+
+- **「智能解压」可以选择加根还是去根了** — 设置 → 解压 新增两档：「智能加根」（默认，与以前逐型一致）与「智能去根」（去掉包内唯一顶层目录，散装与多根包原地平铺），工具栏、右键菜单与双击关联共用这一项。完成后的状态栏文案也按实际动作显示「已添加 / 已去除 / 未改动」。
+- **Smart extract can add or strip the top folder** — Settings → Extraction gains two choices: the default "smart-add" behaves exactly as before, while "smart-remove" drops the lone top folder (loose and multi-root archives land where they are); the toolbar, context menu and double-click association all share the setting. The status message now reports the real outcome: added, removed or unchanged.
+
+- **解压设置窗重新分了工** — 默认目标目录改为压缩包所在目录，包名那一层交给「压缩包顶层目录」；冲突策略、完成后行为与顶层目录搬到新的「解压设置」页，「输出设置」页只剩「解压到哪」。与面包屑重复的整条路径输入框已去掉，右键「解压选中项到…」与拖拽解压也统一传父目录，不再多套一层包名。
+- **The extraction window now splits its options across two pages** — it defaults to the folder the archive sits in, with the archive-name level handled by the top-folder policy, and the conflict policy, after-extraction behaviour and top folder moved to a new "Extraction" tab. The duplicated full-path box is gone, and right-click "Extract selected to…" plus drag-and-drop now pass the parent folder instead of adding an extra layer.
 - ![解压设置窗「解压设置」页：文件冲突策略、完成后行为与「压缩包顶层目录」都搬到了这里，与压缩端「压缩设置」页同构](docs/images/version/v0.5.8/ExtractOptionsPage.png)
-- **目标目录可以直接输一条还不存在的路径** — 在此之前，在面包屑里输入一个不存在的目录会静默什么都不发生，只能先在选择器里逐层新建。现在输出目录与解压目标的地址栏会问一句「该文件夹尚不存在，是否现在创建？」，确认后逐层建出并直接进去；指向已存在文件的路径仍按打开文件处理，「添加压缩包」那类只读场景不受影响。
-- **You can now type a target folder that does not exist yet** — previously, entering a non-existent folder in the breadcrumb silently did nothing and the only way forward was creating each level inside the picker. The address bars for the output folder and the extraction target now ask "This folder doesn't exist yet. Create it now?", and on confirmation create the whole chain and jump into it. Paths pointing at an existing file still open that file, and read-only contexts such as "Add archive" are unaffected.
+
+- **面包屑地址栏多项增强** — 长路径改为按可用宽度自适应折叠（不再硬限 6 段），带下划线的文件夹名不再被当成菜单助记符吞掉，输入尚不存在的目录会询问是否现在创建。
+- **Address bar improvements** — long paths now fold by available width instead of a fixed segment cap, folder names with underscores show verbatim, and typing a folder that does not exist yet asks whether to create it.
 - ![面包屑询问框：该文件夹尚不存在，是否现在创建](docs/images/version/v0.5.8/BreadcrumbCreateFolder.png)
+
+**新增 / Features**
+
+- **四项密码默认值都能记住并改动了** — 设置 → 密码 新增「密码默认值」卡片，可设定默认密码模式、是否默认勾选「自动生成规则」与「更新匹配规则」、密码对话框是否默认勾选「永久保存到密码库」。默认值与改动前完全一致，窗内临时改动只对本次生效。
+- **Four password defaults are now configurable** — Settings → Password gains a "Password Defaults" card covering the default password mode, whether the auto-generate and update-rules options start checked, and whether the password dialog pre-checks "save permanently". Defaults match the previous behaviour, and in-window changes apply only to that run.
+- ![设置 → 密码 的「密码默认值」卡片：密码模式下拉与三个默认勾选项](docs/images/version/v0.5.8/PasswordDefaults.png)
 
 **修复 / Fixes**
 
-- **右键「解压选中项到…」与拖拽解压的默认目录不再多套一层包名** — 这两个入口此前仍按「父目录\包名」算初始目录，而对话框本身的默认值是「父目录」、包名那一层早交给「压缩包顶层目录」负责，两边不一致会让解压结果多出一层同名目录。现在两处统一传父目录，与对话框、智能解压两档的落点规则一致。
-- **The right-click "Extract selected to…" and drag-and-drop extraction no longer add an extra folder layer** — both entries still computed the initial folder as "parent\archive-name" while the dialog itself defaults to "parent" and lets the archive top folder policy add that layer, so the mismatch produced a duplicated same-name folder. Both now pass the parent folder, matching the dialog default and both smart-extract modes.
-- **智能解压完成后的状态栏文案不再与实际动作不符** — 单根压缩包此前提示「已剥离根文件夹」，而实际上那一层从没被剥掉过（自 v0.5.6 起）。现在按真正发生的事显示：已添加顶层文件夹 / 已去除顶层文件夹 / 目录结构未改动。
-- **The smart-extract status message now matches what actually happened** — a single-root archive used to report that the root folder had been removed while nothing was ever removed (since v0.5.6). The message now describes the real outcome: a top-level folder was added, the top-level folder was removed, or the folder structure was left unchanged.
-- **长路径的面包屑不再按层数硬折** — 此前固定「最多 6 段」，层数多但很短的路径会被白白折掉、白扔一大截可用宽度，而层数少但很长的路径反而不折、溢出后被裁成半截段名（连省略号都没有）。现在按控件实际可用宽度逐段量算，放得下就全显示、放不下才从中间折叠，末段超长时自己带省略号收尾；窗口拉宽拉窄也会跟着重新展开或折叠。
-- **The breadcrumb no longer folds long paths by segment count** — it used to cap at 6 segments, so a deep but short path was folded needlessly while a shallow but very wide path was not folded at all and got clipped mid-word with no ellipsis. It now measures the actual available width per segment, folds only when it really does not fit, trims the last segment with an ellipsis, and re-expands or re-folds as the window is resized.
-- **面包屑里带下划线的文件夹名能完整显示了** — 此前段名里的第一个下划线被当成菜单助记符前缀吞掉、后面那个字符还变成了 Alt 快捷键，`my_folder_name` 会显示成 `myfolder_name`（真实文件夹名越规范越容易踩到）。现在按原样显示，括号、连字符等其他符号不受影响。
-- **Folder names containing underscores are shown in full in the breadcrumb** — the first underscore used to be swallowed as a menu mnemonic prefix (and the following character hijacked as an Alt shortcut), so `my_folder_name` rendered as `myfolder_name`. Names are now shown verbatim; other punctuation such as parentheses and hyphens was never affected.
+- **AES 加密现在支持中文等非 ASCII 密码** — 压缩 ZIP + AES 时先用占位密码压出包、再在字节层换成真实密钥；解压会依次尝试 UTF-8、系统 ANSI、GBK、GB18030 四种编码，GBK 中文密码的 WinZip AES 包不再被判「密码错误」。传统 ZipCrypto 与分卷压缩无法这样替换密钥，会给出明确提示。
+- **AES encryption now supports non-ASCII passwords** — ZIP + AES archives are created with a placeholder password whose key is then swapped at the byte level, and extraction tries UTF-8, the system ANSI code page, GBK and GB18030 in turn, so WinZip AES archives made with a GBK Chinese password no longer report a wrong password. Legacy ZipCrypto and split volumes cannot be re-keyed this way and show a clear message instead.
 
 ## v0.5.7
 
