@@ -6,6 +6,20 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-03** — 工具栏图标禁用态：按钮变灰时图标一起变淡（issue #82 第 2 条）
+
+- **起因**（m00301 → m00330）：用户反馈「现在图标是黑色，靠灰色背景标记禁用；有些软件是彩色描线图标，靠图标本身变灰，改成那样会不会更好」。核查后发现现状比反馈的更糟：**不是「灰背景 + 黑图标」，而是「背景根本没变 + 图标纯黑」**。未打开压缩包时工具栏 9 个按钮被硬禁用，但只有 label 文字走了 Fluent 的 `ButtonForegroundDisabled`（`ThemeTextSecondary` #666）；`ToolbarButton` 的背景是 `ThemeHeaderBgBrush`（禁用态不变），22px 图标被 `App.axaml` 的 `PathIcon.ToolbarButtonIcon` 钉成 `ThemeTextPrimaryBrush` #1A1A1A —— 视觉主体纹丝不动。
+- **根因有两层，只看到第一层会误判**：① `App.axaml` 全仓**没有任何 `PathIcon` 或 `Button` 的 `:disabled` 样式**（唯一的 `:disabled` 出现在 `TextBox` 选择器上）。② 更要命：**全仓约 150 个 `PathIcon` 在元素上内联了 `Foreground="{DynamicResource ThemeTextPrimaryBrush}"`**，那是 LocalValue，优先级**高于任何 Style setter**。所以「再加一条 `:disabled { Foreground: 灰色 }`」只能救顶部工具栏那 12 个靠样式上色的图标，其余一律不响应 —— 这条决定了修法不能走「改前景色」。
+- **修法：用 `Opacity` 不用 `Foreground`**（`src/MantisZip.UI.Avalonia/App.axaml`，紧跟 `ToggleButton:checked:pressed` 之后）：`Button:disabled PathIcon, ToggleButton:disabled PathIcon` → `Opacity=0.38`。三条理由：① 不被内联 Foreground 覆盖，150 处一行都不用改；② 对 `.omo/plans/未开始/icon-theme-infra.md` 的彩色描线图标前向兼容（图标自带语义色时，统一前景色覆盖会把它涂平，而 Opacity 对任何配色都成立）；③ 挂两个选择器一处修改全应用生效。
+- **`ToggleButton` 必须单独写**：它不是 `Button` 的子类（两者都继承 `ButtonBase`），选择器不自动覆盖 —— 漏写就有一半工具栏图标（筛选、预览两个开关）不响应。
+- **⚠ 定义顺序陷阱**：必须写在 `ToggleButton:checked PathIcon { Foreground: White }` **之后**。Avalonia 无 CSS specificity，同名属性按定义顺序后者覆盖前者；写在前面的话，「禁用 + 选中」的 ToggleButton 图标会被后面的 White 盖回来。
+- **文字同步降一档**：`Button:disabled TextBlock.ToolbarButtonLabel, ToggleButton:disabled TextBlock.ToolbarButtonLabel` → `Opacity=0.38`。不加这条的话同一排里「图标淡了、文字只是稍微变灰」像两种禁用语言。
+- **0.38 不是拍脑袋**：浅色 `#1A1A1A`@38% on `#F0F0F0` ≈ `#A0A0A0` = `ThemeTextDisabled`；深色 `#E0E0E0`@38% on `#2A2A2A` ≈ `#6E6E6E` = 深色 `ThemeTextDisabled`。两档都自然对齐既有语义色。
+- **顺带记录的死配置**：`Themes/ThemeLight.axaml:145` 与 `Themes/ThemeDark.axaml:145` 都定义了 `ButtonForegroundDisabled`，但**全仓零消费者**（Fluent 模板用的是自己的 `ButtonForegroundDisabled` 资源，这两个自定义键没人引用）。本次未动，留作图标包体系或主题清理时一并处理。
+- **测试**：`tests/MantisZip.UI.Avalonia.Tests/ToolbarIconDisabledAppearanceTests.cs`（3 例）—— ① 源码级：禁用态样式必须声明在 `ToggleButton:checked PathIcon` 之后且用 `Opacity` 而非 `Foreground`；② 运行期：`Button` 禁用图标 `Opacity < 1`，渲染后最暗像素亮度 ≥ 110（正常态 ≤ 80），两者亮度差 ≥ 50；③ `ToggleButton` 同样生效。**必须写像素断言**：无头宿主默认不加载 `App.axaml` 的全局样式（规则 25），不把真实样式搬进来测试一率绿。测试把样式从新建的 `App` 上摘下来挂到自己的 `Window.Styles`，不污染进程级单例。
+- **验证**：定向 3 例先红后绿（改前报「透明度 (1) 没有低于正常态 (1)」）；全量 ui-tests **1092 通过 / 0 失败 / 3 跳过**；`-Task check` 版本 0.5.8 六处一致 + 三语 1565 key + 12 项守卫全绿。
+- **计划**：新建 `.omo/plans/进行中/toolbar-icon-disabled-state.md`，同步 `docs/PLAN.md` B 档（🟢低 / 1-2h）。剩实机 GUI 验收 + 图标包落地后回归。
+
 **2026-12-01** — issue #94 修复：静态右键菜单多选压缩时部分文件被静默丢弃
 
 - **起因**（m00552）：用户报「多选压缩拿不全文件」。issue #94 记录：静态层叠菜单下 20 个文件多选压缩，只有 13~14 个进了包，界面还显示「压缩完成」。

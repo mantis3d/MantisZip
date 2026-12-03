@@ -183,6 +183,24 @@
       <Setter Property="Foreground" Value="White" />
     </Style>
 
+    <!-- 禁用态：图标必须跟着按钮一起变淡（2026-12-03，issue #82 第 2 条）。
+         ⚠ 这里只能用 Opacity，不能改 Foreground：
+         ① 全仓约 150 个 PathIcon 在元素上内联了 Foreground="{DynamicResource ThemeTextPrimaryBrush}"，
+            那是 LocalValue，优先级高于任何 Style setter —— 改前景色只救得了挂着
+            PathIcon.ToolbarButtonIcon 样式的那十几个，其余一律不响应；
+         ② 将来图标包换成彩色描线图标（.omo/plans/未开始/icon-theme-infra.md）后，图标自带语义色，
+            统一前景色覆盖会把它涂平，而 Opacity 对任何配色都成立。
+         ⚠ 顺序：必须写在上面 "ToggleButton:checked PathIcon" 之后。Avalonia 无 CSS specificity，
+         同名属性按定义顺序后者覆盖前者；写在前面的话「禁用 + 选中」的 ToggleButton 图标会被 White 盖回来。 -->
+    <Style Selector="Button:disabled PathIcon, ToggleButton:disabled PathIcon">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <!-- 无图标的工具栏文字按钮同样降一档：文字本来的禁用灰（Fluent 模板内置）比图标淡得轻，
+         不补这条的话同一排里「图标淡了、文字只稍微变灰」看起来像两种禁用语言。 -->
+    <Style Selector="Button:disabled TextBlock.ToolbarButtonLabel, ToggleButton:disabled TextBlock.ToolbarButtonLabel">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+
     <!-- ════════════════════════════════════════════ -->
     <!-- TOOLBAR BUTTON STYLES                       -->
     <!-- ════════════════════════════════════════════ -->
