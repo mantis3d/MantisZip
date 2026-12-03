@@ -185,7 +185,7 @@
 
     <!-- 禁用态：图标必须跟着按钮一起变淡（2026-12-03，issue #82 第 2 条）。
          ⚠ 这里只能用 Opacity，不能改 Foreground：
-         ① 全仓约 150 个 PathIcon 在元素上内联了 Foreground="{DynamicResource ThemeTextPrimaryBrush}"，
+         ① 全仓 256 个 PathIcon 里有 226 个在元素上内联了 Foreground（多为 ThemeTextPrimaryBrush），
             那是 LocalValue，优先级高于任何 Style setter —— 改前景色只救得了挂着
             PathIcon.ToolbarButtonIcon 样式的那十几个，其余一律不响应；
          ② 将来图标包换成彩色描线图标（.omo/plans/未开始/icon-theme-infra.md）后，图标自带语义色，

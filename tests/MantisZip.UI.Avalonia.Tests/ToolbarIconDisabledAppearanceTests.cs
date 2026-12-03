@@ -25,7 +25,7 @@ namespace MantisZip.UI.Avalonia.Tests;
 /// 根因有两层，任何一层单独看都会误判：
 /// ① <c>App.axaml</c> 的 <c>PathIcon.ToolbarButtonIcon</c> 把 Foreground 钉成 ThemeTextPrimaryBrush，
 ///    且全仓没有任何 PathIcon / Button 的 <c>:disabled</c> 样式；
-/// ② 更要命的是全仓约 150 个 PathIcon 在元素上内联了 <c>Foreground="{DynamicResource ThemeTextPrimaryBrush}"</c>，
+/// ② 更要命的是全仓 256 个 PathIcon 里有 226 个在元素上内联了 <c>Foreground</c>（多为 ThemeTextPrimaryBrush），
 ///    那是 LocalValue（优先级 0），**高于任何 Style setter**（优先级 3）。
 ///    所以「再加一条 :disabled 前景色样式」只能救顶部工具栏那十几个样式化图标，其余一律不响应。
 ///

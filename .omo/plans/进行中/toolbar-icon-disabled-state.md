@@ -29,7 +29,7 @@
 
 ### 2.2 内联 Foreground 压过一切 Style（关键）
 
-全仓约 **150 个 `PathIcon` 在元素上内联了 `Foreground="{DynamicResource ThemeTextPrimaryBrush}"`**。
+全仓 **256 个 `PathIcon` 里有 226 个在元素上内联了 `Foreground`**（多为 `{DynamicResource ThemeTextPrimaryBrush}`，另有少量 `ThemeTextSecondaryBrush` 等）。
 
 Avalonia 的优先级顺序里，**LocalValue（控件本身上设置的值）优先于 Style setter**。所以：
 
@@ -51,7 +51,7 @@ Avalonia 的优先级顺序里，**LocalValue（控件本身上设置的值）�
 
 三条理由：
 
-1. **不被内联 Foreground 覆盖** —— `Opacity` 没有内联值，Style setter 生效；150 处内联 Foreground 一行都不用改。
+1. **不被内联 Foreground 覆盖** —— `Opacity` 没有内联值，Style setter 生效；226 处内联 Foreground 一行都不用改。
 2. **对图标包体系前向兼容** —— `icon-theme-infra.md` DoD #5 要求 A 套零视觉差异、`GeometryDrawing` 无 Brush 跟随 Foreground。一旦换成彩色描线图标，图标自带语义色，**统一前景色覆盖会把它涂平**，而 Opacity 对任何配色都成立。
 3. **一处修改，全应用生效** —— 挂 `Button` / `ToggleButton` 两个选择器覆盖全部承载者。
 
