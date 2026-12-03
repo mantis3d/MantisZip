@@ -82,7 +82,7 @@ states.Add(new WindowStateManager.ColumnStateDto
 
 ### 3.1 列状态持久化
 
-- `src/MantisZip.UI.Avalonia/Models/WindowStateManager.cs:132` — `ColumnStateDto { ColumnId, Width, Visible, DisplayIndex }`（私有嵌套类，`JsonSerializer` 序列化）。
+- `src/MantisZip.UI.Avalonia/Models/WindowStateManager.cs:132` — `ColumnStateDto { ColumnId, Width, Visible, DisplayIndex }`（`public sealed class`，嵌套在 `internal static class WindowStateManager`（`:18`）内，由 `JsonSerializer` 序列化；字段注释说明「与 WPF 版 window.json 的 ColumnStates 兼容」）。
 - `src/MantisZip.UI.Avalonia/Views/MainWindow.axaml.cs:893-898` — `GetColumnId(DataGridColumn)`：`SortMemberPath` 优先，否则 `Tag as string`（复选框列 Tag=`"Checkbox"`，图标列 Tag=`"Icon"`）。
 - `MainWindow.axaml.cs:905-936` — `CaptureColumnStates()`：遍历 `FileListGrid.Columns` 产出 DTO 列表；`:911` 内容区未创建时原样回写 `_pendingColumnStates`（避免用空列表覆盖）。
 - `MainWindow.axaml.cs:596-664` — `ApplyColumnStates(List<ColumnStateDto>?)`：
@@ -134,7 +134,7 @@ states.Add(new WindowStateManager.ColumnStateDto
 
 - `src/MantisZip.UI.Avalonia/Controls/Menus/ViewMenuItems.axaml:13-15` — `<StackPanel.Resources>` 里声明 `BoolToToggleBgBrushConverter`（迁入本视图后**必须**自带，否则 `KeyNotFoundException`）。
 - `ViewMenuItems.axaml:78-88` — 「数据条」开关的完整范式：`MenuItem Command={Binding ToggleProgressBarsCommand} IsEnabled={Binding IsArchiveLoaded} Header={Binding LocalizedStrings[Menu_DataBars]}` + `MenuItem.Icon` 里 `Border Classes="ToggleIconBox" Background={Binding ShowProgressBars, Converter=BoolToToggleBgBrushConverter}` + `PathIcon Data={StaticResource IconDataBarVertical}`。
-- `src/MantisZip.UI.Avalonia/ViewModels/MainWindowViewModel.cs:2311-2333` — `ToggleProgressBars()` 命令：`ShowProgressBars = !ShowProgressBars` → 回写 `_appSettings` → `SaveSetting(s => s.ShowProgressBars = ...)` → 刷新派生状态。**落盘必须走 `SaveSetting` 合并写**（`:926-931`：`AppSettings.Load()` → `update` → `Save()`），直接 `AppSettings.Save()` 会用启动副本覆盖用户刚保存的其它设置。
+- `src/MantisZip.UI.Avalonia/ViewModels/MainWindowViewModel.cs:2312`（`[RelayCommand]` 在 :2311）— `ToggleProgressBars()` 命令：`ShowProgressBars = !ShowProgressBars` → 回写 `_appSettings` → `SaveSetting(s => s.ShowProgressBars = ...)` → 刷新派生状态。**落盘必须走 `SaveSetting` 合并写**（`:926-931`：`AppSettings.Load()` → `update` → `Save()`），直接 `AppSettings.Save()` 会用启动副本覆盖用户刚保存的其它设置。
 - `src/MantisZip.UI.Avalonia/Models/AppSettings.cs:360-366` — `ShowProgressBars { get; set; } = true;` 及注释（**属性名是 settings.json 持久化键，不能改**）。
 - `src/MantisZip.UI.Avalonia/Resources/Defaults/settings.json:201` — `"ShowProgressBars": true`。
 
@@ -191,8 +191,11 @@ private readonly Dictionary<string, bool> _columnUserVisibility = new();
 // 生效值 = 偏好 && (自动隐藏开关 ? 该格式支持 : true)
 private void ApplyColumnVisibility()
 {
+    // MainWindow 本身不持有 AppSettings（全类只有 AppSettings.Load() 的零星调用）。
+    // 开关与格式都从 VM 的 observable 属性读——它们变化时也会发 PropertyChanged，
+    // 所以这里不需要额外的 AppSettings 快照字段。
     var vm = DataContext as MainWindowViewModel;
-    var auto = _appSettingsSnapshot.AutoHideUnavailableColumns && vm?.IsArchiveLoaded == true;
+    var auto = vm?.AutoHideUnavailableColumns == true && vm.IsArchiveLoaded;
     var format = vm?.CurrentFormat;
     var archivePath = vm?.CurrentArchivePath;
 
@@ -209,30 +212,64 @@ private void ApplyColumnVisibility()
 
 ### 4.2 适用性目录（新建）
 
-`src/MantisZip.UI.Avalonia/Controls/ColumnAvailability.cs`（静态类，单一事实源）：
+`src/MantisZip.UI.Avalonia/Controls/ColumnAvailability.cs`（静态类，单一事实源）。**不要写成一个大 switch**——按「信息类别」拆成具名方法，每个方法能单独测：
 
 ```csharp
+using MantisZip.Core.Abstractions;
+
+namespace MantisZip.UI.Avalonia.Controls;
+
+/// <summary>
+/// 条目信息列在不同归档格式下的可见性判定。**唯一事实源**：
+/// 列头右键菜单的「出现/不出现」、列生效值的自动隐藏、卡片行资源注入三处都问它。
+/// Core 不参与（可用性是纯 UI 概念），所以这里直接吃 ArchiveFormat。
+/// </summary>
 internal static class ColumnAvailability
 {
-    /// <summary>该列在当前格式下是否有意义。null 格式（未加载）一律 true，避免启动期误藏。</summary>
-    internal static bool IsSupported(string columnId, ArchiveFormat? format, string? archivePath) => format switch
+    /// <summary>
+    /// 该列在当前格式下是否有意义。<paramref name="format"/> 为 null（未加载压缩包）时一律 true，
+    /// 避免启动期把列全藏掉。
+    /// </summary>
+    internal static bool IsSupported(string columnId, ArchiveFormat? format, string? archivePath) => columnId switch
     {
-        null => true,
-        ArchiveFormat.Zip => true,
-        ArchiveFormat.Iso => columnId is not ("EncryptionMethod" or "CompressionMethod"),
-        ArchiveFormat.SevenZip or ArchiveFormat.Rar =>
-            columnId is not ("Size" or "CompressedSize" or "RatioSort") || columnId is "Size",
-        ArchiveFormat.Tar =>
-            // .tar 未压缩：CompressedSize / Ratio 恒等于 Size，无意义；.tgz 引擎也填 Size
-            columnId is not ("CompressedSize" or "RatioSort" or "EncryptionMethod" or "CompressionMethod"),
-        ArchiveFormat.GZip => columnId is not ("CompressedSize" or "RatioSort"
-                                               or "EncryptionMethod" or "CompressionMethod"),
+        // 名称 / 大小 / 修改日期：所有格式都有
+        "Name" or "Size" or "LastModified" or "Icon" => true,
+
+        // 压缩后大小与压缩率同源（同一次判定，避免两列行为分裂）
+        "CompressedSize" or "RatioSort" => format is null || SupportsCompressedSize(format, archivePath),
+
+        // 加密方式 / 压缩方法：仅三种支持条目级加密/压缩方法上报的格式
+        "EncryptionMethod" or "CompressionMethod" => format is null || SupportsEntryMethods(format),
+
+        // 将来新增的列默认可见（宁可多显示，不静默藏掉一个没人记得的列）
         _ => true
     };
+
+    /// <summary>
+    /// 格式是否提供逐条目压缩后大小。与 <c>MainWindowViewModel.GetCompressedSizeAvailable</c>
+    /// 的既有语义**逐条对齐**（那个方法本计划提为 internal 后从这里调用，不复制判定）。
+    /// </summary>
+    internal static bool SupportsCompressedSize(ArchiveFormat format, string? archivePath) => format switch
+    {
+        ArchiveFormat.Zip or ArchiveFormat.Iso => true,
+        // .tar 未压缩，引擎填 CompressedSize = Size（信息无害）；.tgz/.tar.gz/.gz 同样填 Size
+        // 但那是「有压缩却拿不到逐项压缩后大小」，显示会误导 —— 沿用既有方法只认 .tar 的口径。
+        ArchiveFormat.Tar => string.Equals(Path.GetExtension(archivePath ?? ""),
+                                           ".tar", StringComparison.OrdinalIgnoreCase),
+        _ => false // 7z / RAR / GZip
+    };
+
+    /// <summary>
+    /// 格式是否能上报条目级加密方式与压缩方法。
+    /// ZIP 走自解析中央目录（flags bit0 + extra 0x9901），7z/RAR 走 7z.dll 的 ArchiveFileInfo.Method。
+    /// Tar / GZip / ISO 无加密概念（ISO 由引擎强制 IsEncrypted = false），故不适用。
+    /// </summary>
+    internal static bool SupportsEntryMethods(ArchiveFormat format) =>
+        format is ArchiveFormat.Zip or ArchiveFormat.SevenZip or ArchiveFormat.Rar;
 }
 ```
 
-> 上面的 switch 写法偏取巧，落地时按可读性改成「每个列 id 一个受支持格式集合」的字典，或把 `IsSupported` 拆成 `SupportsEncryption(format)` / `SupportsCompressedSize(format, path)` 两个具名方法。**关键约束：`CompressedSize` / `RatioSort` 必须复用 `GetCompressedSizeAvailable` 的语义**（`.tar` 只有 `.tar` 扩展名可用），所以那个私有方法要提到 `ColumnAvailability` 里做成 `internal static`，VM 与 View 共用，避免两处判定漂移。
+> **落地注意**：`SupportsCompressedSize` 的判定必须与 `MainWindowViewModel.Navigation.cs:266-278` 的 `GetCompressedSizeAvailable` **完全一致**。实施时把后者改成 `internal static` 并从 `ColumnAvailability` 调用（或反过来：把实现搬进 `ColumnAvailability`、VM 里保留同名转调），**不要在两处各写一份**——`ArchiveFormat` 将来加格式时双份判定必然漂移。
 
 ### 4.3 格式变化的触发点
 
@@ -264,6 +301,11 @@ else if (e.PropertyName == nameof(MainWindowViewModel.CurrentFormat) && vm.IsArc
 
 ### 4.4 列头菜单过滤（「不出现」）
 
+**前置小重构**：`GetColumnId` 现在是 `MainWindow.axaml.cs:893` 的 `private static`，而菜单构建在 `ArchiveContentView.Events.cs` 里（另一个类）。两种收口方式，选一：
+
+- **推荐**：把 `GetColumnId` 搬进 `ColumnAvailability`（改 `internal static string? GetColumnId(DataGridColumn col)`），`MainWindow` 的两处调用（`:611` `ApplyColumnStates`、`:917` `CaptureColumnStates`）改成 `ColumnAvailability.GetColumnId(...)`。这样「列标识」与「列可用性」在同一个类里，菜单与主窗口共用一套 id 语义。
+- 备选：`MainWindow` 里加 `internal static string? GetColumnId(...)`，`ArchiveContentView` 调 `MainWindow.GetColumnId`——跨视图依赖，不如前者干净。
+
 `ArchiveContentView.Events.cs:24-66` 的 `ColumnHeaderContextMenu_Opening` 内，在 `foreach` 里加一个 `continue`：
 
 ```csharp
@@ -281,19 +323,34 @@ foreach (var column in FileListGrid.Columns)
 }
 ```
 
-同时 Click 处理器要改写成「写偏好 + 重算生效」：
+同时 Click 处理器要改写成「写偏好 + 重算生效」。**注意 `ArchiveContentView` 拿不到 `MainWindow` 的私有状态**，照既有 `CardHeaderSortRequested`（`Events.cs:103`）的范式走事件回调，不直接调窗口方法：
 
 ```csharp
+// ArchiveContentView.Events.cs —— 与 CardHeaderSortRequested 同构
+/// <summary>列头菜单切列显隐（用户显式偏好）。MainWindow 订阅 → 写偏好 → 重算生效值。</summary>
+internal event EventHandler<(string ColumnId, bool Visible)>? ColumnVisibilityPreferenceChanged;
+
+// Click 内：
 menuItem.Click += (s, args) =>
 {
-    var target = !column.IsVisible;
-    // 只有这里写用户偏好；格式自动隐藏永不写
-    vm?.SetColumnUserVisibility(id, target);
-    iconBox.Background = ToggleIconBackground(column.IsVisible);
+    ColumnVisibilityPreferenceChanged?.Invoke(this, (id, !column.IsVisible));
+    iconBox.Background = ToggleIconBackground(column.IsVisible);   // ApplyColumnVisibility 已同步 column.IsVisible
 };
 ```
 
-`SetColumnUserVisibility(string id, bool visible)` 落在 `MainWindow.axaml.cs`（视图侧状态），内部更新 `_columnUserVisibility` 并调 `ApplyColumnVisibility()`。
+`MainWindow` 侧（`EnsureArchiveContent()` 里与 `view.CardHeaderSortRequested += OnCardHeaderSortTapped`（`:1132`）并列订阅）：
+
+```csharp
+view.ColumnVisibilityPreferenceChanged += OnColumnVisibilityPreferenceChanged;
+
+private void OnColumnVisibilityPreferenceChanged(object? sender, (string ColumnId, bool Visible) e)
+{
+    _columnUserVisibility[e.ColumnId] = e.Visible;   // 只有这里写用户偏好
+    ApplyColumnVisibility();                          // 生效值 = 偏好 && 格式支持
+}
+```
+
+> 事件签名用 `EventHandler<(string, bool)>` 是为了跟仓库现有写法保持一致（`EventHandler<string>` 已用在 `CardHeaderSortRequested`）；如果实施时觉得元组事件别扭，换成两个参数的自定义 delegate 也可以，不必为此改既有事件。
 
 > 复选框列在菜单里本来就被跳过（`:33` 空表头判定），本计划不改变它。
 
@@ -337,7 +394,7 @@ public bool AutoHideUnavailableColumns { get; set; } = true;
 
 `src/MantisZip.UI.Avalonia/Resources/Defaults/settings.json` 增 `"AutoHideUnavailableColumns": true`。
 
-**VM 侧**（照 `ToggleProgressBars` 范式，`MainWindowViewModel.cs:2311` 附近）：
+**VM 侧**（照 `ToggleProgressBars` 范式，`MainWindowViewModel.cs:2312` 附近）：
 
 ```csharp
 [ObservableProperty]
