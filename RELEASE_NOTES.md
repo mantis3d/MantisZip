@@ -8,7 +8,25 @@ MantisZip-0.5.9-Setup-WebSetup.exe requires internet during installation. Mantis
 
 ### 更新内容 / Changelog
 
-> 本节改动随 v0.5.9 阶段（拖拽收尾与碎片清仓）的落地逐条补充。上一个尚未发版的 v0.5.8 章节列出的改动同样包含在 0.5.9 安装包内，详见下方 `## v0.5.8`。
+**界面 / UI**
+
+- **进度窗口五档全部改成卡片行底纹进度** — 「极简 / 标准 / 详细 / 完整 / 列表」五个档位都用卡片本身的底纹表示进度，不再另设一根独立总进度条；窗口变窄时卡片自动切窄度量（只留标题、字号降一档），不会折行。
+- **All five progress layouts now fill the stat cards themselves** — the five layouts (minimal / standard / detailed / full / list) show progress as a fill inside each card instead of a separate overall bar, and cards switch to a narrower metric when the window gets small rather than wrapping.
+- **列表档的卡片可以直接点了过滤** — 列表档顶部是「已完成 / 跳过 / 出错 / 已覆盖 / 全部」五张可点卡，点「出错」列表只剩失败条目、再点一次回到全部；没有匹配条目时给出空状态提示，而不是一片空白。
+- **The cards in list mode are now filters** — the list layout puts five clickable cards (done / skipped / failed / overwritten / all) along the top; clicking "failed" narrows the list to failures and clicking again restores everything, with an empty state when nothing matches.
+- **底部信息合并成一条窄条** — 百分比、已用时间、剩余时间与结束后的汇总（生成了几个包、压缩后多大）收进底部同一条里，进度窗口整体少一行。
+- **The footer is now a single bar** — percentage, elapsed time, remaining time and the end-of-run summary (how many archives were made and their size) share one narrow bar, so the window is one row shorter.
+
+**修复 / Fixes**
+
+- **压缩时被跳过的文件现在会出现在统计里** — 遇到文件被占用、选择「跳过后继续」时，摘要里列出了被跳过的文件，统计区却完全没有这一项；现在有真实的跳过条数。
+- **Files skipped during compression now show up in the stats** — after choosing "skip and continue" for a locked file, the summary listed it but the stats area had no such figure; the real skipped count is now shown.
+- **切换档位后窗口会自己长高** — 手动把进度窗口拖小过之后，再切到卡片更多的档位时窗口高度会跟不上、底部按钮被裁掉；现在高度会跟随内容。
+- **The progress window grows with its content again** — after manually shrinking the window, switching to a layout with more cards used to clip the bottom buttons; the height now follows the content.
+- **工具栏图标在禁用时也会变淡** — 没有打开压缩包时，工具栏按钮的文字会变淡但图标仍是正常颜色，现在两者一起变淡。
+- **Disabled toolbar icons now fade with their labels** — with no archive open the button labels dimmed while the icons stayed at full colour; both now fade together.
+- **加密包缺密码或密码错误时提示更稳定** — 以前偶发把一句底层解压错误直接抛给用户，现在统一提示「密码错误」。
+- **A missing or wrong password on an encrypted archive reports consistently** — a low-level decompression error occasionally surfaced instead; it now always says the password is wrong.
 
 ## v0.5.8
 

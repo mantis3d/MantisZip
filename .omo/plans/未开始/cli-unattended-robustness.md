@@ -57,7 +57,7 @@
 | b | 新增 `Services/ExtractOutcomeTracker.cs`（issue #91），`ThrowIfNothingWritten(int fallbackFailedEntries = 0)` 接在 GUI 三条叶子 | **CLI 两条叶子没接** ⇒ 「一条都没写出来」在 CLI 里仍算成功。本计划必须补（§5） |
 | c | `SelectedItemsExtractService.CreateExtractOptions` 新增 `stripRoot` / `addRoot` 参数；**`livePolicy is not null` 分支完全忽略第一个参数 `conflictAction`** | **冲突注入点选错了**：真正决定行为的是 `SetConflictPolicyControl(flow, initialCode)` 的初始值，不是 `CreateExtractOptions` 的第一个参数（§1） |
 | d | `App.CliExtract.cs` 单文件路径现在直连 `engine.ExtractAsync`（绕过 `ExtractFlow.ExtractAsync`），`extractResult.HasFailures` 时**只 `SetErrorSummary`，仍 `SetComplete` + 打印成功 + 写路径历史 + 删源包** | 只改退出码会出现「界面失败、exit 0」的新矛盾（§5） |
-| e | 版本号已升到 **0.5.8**，本计划挂在 **v0.5.9** | 规则 1：开工前核对 `AppConstants.Version`，不一致**先问用户是否升版本**，不擅自改 |
+| e | 版本号已升到 **0.5.8**，本计划挂在 **v0.5.9**（**2026-12-03 顺移为 v0.5.10**） | 规则 1：开工前核对 `AppConstants.Version`，不一致**先问用户是否升版本**，不擅自改 |
 
 ### 5. 缺失的宿主标记
 
