@@ -5,6 +5,8 @@ out/
 publish_output*/
 installer/*
 !installer/download-redist.ps1
+!installer/prebuilt/
+!installer/prebuilt/window.json
 
 
 # IDE
