@@ -6,6 +6,28 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-03** — 加密 ZIP「密码错误」判定归一化（既有 flaky 根治）+ PROGRESS.md 控制字符清理
+
+**Purpose**：两个加密包用例（`ArchiveEntryToMemoryTests.ExtractEntryToMemoryAsync_Zip_EncryptedEntry_{MissingPassword,WrongPassword}_Throws`）长期偶发失败，合并 beta 时再次撞见（合并后 100 次 3 红 / 合并前 alpha `1b135d93` 100 次 1 红），先要回答「是不是这次合并引入的」，再要根治。
+
+**根因（SharpCompress 0.30.1，非本仓代码）**：ZipCrypto 的密码校验只比对 12 字节加密头里的 **1 个校验字节**，假阳性概率 1/256。命中假阳性后它继续 inflate 垃圾数据，于是同一场景有三种表现：① 抛 `SharpCompress.Common.CryptographicException`（常见，消息 "The password did not match."）② 抛 `SharpCompress.Compressors.Deflate.ZlibException`（约 1/400，消息如 "Bad state (invalid block type)" / "(too many length or distance symbols)" / "(oversubscribed dynamic bit lengths tree)"）③ **什么都不抛、静默返回乱码字节**（实测缺密码 400 次里 3 次，返回 88 字节垃圾）。夹具每次生成随机 salt，故偶发。探针消融证据：同一包串行 500 次 / 16 线程 640 次全绿（排除并发与包复用）；完全绕开 MantisZip.Core 只测 SharpCompress 自身 600 次仍有 3 次 `ZlibException`（锁定在第三方库）。
+
+**修法**（`src/MantisZip.Core/Utils/ZipEntryAccess.cs`）：
+1. `OpenReadStream` 拆出 `OpenZipCryptoStream(entry, verifyCrc)` —— 加密但非自研 AES 路径的条目统一走它。`entry.OpenEntryStream()` 自身的 `CryptographicException` / `ZlibException` 在**开流时**归一；读过程中抛的 `ZlibException` 由包装流 `CryptoVerifiedStream.Read` 归一。
+2. 归一目标选 `SharpCompress.Common.InvalidFormatException`，消息 `bad password: entry '<name>' could not be decrypted (wrong or missing password) (<原异常类型>)` —— 含 "password"，`PasswordService.ClassifySharpCompressException` 与 `ClassifyGenericException` 的既有启发式直接接上，UI 仍显示「密码错误」。
+3. `CryptoVerifiedStream` 在读到 EOF 时按中央目录的 `entry.Crc` 复核明文 CRC32（复用 `ZipWinZipAes.Crc32(uint, ReadOnlySpan<byte>)`）；不符 → 同样抛密码错误。这堵住了「静默返回垃圾」这个唯一没有异常可抓的分支。
+4. `WriteTo` 的加密非 AES 分支从 `entry.WriteTo(...)` 改为 `OpenZipCryptoStream` + 显式 `CopyStream`，与读取路径共用同一套判定（原先走 SharpCompress 自己的 CRC 选项，垃圾数据同样会漏出去）。
+
+**⚠️ CRC 复核只在 Read 读到 EOF 时做，`Dispose` 里刻意不做**：预览路径 `ExtractHeadAsync` 只读前 4KB、`EntryTooLargeException` 路径在超限处提前停读，两者都不到 EOF，此时 CRC 必然不符；若在 `Dispose` 校验，会把「文件太大」「正常预览头部」误判成密码错误，还会在异常栈展开期间用新异常**盖掉真正的 `EntryTooLargeException`**。
+
+**验证**：新增 `ExtractEntryToMemoryAsync_Zip_EncryptedEntry_BadPassword_IsAlwaysPasswordFailure` Theory（`password: null` / `"wrong-password"` × 300 轮）作回归护栏 —— 打回旧代码 2 个 Theory 用例 300 轮内必红（实测立红，报 `Expected: InvalidFormatException / Actual: CryptographicException`）；修复后 5 轮全量、每轮 55 例全绿（≈16.5 万次加密包读取零失败）。全量：Core **1474 通过 / 3 跳过 / 0 失败**（1477）、UI **1158 通过 / 3 跳过 / 0 失败**（1161）；`-Task build` core + avalonia 与 `-Task check` 12 项守卫全过。
+
+**顺带清理**：`docs/PROGRESS.md` 第 252 行（10-22「CI 门禁覆盖 beta」那条）里有 5 个控制字符 —— PowerShell 双引号 here-string 把 `` `beta `` 的 `` `b `` 吃成退格符 `\x08`、`` `alpha `` 的 `` `a `` 吃成响铃 `\x07`，且**收尾反引号连同后面的空格一起被吞**，界面显示成「CI 门禁覆盖 eta」「alpha 上一批加 lpha」。该缺陷在 HEAD 里已存在（不是本次引入）。已还原为 `` `beta `` / `` `alpha ``。**注意**：`.omo/` 下 4 个文件仍有同类历史残留（`compress-service-unify/learnings.md` 1 处、`nuget-dependency-upgrade/learnings.md` 3 处、`sevenzip-solid-extract-batch.md` 1 处、`split-compress.md` 10 处），属已归档笔记，不影响产品与文档渲染。
+
+**踩坑**：
+- PowerShell 的 `.Replace()` 只接受 `char` 或 `string`：`$t.Replace([char]8, '`b')` 里 `'`b'` 是双字符字符串 → 抛 `MethodException`，**且赋值失败后 `WriteAllText` 会把文件写成 0 字节**（本轮 `docs/PROGRESS.md` 又一次被清空，靠 `git checkout --` 恢复）。改整文件前先确认表达式合法、写前判 `Length -gt 0`。
+- 还原反引号要**同时补收尾反引号**：被吞的是 `` `b `` 与其后空格，Markdown 行内代码的右反引号也一起没了，只还原前半个会得到 `` `beta `` 缺右引号的畸形行。
+- `SharpCompress.Common.CryptographicException` 与 `System.Security.Cryptography.CryptographicException` 同名 ⇒ 本文件需要 `new SharpCompress.Common.CryptographicException(...)` 全名，否则 `CS0104: ambiguous reference`。
 **2026-12-02** — 合并 beta 到 alpha（14 笔：issue #87 / #91 / #92 / #94 + 根目录四态收口 + 密码默认值可配置）
 
 - **用户指令**：「把 beta 分支合并到 alpha 来，有冲突的话帮我处理。」

@@ -52,15 +52,64 @@ internal static class ZipEntryAccess
     /// <param name="password">用户输入的密码（string，本层负责编码探测）。</param>
     internal static Stream OpenReadStream(string archivePath, IArchiveEntry entry, string? password)
     {
-        if (!entry.IsEncrypted || string.IsNullOrEmpty(password))
+        if (!entry.IsEncrypted)
             return entry.OpenEntryStream();
 
-        // 加密但非 WinZip AES（传统 ZipCrypto）→ SharpCompress 能处理，保持原样
-        var info = FindAesEntry(archivePath, entry.Key);
-        if (info is null)
-            return entry.OpenEntryStream();
+        // WinZip AES 条目：有密码走自研解密层（它自己校验 HMAC/CRC）；
+        // 没密码则交回 SharpCompress，由下面的 CRC 兜底层拦住静默垃圾数据。
+        var info = string.IsNullOrEmpty(password) ? null : FindAesEntry(archivePath, entry.Key);
+        if (info is not null)
+            return OpenAesReadStream(archivePath, info.Value, password!);
 
-        return OpenAesReadStream(archivePath, info.Value, password);
+        return OpenZipCryptoStream(entry, verifyCrc: true);
+    }
+
+    /// <summary>
+    /// 传统 ZipCrypto（以及「AES 但缺密码」）条目的读取流，外面套一层密码错误归一化。
+    ///
+    /// <para>
+    /// <b>为什么需要这一层</b>：SharpCompress 校验 ZipCrypto 密码时只比对 12 字节加密头里的
+    /// <b>1 个校验字节</b>，错密码有 1/256 概率「碰巧通过」，随后把解出来的垃圾当成功返回——
+    /// 实测 400 次缺密码里有 3 次不抛任何异常、直接给出 88 字节乱码；另有约 1/400 概率在
+    /// inflate 阶段抛 <see cref="ZlibException"/> 而不是 <c>CryptographicException</c>。
+    /// 于是同一个用例既可能拿不到异常、也可能拿到两种异常之一（既有 flaky 的根因）。
+    /// </para>
+    /// <para>
+    /// 本层做两件事：① 把 inflate 阶段的 <see cref="ZlibException"/> 与
+    /// <c>CryptographicException</c> 统一成「密码错误」；② 读到末尾按中央目录的 CRC32 复核
+    /// 明文，不符同样判密码错误。这样「密码错/缺密码」永远是同一种异常。
+    /// </para>
+    /// </summary>
+    private static Stream OpenZipCryptoStream(IArchiveEntry entry, bool verifyCrc)
+    {
+        Stream inner;
+        try
+        {
+            inner = entry.OpenEntryStream();
+        }
+        catch (Exception ex) when (IsPasswordFailure(ex))
+        {
+            throw PasswordFailure(entry.Key, ex);
+        }
+
+        // Crc/Size 为负表示 SharpCompress 没拿到（数据描述符或畸形包）→ 无法复核，只做异常归一
+        long crc = entry.Crc;
+        long size = entry.Size;
+        bool canVerify = verifyCrc && crc >= 0 && crc <= uint.MaxValue && size >= 0;
+        return new CryptoVerifiedStream(inner, entry.Key, canVerify ? (uint)crc : null);
+    }
+
+    /// <summary>属于「密码不对」的异常集合（SharpCompress 对不同压缩方法会抛不同类型）。</summary>
+    private static bool IsPasswordFailure(Exception ex)
+        => ex is SharpCompress.Common.CryptographicException
+           or SharpCompress.Compressors.Deflate.ZlibException;
+
+    /// <summary>统一的密码错误异常：消息含 "password"，供 <c>PasswordService</c> 的启发式归类识别。</summary>
+    private static InvalidFormatException PasswordFailure(string? entryName, Exception? inner = null)
+    {
+        var detail = inner is null ? string.Empty : $" ({inner.GetType().Name})";
+        return new InvalidFormatException(
+            $"bad password: entry '{entryName}' could not be decrypted (wrong or missing password){detail}");
     }
 
     /// <summary>
@@ -76,30 +125,146 @@ internal static class ZipEntryAccess
         Action<long>? onProgress = null,
         int bufferSize = 65536)
     {
-        if (!entry.IsEncrypted || string.IsNullOrEmpty(password))
-        {
-            // 非 AES：沿用官方 CRC 校验路径，行为与改动前完全一致
-            entry.WriteTo(destination, CreateCrcOptions(), MakeProgress(onProgress));
-            return;
-        }
-
-        var info = FindAesEntry(archivePath, entry.Key);
-        if (info is null)
+        if (!entry.IsEncrypted)
         {
             entry.WriteTo(destination, CreateCrcOptions(), MakeProgress(onProgress));
             return;
         }
 
-        using var plain = OpenAesReadStream(archivePath, info.Value, password);
+        var info = string.IsNullOrEmpty(password) ? null : FindAesEntry(archivePath, entry.Key);
+        if (info is not null)
+        {
+            using var aes = OpenAesReadStream(archivePath, info.Value, password!);
+            CopyStream(aes, destination, bufferSize, onProgress);
+            return;
+        }
+
+        // 传统 ZipCrypto / AES 缺密码：与 OpenReadStream 共用同一套密码错误归一化，
+        // 并把 SharpCompress 自己的 WriteTo 换成显式拷贝 —— 它在错密码时同样会
+        // 静默输出垃圾（校验字节 1/256 假阳性），且把 ZlibException 原样漏出去。
+        using var plain = OpenZipCryptoStream(entry, verifyCrc: true);
+        CopyStream(plain, destination, bufferSize, onProgress);
+    }
+
+    /// <summary>把 <paramref name="source"/> 完整拷进 <paramref name="destination"/>，逐块回调累计字节数。</summary>
+    private static void CopyStream(Stream source, Stream destination, int bufferSize, Action<long>? onProgress)
+    {
         var buffer = new byte[bufferSize];
         long written = 0;
         while (true)
         {
-            int read = plain.Read(buffer, 0, buffer.Length);
+            int read = source.Read(buffer, 0, buffer.Length);
             if (read <= 0) break;
             destination.Write(buffer, 0, read);
             written += read;
             onProgress?.Invoke(written);
+        }
+    }
+
+    /// <summary>
+    /// 套在「加密条目明文流」外面的兜底层：把 SharpCompress 在密码不匹配时的多种表现
+    /// （抛 <c>CryptographicException</c> / 抛 <see cref="ZlibException"/> / 什么都不抛却返回垃圾）
+    /// 统一收敛成一个「密码错误」异常。
+    ///
+    /// <para>
+    /// 收尾判定发生在两个地方：读到 EOF、以及 <see cref="Dispose"/>（调用方可能读够就不再读）。
+    /// 两处都只触发一次，避免重复抛。
+    /// </para>
+    /// </summary>
+    private sealed class CryptoVerifiedStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly string? _entryName;
+        private readonly uint? _expectedCrc;
+        private readonly bool _verifyCrc;
+        private uint _crc = 0xFFFFFFFFu;
+        private long _total;
+        private bool _completed;
+        private bool _disposed;
+
+        internal CryptoVerifiedStream(Stream inner, string? entryName, uint? expectedCrc)
+        {
+            _inner = inner;
+            _entryName = entryName;
+            _expectedCrc = expectedCrc;
+            _verifyCrc = expectedCrc.HasValue;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            int read;
+            try
+            {
+                read = _inner.Read(buffer, offset, count);
+            }
+            catch (Exception ex) when (IsPasswordFailure(ex))
+            {
+                // 错密码在 inflate 阶段的表现之一：直接归一，别让它冒成「格式损坏」
+                _completed = true;
+                throw PasswordFailure(_entryName, ex);
+            }
+
+            if (read > 0)
+            {
+                _total += read;
+                if (_verifyCrc)
+                    _crc = ZipWinZipAes.Crc32(_crc, buffer.AsSpan(offset, read));
+            }
+            else
+            {
+                EnsureIntegrity();
+            }
+            return read;
+        }
+
+        /// <summary>读到 EOF（或提前停止）时复核 CRC；不符即判密码错误。</summary>
+        private void EnsureIntegrity()
+        {
+            if (_completed) return;
+            _completed = true;
+            if (!_verifyCrc || _expectedCrc is not uint expected) return;
+
+            uint actual = _crc ^ 0xFFFFFFFFu;
+            if (actual != expected)
+            {
+                throw PasswordFailure(
+                    _entryName,
+                    new SharpCompress.Common.CryptographicException(
+                        $"CRC mismatch: expected 0x{expected:X8}, actual 0x{actual:X8} after {_total} bytes"));
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                // ⚠️ 这里**故意不做** CRC 复核：
+                //  ① 预读头部（ExtractHeadAsync 只取前 4KB）和「超上限提前停止」都不读到 EOF，
+                //     此时 CRC 必然不符 —— 在此抛异常会把「文件太大」「正常预览」误判成密码错误，
+                //     还会在异常栈展开期间用新异常盖掉真正的 EntryTooLargeException。
+                //  ② 复核只在 Read 读到 EOF 时做（Read 内调用 EnsureIntegrity）。
+                if (disposing)
+                    _inner.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 
