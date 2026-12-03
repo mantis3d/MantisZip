@@ -1913,7 +1913,7 @@ public class ProgressViewModelTests
                      // 「扫描」统计卡（扫描阶段其它卡都还没数据，这张卡填住卡片行）
                      "ScanCardLabel", "ScanCardCount", "ScanCardSize",
                      // 轻量三档卡片行（T15：3 / 8 / 9 张，同一组 10 张卡按档显隐）
-                     "ShowLiteCards", "ShowLiteWideCards", "ShowLiteParallelCard", "ShowLiteDetailCards",
+                     "ShowLiteCards", "ShowLiteWideCards", "ShowLiteParallelCard", "ShowLiteDetailCards", "ShowLiteFailedCard",
                      "LiteColumns", "IsLiteScanning",
                      "LitePercentLabel", "LitePercentValue", "LitePercentSubValue",
                      "LiteElapsedLabel", "LiteElapsedValue", "LiteRemainLabel", "LiteRemainValue",

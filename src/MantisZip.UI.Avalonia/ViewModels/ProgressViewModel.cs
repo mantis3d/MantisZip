@@ -514,6 +514,8 @@ public partial class ProgressViewModel : ObservableObject
         // 冲突统计卡的静态显示口径同样依赖流程（压缩不产生逐条目 Failed / Overwritten）
         OnPropertyChanged(nameof(ShowFailedConflictCard));
         OnPropertyChanged(nameof(ShowOverwrittenConflictCard));
+        // 轻量档「出错」卡同时受档位与流程约束（详细档 + 仅解压），流程变了要重算
+        OnPropertyChanged(nameof(ShowLiteFailedCard));
     }
 
     // T5: 红段驱动 HasErrors；false→true 时自动钉住 📌（绝不反向解除，D10）
@@ -640,7 +642,21 @@ public partial class ProgressViewModel : ObservableObject
     public bool ShowLiteParallelCard => DetailLevel == ProgressDetailLevel.Standard;
 
     /// <summary>轻量档最后两张卡（跳过 / 出错）：只有详细档 —— 详细档与「完整」同内容模式，差别就在这里。</summary>
+    /// <remarks>
+    /// ⚠️ 2026-12-03 回归修复：2026-12-01（<c>bcb9a841</c>）把轻量档这两张卡改绑成
+    /// <see cref="ShowSkippedConflictCard"/>（恒 <c>true</c>）/ <see cref="ShowFailedConflictCard"/>（仅解压），
+    /// 本意是给「完整档」统一按流程能力的口径，但没意识到轻量档三档共用这 10 张卡、靠 <c>IsVisible</c> 出形态。
+    /// 结果「跳过」从「只有详细档」变成「所有档都有」：极简 3 列挤进 4~5 张、标准 8 列挤进 9~10 张，
+    /// 多出来的那张独占第二行（用户实测「跳过自己单独一行」）。详细档数目刚好对上，所以当时没暴露。
+    /// 现在：跳过绑回本属性（详细档专用），出错绑 <see cref="ShowLiteFailedCard"/>（详细档 + 仅解压）。
+    /// </remarks>
     public bool ShowLiteDetailCards => DetailLevel == ProgressDetailLevel.Detailed;
+
+    /// <summary>
+    /// 轻量档「出错」卡：仅详细档，且只有解压流程 —— 压缩侧没有逐条目 Failed 上报（失败是整包抛异常）。
+    /// </summary>
+    /// <remarks>不能只绑 <see cref="ShowFailedConflictCard"/>：那一条不带档位判定，会让极简 / 标准也长出错卡。</remarks>
+    public bool ShowLiteFailedCard => DetailLevel == ProgressDetailLevel.Detailed && !IsCompressFlow;
 
     // ── 冲突统计卡的显示口径：按「流程能力」静态判定，不看实时值 ────────────
     // issue #81 收尾（2026-12-01）：原先详细档两张卡只绑 ShowLiteDetailCards（值恒 0 也显示），
@@ -1204,6 +1220,7 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowLiteWideCards));
         OnPropertyChanged(nameof(ShowLiteParallelCard));
         OnPropertyChanged(nameof(ShowLiteDetailCards));
+        OnPropertyChanged(nameof(ShowLiteFailedCard));
         OnPropertyChanged(nameof(LiteColumns));
         // 冲突统计卡的静态显示口径（按流程能力，不看实时值）
         OnPropertyChanged(nameof(ShowSkippedConflictCard));

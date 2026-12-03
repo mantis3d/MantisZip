@@ -6,6 +6,51 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-03（回归）** — 进度窗轻量三档「跳过」卡挤占第二行（12-01 引入的回归）
+
+**Purpose**：用户在标准 / 极简视图实测发现状态卡片排成两行、「跳过」独占第二行（`docs/PROGRESS.md` 同日条目为里程碑记录，这里是逐条取证）。这是 **12-01 我自己引入的回归**，当时只验了详细档。
+
+**根因**：`src/MantisZip.UI.Avalonia/Dialogs/ProgressWindow.axaml` 的 `LiteCardsPanel` 里 **10 张卡由极简 / 标准 / 详细三档共用**，靠 `IsVisible` 决定每档显示哪几张（`LiteColumns` 给列数：极简 3 / 标准 8 / 详细 8[压缩] 或 9[解压]）。`bcb9a841`（12-01，压缩侧跳过计数）统一显隐口径时，把第 9 / 10 张卡的 `IsVisible` 从 `ShowLiteDetailCards`（`DetailLevel == Detailed`）改成了完整档那套：
+
+| 卡 | 12-01 之后绑的 | 求值 | 后果 |
+|---|---|---|---|
+| 第 9 张（跳过） | `ShowSkippedConflictCard` | **恒 true** | 极简 / 标准也显示，多 1 张 |
+| 第 10 张（出错） | `ShowFailedConflictCard` | `!IsCompressFlow` | 解压时也多 1 张 |
+
+`ShowSkippedConflictCard` 无条件 `true` 是**为完整档设计的**（完整档本来就该一直显示「跳过 0」），但轻量档三档共用同一组卡、列数是写死的，多出来的卡被 `UniformGrid` 折到第二行。详细档列数恰好是 8 / 9，所以当时只验详细档完全没暴露；`ShowLiteDetailCards` 由此变成 XAML 里零命中的死属性。
+
+**无头探针实测**（临时 `__ProbeLiteCardsTests.cs`，`[AvaloniaFact]` + `window.Show()` + `Settle()` 后遍历 `UniformGrid.Classes.Contains("liteCards")`）：
+
+| 档位 | 流程 | 可见卡 | 列数 | 行数 |
+|---|---|---:|---:|---:|
+| 极简 | 压缩 | 4 | 3 | **2** ❌ |
+| 极简 | 解压 | 5 | 3 | **2** ❌ |
+| 标准 | 压缩 | 9 | 8 | **2** ❌ |
+| 标准 | 解压 | 10 | 8 | **2** ❌ |
+| 详细 | 压缩 | 8 | 8 | 1 ✅ |
+| 详细 | 解压 | 9 | 9 | 1 ✅ |
+
+卡片高 45px，两行时网格高 90px。
+
+**修法**：
+1. 第 9 张（跳过）改回 `IsVisible="{Binding ShowLiteDetailCards}"` —— 只有详细档才有，与 `LiteColumns` 的 8 / 9 对齐。
+2. 第 10 张（出错）改用**新属性** `ShowLiteFailedCard`，不能直接复用 `ShowFailedConflictCard`（它只判流程、不判档位，会让极简 / 标准也长出出错卡）：
+   ```csharp
+   public bool ShowLiteFailedCard => DetailLevel == ProgressDetailLevel.Detailed && !IsCompressFlow;
+   ```
+3. 通知补全：`NotifyDetailLevelProperties()` 里加 `ShowLiteFailedCard`（切档位要重算）；`OnIsCompressFlowChanged` 里也加（流程变化同样影响它）——漏任一处都会出现「属性算对了但界面没刷新」。
+
+**回归测试**（新建 `tests/MantisZip.UI.Avalonia.Tests/ProgressLiteCardsLayoutTests.cs`，11 例）：三档 × 压缩/解压共 6 组断言「可见卡数 == 列数」+「网格总高 < 单卡高 × 1.5」，另外 4 组断言极简/标准不显示「跳过」卡，1 组钉详细档列数 8 / 9。**断的是布局结果而不是属性值** —— 后者只能证明属性没改坏，证明不了界面没坏（这次缺陷正是「属性各自都对，组合起来界面错」）。红绿验证：`git stash push` 回滚两个源文件后 11 例中 6 例精准报红，报错文本直接指出「可见 10 张卡、列数 8，应相等（多出 2 张会折到第二行）」；恢复后全绿。
+
+**真机取证**（802 宽，`--compress-separate` 3 源目录，浅色主题）：极简 **3 张单行**（窗口高 604）、标准 **8 张单行**（604）、详细 **8 张单行**（526，压缩流程无出错卡）。脚本 `C:\Users\Admin\AppData\Local\Temp\mz-lite-shot.ps1`，截图在 `$env:TEMP\proto-shot\lite\{minimal,standard,detailed}-800\`。
+
+**踩坑**：
+- 🔴 **取证脚本用单引号写替换串导致 `$Width` 不插值**：`$t = [regex]::Replace($t, '"ProgressWindowWidth"\s*:\s*\d+', '"ProgressWindowWidth": $Width')` 是**单引号**字符串，PowerShell 不做变量展开，于是把字面量 `$Width` 写进了用户的 `settings.json` ⇒ JSON 损坏 ⇒ 程序把它隔离成 `settings.json.bad-YYYYMMDDHHmmss` 并回退默认档位（一轮里连续生成 3 个坏文件），**截图拍到的全是「完整」档而不是目标档位**。修法是替换串也用双引号：`"`"ProgressWindowWidth`": $Width"`。教训：**任何往真实用户配置里写值的脚本，替换串必须双引号 + 写后立刻 `ConvertFrom-Json` 校验**，否则坏得无声无息（程序自己会静默回退，截图看上去「正常」）。
+- **无头测试必须 `[AvaloniaFact]` / `[AvaloniaTheory]`**（`using Avalonia.Headless.XUnit;`），用普通 `[Fact]` 会抛 `Unable to locate 'Avalonia.Platform.IWindowingPlatform'`；且必须 `window.Show()` + `Dispatcher.UIThread.RunJobs()` + `UpdateLayout()` 各两轮，否则 `GetVisualDescendants()` 返回空、找不到网格。
+- **`ProgressWindow` 没有 `ViewModel` 属性**，取 VM 要 `(ProgressViewModel)w.DataContext!`。
+- **`StatCard.ValueBrushKey` 是 `StyledProperty<string?>`**（收资源键字符串，不是 Brush），必须写 `ValueBrushKey="ThemeTextSecondaryBrush"`；写成 `{DynamicResource ...}` 编译通过但图标/数值取不到画刷。本轮一度这么改，已改回。
+
+---
 **2026-12-03（合并 · plans → alpha）** — 合并 plans 到 alpha（引入 issue #86 输入控件可编辑态插队阶段，冲突仅 docs/progress-avalonia-detail.md）
 
 - **用户指令**：「帮我处理一下合并冲突。」

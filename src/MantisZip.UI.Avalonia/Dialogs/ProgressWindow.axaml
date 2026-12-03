@@ -900,17 +900,19 @@
                                Title="{Binding LocalizedStrings[Progress_Stats_Parallel]}"
                                Value="{Binding LiteParallelValue}"
                                ValueBrushKey="ThemeProgressFillBrush"/>
-            <!-- 9 跳过 / 10 出错 ——只详细档（详细与完整同内容模式，差别就在这里）。
-                 可见性按「流程能力」静态判定（见 ProgressViewModel.ShowSkippedConflictCard 注释）：
-                 跳过两流程都会产生 → 常驻显示真实条数；出错只有解压会上报 → 压缩时整卡不出现。 -->
+            <!-- 9 跳过 / 10 出错 —— 只详细档（详细与完整同内容模式，差别就在这里）。
+                 跳过绑 ShowLiteDetailCards（档位判定）；出错绑 ShowLiteFailedCard（档位 + 仅解压）。
+                 ⚠️ 不能直接用完整档那套 ShowSkippedConflictCard / ShowFailedConflictCard ——
+                 前者恒 true、后者只判流程不判档位，套到共用 10 张卡的轻量档上会让「跳过」
+                 出现在极简 / 标准里、把 3/8 列的布局挤成两行（2026-12-03 回归，详见 VM 注释）。 -->
             <controls:StatCard IsHitTestVisible="False"
-                               IsVisible="{Binding ShowSkippedConflictCard}"
+                               IsVisible="{Binding ShowLiteDetailCards}"
                                Icon="⏭"
                                Title="{Binding StatsSkippedLabel}"
                                Value="{Binding LiteSkippedValue}"
                                ValueBrushKey="ThemeTextSecondaryBrush"/>
             <controls:StatCard IsHitTestVisible="False"
-                               IsVisible="{Binding ShowFailedConflictCard}"
+                               IsVisible="{Binding ShowLiteFailedCard}"
                                Icon="❌"
                                Title="{Binding StatsFailedLabel}"
                                Value="{Binding LiteFailedValue}"
