@@ -25,6 +25,9 @@ nul
 *.pdb
 *.exe
 *.cache
+# C# Dev Kit 语言服务缓存（文件自称 "safely deleted, regenerated automatically"），
+# 每次开 VS Code 都会变，曾从 v0.2.5 起被误提交进仓库两年多
+*.lscache
 
 # Logs
 *.log

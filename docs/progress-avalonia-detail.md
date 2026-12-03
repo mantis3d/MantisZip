@@ -4685,6 +4685,14 @@
 ## 共享层（Core / ShellExt / 构建）
 这些变更影响两项目共用代码，按时间从新到旧排列。
 
+#### v0.5.9 (2026-12-03) 构建：`*.lscache` 停止入库，清掉误提交两年的 IDE 缓存
+
+  - **起因**：`git status` 里长期挂着两个「改了但没人想提交」的文件——`src/MantisZip.Core/MantisZip.Core.csproj.lscache` 与 `tests/MantisZip.Tests/MantisZip.Tests.csproj.lscache`。用户问「这些文件有用吗」，核对后发现它们不是本项目产物，而是 **C# Dev Kit 的语言服务缓存**，文件头自己写着「It is not intended for manual editing. It can safely be deleted and will be regenerated automatically」。
+  - **为什么一直在库里**：`64edbccc`（v0.2.5，2026-05-15）被 `git add` 一次性带进来，`.gitignore` 当时没有对应规则。此后每次打开 VS Code 都会重写这两个文件，于是谁都看到两个「莫名改动」、谁都不敢删。`git log --diff-filter=A -- "*.lscache"` 确认它们只在这一笔里新增过。
+  - **改法**：`.gitignore` 的 `# .NET` 段加 `*.lscache`（附一行说明它是什么、为什么排除）；`git rm --cached` 两个文件（**不加 `--force` 之外任何参数、不动工作区副本**，本机文件仍在，只是不再被跟踪）。
+  - **为什么不顺手清 `bin/` / `obj/` 的存量**：`git ls-files` 显示还有 37 个构建产物被跟踪，全部集中在 `test_encoding/`（6 个 `bin/Debug/net9.0/` + 31 个 `obj/`），合计 0.6MB。那是编码调试工具目录，与本次诉求无关，**另开一次清理**以免一个提交同时改两件事。已在下方「已知遗留」记一笔。
+  - **验证**：`git status` 从「2 个 M」变成「`.gitignore` 的 M + 两个 D」，`git ls-files "*.lscache"` 返回空，工作区两个文件仍在（5455 / 11536 字节）。
+
 #### v0.5.6 (2026-11-05) 修复：新增 `ArchiveEngineFactory.ResolveReaderFormat` —— 「格式身份」单一入口（KI-017）
   - **起因**：修完上一节「加密 solid 分卷进不了批量」后复查同一条线，发现分卷闸门是**两处**用了错的键：一处是批量计划里的 `GetFormatByExtension`（上一节已修），另一处是整个 UI 的 `_currentFormat`。
   - **根因**：`GetFormatByExtension` 纯按扩展名查表，`1.7z.001` 只认得到 `.001`，落到 `_ => ArchiveFormat.Zip`（注释明说这是「载荷兜底」，对 SFX 以外的写法没有意义）；而 `GetEngineByExtension` 有分卷特判、`ArchiveEntryExtractor.ResolveDispatchFormat` 有 SFX 特判 ⇒ **同一个路径有三种「格式」答案**。UI 拿错的答案去调 SharpCompress，分卷包/SFX 的预览与单条提取稳定报 `Failed to locate the Zip Header`。
