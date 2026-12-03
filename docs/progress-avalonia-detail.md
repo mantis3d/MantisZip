@@ -6,6 +6,31 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-03（合并 · plans → alpha）** — 合并 plans 到 alpha（引入 issue #86 输入控件可编辑态插队阶段，冲突仅 docs/progress-avalonia-detail.md）
+
+- **用户指令**：「帮我处理一下合并冲突。」
+- **规模**：`MERGE_HEAD` = `2c37af7b`（plans）；alpha HEAD `16f1202c`；merge-base `89952438`。实际只带入 1 笔 —— `bb959153 docs(plans): issue #86 输入控件可编辑态视觉区分立计划`（2026-11-13 立项）；另两笔 `18848354` / `2c37af7b` 是 plans 侧自己的 merge，内容早已在 alpha 上。
+- **并入内容**：新计划 `.omo/plans/未开始/input-control-surface.md`（320 行）+ `docs/PLAN.md` 新增「### 阶段（待定版本号）—— 输入控件可编辑态视觉区分（插队，约 8-13h）」整节（15 行，含 2 行任务表与验收口径）。
+- **冲突面**：仅 `docs/progress-avalonia-detail.md`（both modified）；`docs/PLAN.md` 自动合并成功 —— plans 侧插入点在「v0.5.13 尾部缓冲」之后、`---` 与「## B 档」之前，与 alpha 侧收窄改动不重叠。
+- **冲突根因**：两侧都在 `## MantisZip.UI.Avalonia（主力版）` 标题下、文件最顶部新增同日条目 —— ours 是 `2026-12-03（收窄）`（v0.5.9 收窄），theirs 是 `2026-12-03（合并）— 合并 beta 到 plans`。同日条目按「最新的在最上方」排，theirs（17:28）在 ours（17:20）之上。
+- **解法**：theirs 整段 + 空行 + ours 整段（`theirs` 在前）。ours 甚至短于「合并 beta 到 plans」——因为本轮 alpha 侧只有收窄那一条还没进文件。
+- **⚠️ 修冲突时踩到的两个自造坑（已修）**：① 用 `$theirs + CRLF + CRLF + $ours` 拼接时，`theirs` 本身已以 CRLF 结尾，等于多插一个空行 → 条目间出现**两个连续空行**，已归一成一个。② `ours` 段尾与下一条 `2026-12-03（合并）— 合并 beta 到 alpha` 之间缺空行（正则捕获 `$ours` 时把尾随 CRLF 吃掉了）→ 已补。（注意 HEAD 里原本就有两处同类无空行问题，在 `2026-12-02` 的两个条目之前，属**存量**，本次不动。）
+- **验证（规则 26 口径）**：`bytes 1449701 → 1449665`；`ctrl=0 / loneLF=0 / loneCR=0 / bom=False`；行首冲突标记 `<<<<<<< ` / `>>>>>>> ` / `=======` 各 0 处；`2026-12-03` 条目顺序为「plans 合并 → 收窄 → alpha 合并 → （晚）→ （傍晚）→ 加密 ZIP」；新计划文件 `ctrl=0 / loneLF=0 / loneCR=0`、`docs/PLAN.md` 同、新增链接 `Test-Path` = True；`-Task check` 十三条守卫全过。
+- **踩坑（本次新得）**：① **不能用 `$t.Contains('<<<<<<<')` 判定冲突标记残留** —— 本仓的 detail 文档里，历史记录会**内联引用** `<<<<<<<`（如「不能以『文件里没有 `<<<<<<<`』判定已解决」），全仓扫会命中 4 处正文。必须用 `(?m)^<<<<<<< ` 锚行首、且带尾随空格。② 正则捕获冲突块两侧时 `(.*?)\r\n=======` 会**吃掉 ours 的尾随 CRLF**，拼回去时必须自己补，否则与下一条粘连。③ PowerShell 单引号字符串里写字面量 `\r\n` 不会转义，必须用 `[char]13`/`[char]10` 拼。
+
+**2026-12-03（合并）** — 合并 beta 到 plans（引入 v0.5.8 发版后全部实现，冲突仅 docs/PLAN.md）
+
+- **用户指令**：「再帮我处理刚刚新的一次git合并冲突。」（m00197）；两项决策「1c，2a」（m00324）。
+- **规模（历次最大）**：merge-base `37a0f3ec`；`MERGE_HEAD` = `89952438`（beta）；HEAD `18848354`。150+ 文件自动合并 —— 含 `#87` 密码默认值可配置、WinZip AES 写侧（`Utils/ZipWinZipAes.cs` / `ZipWinZipAesRekey.cs` / `ZipEntryAccess.cs`）、`#82` 工具栏图标禁用态、进度窗统计卡底纹与可点过滤卡、`textintegrity` 守卫 + AGENTS.md 规则 26、`*.lscache` 停止入库。
+- **冲突面**：仅 `docs/PLAN.md`（both modified）。实测「工作区去掉冲突块后 = theirs 逐字节一致」⇒ 自动合并没有夹带任何额外改动，冲突只在排期语义。
+- **冲突根因（本次唯一难点，不是文本相邻而是语义）**：`plans` 侧 `bb959153` 把 `#86` 插队阶段插在「网页预览」与 v0.5.9 之间；`beta` 侧 `2026-11-27` 把「网页预览」从「（待定版本号）」升为 **v0.5.10** 并整体移到 v0.5.9 之后，原 v0.5.10/v0.5.11 顺延为 v0.5.11/v0.5.12。⇒ `#86` 的锚点（「网页预览之后」）在 theirs 里已不存在，位置只能人判。
+- **用户决策 1C**：`#86` 整块 15 行放到 **v0.5.12 尾部说明之后、`---` 分隔符与「## B 档」之前**，标题保持「### 阶段（待定版本号）」，不编号（规则 2）。取舍理由：既然「网页预览」已升为 v0.5.10 居前，`#86` 作为同样无版本号的插队项排到 A 档最末，语义上与「待定」一致。
+- **用户决策 2A**：「进度条分段着色」在 theirs 里重复两次（v0.5.9 表旧行 + v0.5.10 表带「2026-11-27 从 v0.5.9 后推至此」的新行，源于 `bedb1944` 加行时忘了删旧行）—— **本次不修**，保持与 beta 一致，留待 beta 上单独一笔。这是 beta 自身遗留，不是合并产生的。
+- **解法**：`theirs[0..199]` + 空行 + `#86` 块 15 行 + `theirs[201..]` = 335 行（theirs 320 + 16）。
+- **验证（规则 26 口径）**：移除 `#86` 块及插入的空行后 = theirs **逐字节一致**；ours 新增 11 行全在、theirs 新增 47 行全在、theirs 删除 33 行无残留（逐个 `-contains` 比对）；工作区 `bom=False` / `loneLF=0` / `loneCR=0` / 结尾 CRLF / 无控制字符 / 无冲突标记；`-Task check` 全绿（版本 `0.5.9` 六处 + 13 条守卫，含新增 `textintegrity`）。
+- **门禁**：`-Task build -Target avalonia` 38.5s 0 警告；`-Task build -Target core` 4.5s 0 警告；`-Task test -Target tests` 47.5s 全绿（2 条存量警告）；`-Task test -Target ui-tests` 84.4s 全绿（35 条存量警告）。
+- **踩坑（本次新得）**：① 判「冲突块以外是否还有差异」不能看 `git status`，要**导出三方后按字节比对** —— 本次正是靠这一条才确认冲突只在 15 行排期；② 用「移除新增块后与 theirs 比对」做**反向验证**，比正向数「新增行都在不在」更能抓出多插入/少删除；③ PowerShell 里 `$st` 直接跟中文冒号会因变量名解析吞掉后续字符（`invalid variable reference`），必须写成 `${st}`。
+
 **2026-12-03（收窄）** — v0.5.9 收窄为「进度窗」单版本，其余 4 项整段顺移至 v0.5.10 及以后
 
 **Purpose**：v0.5.9 阶段收口时复盘「现在 0.5.9 的计划都完成了哪些」，查出名义 5 项、实际只交付 1 项。用户拍板「把剩下的都往后推一个版本，现在这个就已经是 0.5.9 的所有更新」，并选方案 A（整段顺移）而非把 4 项塞进现有 v0.5.10。
@@ -18,6 +43,7 @@
 - **`RELEASE_NOTES.md` v0.5.9 章节**（698 → 2794 字符，11 → 25 行）：按规则 18 格式「`**中文 / English**` 分类小标题 + 每条先中后英、每条一句」。界面 3 对（五档卡片底纹进度 / 列表档可点过滤卡 / 底部合并窄条），修复 3 对（压缩跳过数 / 切档位高度跟随 / 工具栏图标禁用态 / 加密包密码提示）。**严格遵守「同周期内引入并修掉的问题不进修复节」的边界判定经过逐条核对**：进度窗本身是 v0.5.9 新增 ⇒ 其内部问题的修复不算「修复」；但「切档位高度不跟随」的缺陷在 `v0.5.8` tag 里就存在（`86e5b4a4` 引入的 `UpdateDynamicMinHeight` 用了 `RootGrid.DesiredSize.Height`，被窗口高度约束），用户拿得到带缺陷的 v0.5.8 ⇒ 计入修复节；「工具栏图标禁用态」同理（v0.5.8 的 `App.axaml` 里 `:disabled PathIcon` 命中 0 处）；「加密包密码提示」的归一化把原来的 `CryptographicException` 换成了 `InvalidFormatException`，但用户看到的变化只是偶发抛底层错误变成稳定提示「密码错误」，属可感知差异 ⇒ 计入。
 - **验证**：`docs/PLAN.md` 控制字符 0 / loneLF 0 / loneCR 0 / 无 BOM（与 HEAD 一致）、325 行；`docs/PROGRESS.md` 与 `docs/progress-avalonia-detail.md` 同样四项全过；`RELEASE_NOTES.md` 同理；`.omo/plans/未开始/` 三个文件编码同过、`../已完成/progress-stats-card-fill.md` 链接 `Test-Path` = True；`-Task check` 十三条守卫全过。
 - **踩坑**：①`edit` 工具改成英文文本后，第一次替换的锚点因为 `RELEASE_NOTES.md` 的段落结构与我记忆不同而失败（错误提示「old_string was not found」），改为从文件末尾已确认的英文行往上挂锚点才成功。②`Patch-File` 必须在 `WriteAllText` 前做「锚点唯一性」与「非空」双检 —— 这是规则 26 第 ② 步的具体化，本轮 4 个文件全部走这个函数、零返工。③`[regex]::Escape($old)` 算出现次数时，`$old` 里含 CRLF 也要先 Escape 再加 `-split`，否则锚点里若有正则元字符（本轮 `## MantisZip.UI.Avalonia（主力版）` 含全角括号，不转义会被当字符类）会误判唯一性。
+
 **2026-12-03（合并）** — 合并 beta 到 alpha（2 笔：工具栏图标禁用态 issue #82）
 
 **Purpose**：`origin/beta` 在 v0.5.8 发版后补了两笔（`14a63744` 主体 + `4b6483ab` 计数订正），回流到 alpha。
@@ -994,6 +1020,16 @@
   - **issue 梳理**：报告人吐槽的「选择器 Ctrl+A 后还要点添加所选」一线已由 2026-11-03 `checkbox-mode-consistency`（36da1ca）解决（Ctrl+A 全选后点组内任一行复选框整组打勾、右键「勾选所有可见项」），issue 回复闭环由 maintainer 自行处理；残留的是「唯一根目录」功能本体。
   - **计划落地**：`.omo/plans/未开始/compress-extract-root-mode.md`（10–16h，B 档），用户逐项定稿 7 条决策：压缩设置窗三态选项（原样 / 去目录本身[仅单目录源，否则置灰] / 套唯一根目录[Separate 置灰，根名输入框默认包文件名可改]）+ 解压设置窗「去掉压缩包顶层目录」开关（无唯一根置灰、判定复用智能解压、策略挂 `ExtractPathResolver` 单一事实源）；默认值与其它压缩/解压设置一致——设置窗载入默认不回写、设置窗口改默认；先结构调整后 Filter/Plan 白名单的叠序硬约束；首版仅 GUI（CLI 后补）。`docs/PLAN.md` B 档表同步加行。
   - **原型**：`docs/prototypes/compress-extract-root-mode.html`——控制台（源场景 / 输出模式 / 示例包 / 保留完整路径开关）+ 压缩解压两窗口 mock（三态组 + 根名字段 + 两条置灰门 + 包内/目标目录实时预览树）+ 主设置窗口默认值落点 mock + 决策对照表；headless 浏览器跑通全部场景（置灰门、散装自动回关、包名联动根名、三态预览计算）无 JS 报错。
+
+**2026-11-13** — 计划：输入控件可编辑态视觉区分（issue #86）
+  - **新计划**：`.omo/plans/未开始/input-control-surface.md`（6-9h 主体 + 2-4h 守卫与死代码清理），已按规则 1 登记进 `docs/PLAN.md`（A 档「阶段（待定版本号）」小节，排在 v0.5.8 之前）。产品代码落 `alpha`。
+  - **实测推翻 issue 措辞**：issue 说「颜色接近」，本机像素实测是**五态同一值**——TextBox 可编辑 / 禁用 / 只读 / 悬停 / 焦点在浅色全为 `#F5F5F5`、深色全为 `#1E1E1E`，NumericUpDown 同样。故验收口径按「四态须一眼可辨」定，而非「拉开一点色差」。
+  - **根因（视觉树 + 像素双证）**：`src/MantisZip.UI.Avalonia/App.axaml:353` 的全局 `Style Selector="ScrollViewer"` 把 `Background` 设成 `ThemeWindowBgBrush`，命中 TextBox / NumericUpDown / AutoCompleteBox / MaskedTextBox 模板内部的 `ScrollViewer#PART_ScrollViewer`，涂在真正画底色的 `Border#PART_BorderElement` 之上；Fluent 的 `TextControlBackgroundDisabled` 又涂在更内层的无名 `Border`，同样被盖住。连带后果：`App.axaml:67-70` 那条本意给输入框设底色的样式**从上线起就没生效过**。
+  - **修法（配方逐项实测）**：一条 `TextBox /template/ ScrollViewer { Background=Transparent }` 同时修好五类输入控件（含 `PasswordChar` 密码框）；新增 4 个主题键 `ThemeInputBgBrush` / `ThemeInputBorderBrush` / `ThemeInputHoverBgBrush` / `ThemeInputDisabledBgBrush`；浅色阶梯整体压暗一档（窗 `#F5F5F5→#EFEFEF`、头 `#F0F0F0→#EAEAEA`、卡 `#FFFFFF→#F7F7F7`），使「输入 vs 卡片」由 1.00 提到 1.07、输入边框对比度达 WCAG 1.4.11 的 3:1（`#8C8C8C` vs `#F7F7F7` = 3.14）。深色阶梯**不动**（现状 1.13 / 3.57 已达标，只把输入底 `#2A2A2A→#2E2E2E`）。
+  - **三条被实测否掉的弯路**（记入计划 §2.4 以免重走）：删全局 ScrollViewer 样式不可行（37 处容器靠它上色）；逐控件设 `Background` 对 TextBox / NumericUpDown **完全无效**（模板不读该属性）；`:readonly` 伪类在 Avalonia 12 **不设置**（`Classes` 为空数组），故内联只读框只能显式挂新增的 `Classes="flush"`（已定位 9 处）。
+  - **CI 边界（实测）**：测试工程的 `TestAppBuilder` 用 `AppBuilder.Configure<Application>()`，加载不到产品 `App.axaml` 的 `Styles`（`AvaloniaXamlLoader.Load(App.axaml)` 返回 `Styles.Count = 0`；`new App()` + `Load(instance)` 抛 `XamlLoadException: No precompiled XAML`）⇒ **像素断言进不了 CI**，改为「主题字典契约测试」（可直接 `AvaloniaXamlLoader.Load` 两份主题，138 键，`TryGetResource` 可读）+ 静态守卫 `inputbg`，像素核对走探针手跑留档。
+  - **存量债**：全仓给输入控件显式设 `Background` 共 62 处（TextBox 37 / ComboBox 17 / NumericUpDown 7 / AutoCompleteBox 1）；其中 TextBox 与 NumericUpDown 的 44 处是上面那条实测结论下的**死代码**，守卫上线前须先删或进豁免表。
+  - **关联**：`ThemeSurfaceBgBrush` 200 处引用、`ThemeWindowBgBrush` 104 处、`ThemeHeaderBgBrush` 23 处——改这三个键即全应用一起变，正是 issue 要的「一处修改」。硬编码白 27 处中唯一会被压梯伤到的是 `Views/PreviewPanel.axaml:589` 的 PPTX 幻灯片画布，**保持纯白不动**（纸面语义）。
 
 **2026-11-09** — 合并：`beta` → `plans`（v0.5.6 显示层改进与除错工作回流）
   - **方式**：`git merge beta`；冲突 3 个文件且全为文档（`RELEASE_NOTES.md` / `docs/PROGRESS.md` / `docs/progress-avalonia-detail.md`），产品代码与三份 `strings.*.json` 自动合并、无冲突。
