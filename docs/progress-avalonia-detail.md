@@ -12,8 +12,9 @@
 - **关键设计点（这也是本计划的主要工时）**：`Views/MainWindow.axaml.cs:905-936` 的 `CaptureColumnStates()` 里 `Visible = col.IsVisible` **一个 bool 同时充当「用户偏好」与「当前生效值」**（`Models/WindowStateManager.cs:132` 的 `ColumnStateDto` 也只有 `ColumnId/Width/Visible/DisplayIndex`）。直接做自动隐藏会在关窗时把系统写的 `false` 落盘，用户「我在 zip 里手动关掉某列」的偏好就被格式切换永久污染。⇒ 方案定「偏好 / 生效值分离」：`ColumnStateDto` 加 `bool? UserVisible`（旧 JSON 用 `UserVisible ??= Visible` 回退），只有列头右键菜单的点击写偏好，格式切换只重算生效值。
 - **其他定案**：判定**按格式不按条目**（同包混合加密条目必须逐条显示，那正是 #90 的价值）；开关放**视图菜单**（与「数据条」同区，仓库惯例是「浏览时随时切的进视图菜单、设一次不动的进设置窗」）、默认**开**；不支持的列在列头菜单里**不出现**而非置灰；卡片行（Tile/Content 四行 × 2 布局）同步跟随。
 - **交付**：新增 [`.omo/plans/未开始/format-aware-column-visibility.md`](../.omo/plans/未开始/format-aware-column-visibility.md)（约 430 行，10 项实现清单，估 6–8h）；`docs/PLAN.md` B 档追加一行。**未改任何产品代码**。
-- **同时完成的前置计划**：同批整理 [`.omo/plans/未开始/archive-encryption-method-column.md`](../.omo/plans/未开始/archive-encryption-method-column.md)（issue #90 本体，14–18h，2026-11-27 定稿）并在 `docs/PLAN.md` 补登一行。
-- **待用户拍板的剩余问题**：「条目信息扩展」（CRC32 / ZIP 条目注释 / ZIP 文件名编码，实测均可得，+3~4h）是并进 #90 还是另立计划——用户尚未表态，故计划文档暂未改动。
+- **同时完成的前置计划**：同批整理 [`.omo/plans/未开始/archive-encryption-method-column.md`](../.omo/plans/未开始/archive-encryption-method-column.md)（issue #90 本体，2026-11-27 定稿）并在 `docs/PLAN.md` 补登一行。
+- **条目信息扩展三项已并入 #90（2026-12-03 定案）**：用户就「CRC32 / ZIP 条目注释 / ZIP 文件名编码」三问拍板「并进 #90 计划」、就「两份计划是否合并」拍板「保持两份」。三项与加密方式/压缩方法共用**同一次中央目录解析**（注释现在被 `ZipBinaryRewriter.cs:246` 的 `/* skip file comment */` 丢弃、文件名编码可由 `CdEntry.Flags` bit11 判定、`ArchiveItem.Crc32` 在 Core 两侧本就已填值只是 UI 零消费者），故拆开反而会导致 `ZipEntryMethodReader` 被两次改造。⇒ #90 计划从「2 列」扩为「5 列 + 2 卡片行」，工时 14–18h → **17–22h**；`docs/PLAN.md` 对应行同步。诊断型三列**只进详情列不进卡片**（卡片是「一眼扫过」场景，长注释会被省略号截断）。
+- **计划文档自查精修**：逐条核对 48 处 `文件:行` 引用，修正 2 处行号（`MainWindowViewModel.cs` 的 `[RelayCommand]` 在 `:2311`、方法体从 `:2312` 起；`ColumnStateDto` 是 `public sealed class` 而非私有嵌套类），并把三处方案细化——`ColumnAvailability` 拆成 `IsSupported` / `SupportsCompressedSize` / `SupportsEntryMethods` 三个具名方法（要求 `GetCompressedSizeAvailable` 收口成单一实现，否则加格式必然漂移）、列显隐偏好改动改走**事件回调**（`ArchiveContentView` 拿不到 `MainWindow` 私有状态，范式抄既有 `CardHeaderSortRequested`）、`ApplyColumnVisibility()` 从 VM 读开关与格式（`MainWindow` 全类不持有 `AppSettings`，`:1317` 注释明确「`AppSettings.Load()` 每次读磁盘，不在此调用」）。
 
 **2026-11-26** — 合并 alpha 到 plans（首次把真实代码并入计划分支）
 
