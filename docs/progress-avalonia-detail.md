@@ -5,6 +5,16 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-03** — 计划立项：条目信息列（加密方式 #90 / 按格式自动隐藏不可用列）
+
+- **用户指令**（原文）：「我注意到很多信息是针对不同格式的，那么是不是要加上『不可用的信息列自动隐藏』功能比较好？」，随后逐项拍板「1视图菜单。2默认开。3不出现。」
+- **起因**：讨论 issue #90（[详情列显示加密方式](https://github.com/mantis3d/MantisZip/issues/90)）时发现不同条目信息对不同格式意义不同——加密方式只在 ZIP/7z/RAR 有值，压缩后大小只在 ZIP/ISO/`.tar` 有值；现状是所有列常驻，用户点开 `.tar` 会看到整列空白。
+- **关键设计点（这也是本计划的主要工时）**：`Views/MainWindow.axaml.cs:905-936` 的 `CaptureColumnStates()` 里 `Visible = col.IsVisible` **一个 bool 同时充当「用户偏好」与「当前生效值」**（`Models/WindowStateManager.cs:132` 的 `ColumnStateDto` 也只有 `ColumnId/Width/Visible/DisplayIndex`）。直接做自动隐藏会在关窗时把系统写的 `false` 落盘，用户「我在 zip 里手动关掉某列」的偏好就被格式切换永久污染。⇒ 方案定「偏好 / 生效值分离」：`ColumnStateDto` 加 `bool? UserVisible`（旧 JSON 用 `UserVisible ??= Visible` 回退），只有列头右键菜单的点击写偏好，格式切换只重算生效值。
+- **其他定案**：判定**按格式不按条目**（同包混合加密条目必须逐条显示，那正是 #90 的价值）；开关放**视图菜单**（与「数据条」同区，仓库惯例是「浏览时随时切的进视图菜单、设一次不动的进设置窗」）、默认**开**；不支持的列在列头菜单里**不出现**而非置灰；卡片行（Tile/Content 四行 × 2 布局）同步跟随。
+- **交付**：新增 [`.omo/plans/未开始/format-aware-column-visibility.md`](../.omo/plans/未开始/format-aware-column-visibility.md)（约 430 行，10 项实现清单，估 6–8h）；`docs/PLAN.md` B 档追加一行。**未改任何产品代码**。
+- **同时完成的前置计划**：同批整理 [`.omo/plans/未开始/archive-encryption-method-column.md`](../.omo/plans/未开始/archive-encryption-method-column.md)（issue #90 本体，14–18h，2026-11-27 定稿）并在 `docs/PLAN.md` 补登一行。
+- **待用户拍板的剩余问题**：「条目信息扩展」（CRC32 / ZIP 条目注释 / ZIP 文件名编码，实测均可得，+3~4h）是并进 #90 还是另立计划——用户尚未表态，故计划文档暂未改动。
+
 **2026-11-26** — 合并 alpha 到 plans（首次把真实代码并入计划分支）
 
 - **用户指令**：「不用补，你再帮我处理这个合并冲突」——指「四条功能从未进 RELEASE_NOTES」不回补，转而处理 `plans` 分支遗留的合并。

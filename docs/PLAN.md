@@ -3,7 +3,7 @@
 > 未来待开发功能规划。已实现的功能见 [docs/PROGRESS.md](PROGRESS.md)，技术架构见 [docs/ARCHITECTURE.md](ARCHITECTURE.md)，每项计划的完整设计见 `.omo/plans/`。
 
 **项目状态**: 🟢 开发中  
-**最后更新**: 2026-11-26  
+**最后更新**: 2026-12-03  
 **当前版本**: 0.5.8
 
 
@@ -209,6 +209,8 @@
 | 元数据显示位置可选（侧边面板 / 正文区） | [metadata-display-location.md](.omo/plans/未开始/metadata-display-location.md) | 🟢低 | 6-8h | 📋 2026-10-31 用户讨论后定案、待启动。exe 预览正文区只有条目名标题、大片空白，信息全在右侧面板；按类型加「显示位置」，选正文区时「程序信息」搬到正文区竖排渲染、面板只留「文件信息」。**只对没有其它正文内容的格式开放**（当前仅 `pe`），默认侧边面板、老配置不动 |
 | 解压时同时解开内层压缩包（递归嵌套解压） | [nested-archive-extract.md](.omo/plans/未开始/nested-archive-extract.md) | 🟡中 | 16-22h | 📋 2026-11-05 用户逐项定稿、待排期。内层包解到同名子目录（原包保留）、递归可配深度默认 3（1-10）、只认 `.zip/.7z/.rar/.tar/.gz/.tgz/.tar.gz` 白名单（不做魔数，避开 Office/EPUB）、密码走外层→密码库→弹一次窗、冲突沿用本次策略（`ask` 也弹）、失败跳过并汇总、**5 处入口全覆盖**（对话框 / 三条原地解压 / 拖拽 / CLI）、深度 + 500 包 / 100GB 双硬上限。新增独立 `NestedExtractRunner` + Core 策略/扫描器，不改引擎契约
 | Winget 发布 | [winget-publishing.md](.omo/plans/未开始/winget-publishing.md) | 🟢低 | 1-2h | 发布到 Windows Package Manager 社区仓库；首次手动提交后 CI 自动化。公开用户的分发入口，1-2h 的性价比极高。**2026-11-26 从历史恢复**：2026-11 那次「A 档改为按版本阶段交付」的重排（`ef833898`）把它从表里丢了，计划文件本身完好（0/6） |
+| 条目信息列：按格式自动隐藏不可用列 | [format-aware-column-visibility.md](.omo/plans/未开始/format-aware-column-visibility.md) | 🟡中 | 6-8h | 📋 2026-12-03 用户逐项定案、待排期。**基础设施型**：把 `window.json` 里「用户偏好」与「生效值」拆开（现在 `ColumnStateDto.Visible` 一个 bool 兼任两者，直接自动隐藏会在关窗时污染用户偏好），加视图菜单开关（默认开），不支持的列从列头右键菜单**消失**（不置灰）。判定**按格式不按条目**（同包混合加密条目必须逐条显示，那是 #90 的价值）。`.7z`/`.tar`/`.gz` 隐藏「压缩后大小」「压缩率」，Tar/GZip/ISO 隐藏「加密方式」「压缩方法」。卡片行同步跟随。**建议先于 #90 落地**，之后每加一列都受益 |
+| 条目列显示加密方式 / 压缩方法（issue #90） | [archive-encryption-method-column.md](.omo/plans/未开始/archive-encryption-method-column.md) | 🟡中 | 14-18h | 📋 2026-11-27 用户选「完整」方案、待排期。详情新增「加密方式」「压缩方法」两列（默认隐藏）+ Tile/Content 卡片各两行（默认关）。**信息是条目级的**（已实测同包可并存 AES-256 / ZipCrypto / 明文）。ZIP 自解析中央目录 `flags` bit0 + extra `0x9901` 取 AES-128/192/256（SharpCompress 拿不到强度）；7z/RAR 用 `ArchiveFileInfo.Method`，7z AES 恒 256、RAR 按包版本推（RAR4→AES-128、RAR5→AES-256）。Tar/GZip/ISO 留空；加密文件头的包保持既有「列不出条目」行为 |
 
 
 ---
