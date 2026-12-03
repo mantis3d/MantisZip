@@ -6,6 +6,30 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-03（晚）** — 新增 `textintegrity` 守卫 + AGENTS.md 规则 26
+
+**Purpose**：同一个坑（PowerShell 双引号串把反引号当转义符，写出 BEL / 退格 / NUL 等控制字节）已经踩了三次 —— `docs/PLAN.md` 的 ESC、`docs/PROGRESS.md` 10-22 那行的 5 个字符（在 HEAD 里躺了一个多月）、`.omo/` 归档笔记 15 处。用户问「写进 AGENTS.md 会不会避免以后再踩」，结论是「有用但不够」，因此按「机器守卫 + 操作规程」两层落地。
+
+**为什么文档不够**：`docs/progress-avalonia-detail.md` 在 2026-12-01 已经逐字写出过这个坑和正确做法（单引号 here-string），之后仍第三次复现。原因有三 —— ① 失败静默：控制字符不破坏 Markdown 渲染，`.cs` 照常编译，测试全绿；② 写坏那一刻不可见：反引号加 b 被吃成退格后文本显示少一个字符，看起来像自己打错字；③ 按 `AGENTS.md` 的自我约定，这类历史踩坑该归 `docs/ARCHITECTURE.md` 的「开发约束与历史踩坑」，而那文件不是每次 session 必读的。
+
+**守卫实现**（`scripts/verify-repo.ps1`）：
+- 常量 `$CTRLCHAR_SCAN_FILES = @('AGENTS.md','CLAUDE.md','docs/MAINTENANCE.md')`、`$CTRLCHAR_SCAN_SKIP_DIRS`、`$RE_CONTROL_CHAR = [regex]::new('[\x00-\x08\x0B\x0C\x0E-\x1F]')`
+- `Test-GuardTextIntegrity`：固定文件 + `docs/` 与 `.omo/` 下递归 `*.md`（实测 270 个）。`ReadAllBytes` 长度为 0 即报「是 0 字节 —— 很可能是 WriteAllText 在替换表达式抛错后被调用，整份内容已丢失」；命中控制字符则逐行定位并报 `文件:行` + 码位
+- 注册为**第一条**守卫（`Test-GuardKeyBindings` 之前），`-Task guards` 从 12 项变 13 项
+
+**覆盖边界（要说清，否则半年后有人以为它兜住了一切）**：不扫 `.cs` / `.axaml`（反引号在那里本就非法，扫了只误报）、不扫 `.ps1`（反引号是**合法**转义符）、不扫 `tests/corpus/`（58 个二进制语料天然含控制字符，只能靠扩展名白名单挡）。查不出的：为什么坏的、反引号后跟非字母时两字符一起消失（不留控制字符）、语义层面的文字错误。
+
+**成本**：扫 270 个 `.md` 约 260ms，`-Task check` 从 16.4s 增到约 16.7s（+1.6%）。对比方案：`rg` 扫同类范围 621ms，逐字节 PowerShell 循环 44.6s（太慢，弃用）。
+
+**AGENTS.md 规则 26**「先验证再落盘」四步：① 含反引号的文本只用单引号 here-string 或 `write` 工具直接写文件（双引号里反引号加 a 是 BEL、加 b 是退格、加 0 是 NUL、加 r 是 CR、加 f 是换页）；② `WriteAllText` 前确认内容非空 —— `-replace` 后只能跟两个元素、`.Replace()` 参数类型不匹配都会抛错，而错误被吞掉后仍会执行写入，把整份文档写成 0 字节；③ 写后按字节复验控制字符 / 行尾 / BOM（`edit` 工具会抹掉 BOM）；④ 判「到底改了什么」要拿 HEAD blob 做字节级比对，`git diff` 的整文件重写与先 `git show` 再 `-join` 得到的假差异都会骗人。
+
+**红绿验证**：注入含控制字符 0x07 的 `.omo/__guard_probe_ctrl.md`（40 字节）→ `ok=False`，精准报 `.omo/__guard_probe_ctrl.md:2 含控制字符 0x07`；注入 0 字节 `.omo/__guard_probe_empty.md` → 报「是 0 字节」；两者删除后 `ok=True files=270`。`-Task check` 13 项全过。
+
+**踩坑**：
+- 守卫文案里写「0x07」这类码位时，`$codes` 必须用 `'{0:X2}' -f $byte` 拼，不能把字节直接插进字符串（会写出真正的控制字符，守卫的检测真值表就自相矛盾了）。
+- 同一批改 `AGENTS.md` 与 `docs/MAINTENANCE.md` 的守卫条数必须同步：`agentsdoc` 守卫会核对「正文写十二条 vs 实际 13 项」，只改一处必然红。
+---
+
 **2026-12-03（傍晚）** — `.omo/` 归档笔记控制字符清扫（15 处）
 
 **Purpose**：上一轮修掉 `docs/PROGRESS.md` 的 5 个控制字符后，全仓复扫发现 `.omo/` 下 4 个归档笔记还有同类残留 15 处（`split-compress.md` 10 + 2 孤立 CR、`nuget-dependency-upgrade/learnings.md` 3、`compress-service-unify/learnings.md` 1、`sevenzip-solid-extract-batch.md` 1）。用户拍板「扫掉吧」。
