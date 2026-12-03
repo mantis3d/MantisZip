@@ -225,6 +225,7 @@
 | 元数据显示位置可选（侧边面板 / 正文区） | [metadata-display-location.md](.omo/plans/未开始/metadata-display-location.md) | 🟢低 | 6-8h | 📋 2026-10-31 用户讨论后定案、待启动。exe 预览正文区只有条目名标题、大片空白，信息全在右侧面板；按类型加「显示位置」，选正文区时「程序信息」搬到正文区竖排渲染、面板只留「文件信息」。**只对没有其它正文内容的格式开放**（当前仅 `pe`），默认侧边面板、老配置不动 |
 | 解压时同时解开内层压缩包（递归嵌套解压） | [nested-archive-extract.md](.omo/plans/未开始/nested-archive-extract.md) | 🟡中 | 16-22h | 📋 2026-11-05 用户逐项定稿、待排期。内层包解到同名子目录（原包保留）、递归可配深度默认 3（1-10）、只认 `.zip/.7z/.rar/.tar/.gz/.tgz/.tar.gz` 白名单（不做魔数，避开 Office/EPUB）、密码走外层→密码库→弹一次窗、冲突沿用本次策略（`ask` 也弹）、失败跳过并汇总、**5 处入口全覆盖**（对话框 / 三条原地解压 / 拖拽 / CLI）、深度 + 500 包 / 100GB 双硬上限。新增独立 `NestedExtractRunner` + Core 策略/扫描器，不改引擎契约
 | Winget 发布 | [winget-publishing.md](.omo/plans/未开始/winget-publishing.md) | 🟢低 | 1-2h | 发布到 Windows Package Manager 社区仓库；首次手动提交后 CI 自动化。公开用户的分发入口，1-2h 的性价比极高。**2026-11-26 从历史恢复**：2026-11 那次「A 档改为按版本阶段交付」的重排（`ef833898`）把它从表里丢了，计划文件本身完好（0/6） |
+| 工具栏图标禁用态（按钮变灰时图标一起变淡） | [toolbar-icon-disabled-state.md](.omo/plans/进行中/toolbar-icon-disabled-state.md) | 🟢低 | 1-2h | 📋 2026-12-03 主体已随 `beta` 落地（`App.axaml` 的 `Button:disabled PathIcon` / `ToggleButton:disabled PathIcon`，Opacity 0.38）。issue #82 第 2 条。**为什么用 Opacity 不用 Foreground**：全仓 256 个 `PathIcon` 里有 226 个内联了 Foreground（LocalValue 压过 Style setter），且 `icon-theme-infra` 的彩色描线图标会被统一前景色涂平。剩：实机 GUI 验收 + 图标包落地后回归
 
 
 ---

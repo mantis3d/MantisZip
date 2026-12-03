@@ -6,6 +6,24 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-03（合并）** — 合并 beta 到 alpha（2 笔：工具栏图标禁用态 issue #82）
+
+**Purpose**：`origin/beta` 在 v0.5.8 发版后补了两笔（`14a63744` 主体 + `4b6483ab` 计数订正），回流到 alpha。
+
+**并入内容**：见上一条 `2026-12-03 — 工具栏图标禁用态` 的完整记录（beta 侧已写）。核心是「`App.axaml` 加 `Button:disabled PathIcon` / `ToggleButton:disabled PathIcon` 的 `Opacity=0.38`」，以及把「约 150 个 PathIcon 内联 Foreground」订正为「256 个里 226 个」。
+
+**冲突解法**（2 个文档，源码零冲突）：
+- `docs/PLAN.md` B 档表格：两侧各加了一行（alpha 加「Winget 发布」、beta 加「工具栏图标禁用态」），**两侧都留**，按登记先后排列 —— Winget 在前（`2026-11-26` 恢复）、工具栏图标在后（`2026-12-03`）。
+- `docs/progress-avalonia-detail.md`：两侧都在 `## MantisZip.UI.Avalonia（主力版）` 标题下新增条目，**两侧都留**，按「同一日期多条从晚到早」排 —— alpha 的 `**2026-12-03（晚）**`（textintegrity 守卫）在前、beta 的 `**2026-12-03**`（工具栏图标）在后。
+
+**验证**：`-Task build -Target avalonia -c Release` 0 警告（28.0s）；`-Task test -Target ui-tests -c Release` 全绿（62.0s）；`-Task check` 版本 0.5.9 六处 + 三语 1584 key + **13 项守卫全过**（含本轮新加的 `textintegrity`）。
+
+**踩坑**：
+- 用 `git merge --no-commit --no-ff` 先看冲突面再动手：本次先跑 `git diff --name-only $mergeBase alpha` 与 `... origin/beta` 求交集，预判出「只有 2 个文档会冲突、源码零冲突」，避免盲目 merge 后才发现。
+- 解决 `docs/progress-avalonia-detail.md` 的冲突块时不能用 `edit` 工具（冲突块 140+ 行、跨多个空行，`old_string` 难以精确匹配）⇒ 用正则 `(?s)<<<<<<< HEAD\r\n(.*?)\r\n=======\r\n(.*?)\r\n>>>>>>> origin/beta` 整体捕获两侧，拼接后替换，再断言「残留标记数 == 0 / 控制字符 == 0 / loneLF == 0 / BOM 不变」。
+- `git status` 在冲突解决、尚未 `git add` 时仍显示 `UU`，**不能以「文件里没有 `<<<<<<<`」判定已解决** —— 必须看 `git diff --name-only --diff-filter=U` 是否为空。
+---
+
 **2026-12-03（晚）** — 新增 `textintegrity` 守卫 + AGENTS.md 规则 26
 
 **Purpose**：同一个坑（PowerShell 双引号串把反引号当转义符，写出 BEL / 退格 / NUL 等控制字节）已经踩了三次 —— `docs/PLAN.md` 的 ESC、`docs/PROGRESS.md` 10-22 那行的 5 个字符（在 HEAD 里躺了一个多月）、`.omo/` 归档笔记 15 处。用户问「写进 AGENTS.md 会不会避免以后再踩」，结论是「有用但不够」，因此按「机器守卫 + 操作规程」两层落地。
@@ -146,6 +164,20 @@
 - **20 个 `SizeToContent="Height"` 窗口里除 `ProgressWindow` 外没有任何一处动态写 `MinHeight`**（`MinHeight =` / `.Height =` / `MaxHeight =` 全仓 19 处的其余命中都是分栏 `RowDefinitions[n].Height`、`WindowStateManager` 的窗口尺寸恢复、`WindowPlacement.Apply` 的 `Math.Max(saved, MinWidth/MinHeight)`、`CompressSettingsWindow` 的 `MaxHeight = 屏幕高 × 0.9`、`ProgressWindow` 的 `BatchFileList.MaxHeight` —— 都与「内容自然高度」无关）。
 - **顺带修掉两处过期注释**（代码已改、注释还写着旧机制）：`Dialogs/ProgressWindow.axaml:3` 文件头「`LayoutUpdated` 动态设置为…」→ 改成「在内容高度变化时重算『内容自然高度 + 窗口 chrome』…（⚠️ 不要挂 `LayoutUpdated`）」；`Dialogs/ProgressWindow.axaml.cs:227` 的 `_minHeightUpdateQueued` 摘要「`LayoutUpdated` 高频触发」→「同一帧内多个触发源只算一次，避免重复测量」。
 - **验证**：`-Task build -Target avalonia` 0 错误 / `-Task test -Target ui-tests` 全绿 / `-Task check` 12 项守卫全过。纯注释改动，无行为变化。
+
+**2026-12-03** — 工具栏图标禁用态：按钮变灰时图标一起变淡（issue #82 第 2 条）
+
+- **起因**（m00301 → m00330）：用户反馈「现在图标是黑色，靠灰色背景标记禁用；有些软件是彩色描线图标，靠图标本身变灰，改成那样会不会更好」。核查后发现现状比反馈的更糟：**不是「灰背景 + 黑图标」，而是「背景根本没变 + 图标纯黑」**。未打开压缩包时工具栏 9 个按钮被硬禁用，但只有 label 文字走了 Fluent 的 `ButtonForegroundDisabled`（`ThemeTextSecondary` #666）；`ToolbarButton` 的背景是 `ThemeHeaderBgBrush`（禁用态不变），22px 图标被 `App.axaml` 的 `PathIcon.ToolbarButtonIcon` 钉成 `ThemeTextPrimaryBrush` #1A1A1A —— 视觉主体纹丝不动。
+- **根因有两层，只看到第一层会误判**：① `App.axaml` 全仓**没有任何 `PathIcon` 或 `Button` 的 `:disabled` 样式**（唯一的 `:disabled` 出现在 `TextBox` 选择器上）。② 更要命：**全仓 256 个 `PathIcon` 里有 226 个在元素上内联了 `Foreground`**（多为 `{DynamicResource ThemeTextPrimaryBrush}`），那是 LocalValue，优先级**高于任何 Style setter**。所以「再加一条 `:disabled { Foreground: 灰色 }`」只能救顶部工具栏那 12 个靠样式上色的图标，其余一律不响应 —— 这条决定了修法不能走「改前景色」。
+- **修法：用 `Opacity` 不用 `Foreground`**（`src/MantisZip.UI.Avalonia/App.axaml`，紧跟 `ToggleButton:checked:pressed` 之后）：`Button:disabled PathIcon, ToggleButton:disabled PathIcon` → `Opacity=0.38`。三条理由：① 不被内联 Foreground 覆盖，226 处一行都不用改；② 对 `.omo/plans/未开始/icon-theme-infra.md` 的彩色描线图标前向兼容（图标自带语义色时，统一前景色覆盖会把它涂平，而 Opacity 对任何配色都成立）；③ 挂两个选择器一处修改全应用生效。
+- **`ToggleButton` 必须单独写**：它不是 `Button` 的子类（两者都继承 `ButtonBase`），选择器不自动覆盖 —— 漏写就有一半工具栏图标（筛选、预览两个开关）不响应。
+- **⚠ 定义顺序陷阱**：必须写在 `ToggleButton:checked PathIcon { Foreground: White }` **之后**。Avalonia 无 CSS specificity，同名属性按定义顺序后者覆盖前者；写在前面的话，「禁用 + 选中」的 ToggleButton 图标会被后面的 White 盖回来。
+- **文字同步降一档**：`Button:disabled TextBlock.ToolbarButtonLabel, ToggleButton:disabled TextBlock.ToolbarButtonLabel` → `Opacity=0.38`。不加这条的话同一排里「图标淡了、文字只是稍微变灰」像两种禁用语言。
+- **0.38 不是拍脑袋**：浅色 `#1A1A1A`@38% on `#F0F0F0` ≈ `#A0A0A0` = `ThemeTextDisabled`；深色 `#E0E0E0`@38% on `#2A2A2A` ≈ `#6E6E6E` = 深色 `ThemeTextDisabled`。两档都自然对齐既有语义色。
+- **顺带记录的死配置**：`Themes/ThemeLight.axaml:145` 与 `Themes/ThemeDark.axaml:145` 都定义了 `ButtonForegroundDisabled`，但**全仓零消费者**（Fluent 模板用的是自己的 `ButtonForegroundDisabled` 资源，这两个自定义键没人引用）。本次未动，留作图标包体系或主题清理时一并处理。
+- **测试**：`tests/MantisZip.UI.Avalonia.Tests/ToolbarIconDisabledAppearanceTests.cs`（3 例）—— ① 源码级：禁用态样式必须声明在 `ToggleButton:checked PathIcon` 之后且用 `Opacity` 而非 `Foreground`；② 运行期：`Button` 禁用图标 `Opacity < 1`，渲染后最暗像素亮度 ≥ 110（正常态 ≤ 80），两者亮度差 ≥ 50；③ `ToggleButton` 同样生效。**必须写像素断言**：无头宿主默认不加载 `App.axaml` 的全局样式（规则 25），不把真实样式搬进来测试一率绿。测试把样式从新建的 `App` 上摘下来挂到自己的 `Window.Styles`，不污染进程级单例。
+- **验证**：定向 3 例先红后绿（改前报「透明度 (1) 没有低于正常态 (1)」）；全量 ui-tests **1092 通过 / 0 失败 / 3 跳过**；`-Task check` 版本 0.5.8 六处一致 + 三语 1565 key + 12 项守卫全绿。
+- **计划**：新建 `.omo/plans/进行中/toolbar-icon-disabled-state.md`，同步 `docs/PLAN.md` B 档（🟢低 / 1-2h）。剩实机 GUI 验收 + 图标包落地后回归。
 
 **2026-12-01** — issue #94 修复：静态右键菜单多选压缩时部分文件被静默丢弃
 
