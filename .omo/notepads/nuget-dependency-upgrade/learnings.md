@@ -118,8 +118,8 @@
 | IEntry.Size | long (Int64) | ✅ | Direct assignment to ArchiveItem.Size (long) |
 | IEntry.CompressedSize | long (Int64) | ✅ | Direct assignment to ArchiveItem.CompressedSize (long) |
 | IEntry.LastModifiedTime | DateTime? | ✅ | Nullable, code uses ?? DateTime.MinValue pattern |
-| IEntry.IsDirectory | ool (Boolean) | ✅ | Direct assignment to ArchiveItem.IsDirectory (bool) |
-| IEntry.IsEncrypted | ool (Boolean) | ✅ | Direct assignment to ArchiveItem.IsEncrypted (bool) |
+| IEntry.IsDirectory | `bool (Boolean) | ✅ | Direct assignment to ArchiveItem.IsDirectory (bool) |
+| IEntry.IsEncrypted | `bool (Boolean) | ✅ | Direct assignment to ArchiveItem.IsEncrypted (bool) |
 | IEntry.Crc | long (Int64) | ✅ | Code uses (int)(entry.Crc & 0xFFFFFFFF) - valid truncation |
 | IEntry.Key | string | ✅ | Direct assignment to ArchiveItem.Name (string) |
 
@@ -153,7 +153,7 @@
 Created test project with SharpCompress 0.50.4, verified:
 - ZIP entries: All properties compatible ✅
 - TAR entries: Unable to test with manually created TAR, but type signatures match ✅
-- Compiler warnings confirm Size is long, CompressedSize is long, IsDirectory is ool
+- Compiler warnings confirm Size is long, CompressedSize is long, IsDirectory is `bool
 
 ### Conclusion
 

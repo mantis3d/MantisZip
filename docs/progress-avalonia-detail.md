@@ -6,6 +6,25 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-03（傍晚）** — `.omo/` 归档笔记控制字符清扫（15 处）
+
+**Purpose**：上一轮修掉 `docs/PROGRESS.md` 的 5 个控制字符后，全仓复扫发现 `.omo/` 下 4 个归档笔记还有同类残留 15 处（`split-compress.md` 10 + 2 孤立 CR、`nuget-dependency-upgrade/learnings.md` 3、`compress-service-unify/learnings.md` 1、`sevenzip-solid-extract-batch.md` 1）。用户拍板「扫掉吧」。
+
+**根因与映射**：PowerShell 双引号字符串里 `` `x `` 是转义符，被吃掉的都是「反引号 + 字母」两个字符、只剩 1 个控制字节。按逐处上下文取证还原 —— `\x00`→`` `0 ``（`` `05_MantisZipCompressSeparate `` 等 verb 常量，对照 `src/MantisZip.UI.Avalonia/Services/ShellIntegration.cs:96-98`）、`\x07`→`` `a ``（`` `a (1).txt ``）、`\x08`→`` `b ``（`` `bool ``）、`\x0C`→`` `f ``（`` `feat(...) ``）、`\x1B`→`` `e ``（`` `enum OutputMode ``）、`\x0D`→`` `r ``（`` `reg query `` / `` `refactor(shell) ``，**只处理孤立 CR**）。
+
+**做法**：按字节替换 —— 这些控制码不会出现在 UTF-8 多字节序列里（续字节恒 `0x80-0xBF`），因此既能精确命中又完全不动行尾与 BOM；孤立 CR 的判定条件是「`0x0D` 且后一字节不是 `0x0A`」，CRLF 里的 `0x0D` 原样保留。每处 1 字节→2 字节，用 `$expected = $bytes.Length + $ctrlFixed + $crFixed` 断言总长度。结果：27184→27196 / 16740→16743 / 12514→12515 / 48950→48951 字节，4 个文件残留控制字符 0、残留孤立 CR 0、BOM 状态与 HEAD 一致（`split-compress.md` 本就是 LF 行尾，保持 LF）。全仓 1002 个跟踪文本文件复扫：控制字符 0 个文件。
+
+**⚠️ 一次重大误判（教训）**：第一版脚本把 `.omo/plans/已完成/progress-stats-card-fill.md` 的 **28 处 `\r\r\n`** 当成「多余 CR」删成 `\r\n` —— 那等于**删掉 28 个真正的空行**。事实是该文件 HEAD 里本来就有 0 个控制字符，`\r\r\n` 的第一个 `\r` 是**合法的独立换行**（CommonMark 规定 CR / LF / CRLF 都算换行），不是噪声。已 `git reset -q HEAD -- ".omo/"` + `git checkout -- ".omo/"` 完全回滚，最终**不改该文件**。
+
+**确定性验证**（不靠 diff 观感）：对 HEAD blob 手工应用「预期的 12 处修复」再与实际索引比对 —— **25217 vs 25217，逐字符完全相同**。`git diff` 显示的 51/51 是 `i/-text` → `i/lf` 索引属性翻转带来的行尾归一噪声（HEAD 因含 NUL 字节被 git 当二进制，去掉后重新按 `eol=crlf` 处理），真实内容变化只有 10 行。`--ignore-cr-at-eol` 下 stat 为 15 insertions / 15 deletions，与 12 处替换（其中 2 处合并了行内 CR、1 处同时含两行）吻合。
+
+**踩坑**：
+- **`\r\r\n` ≠ `\r\n`**，不能当「多余 CR」删；判定「该不该修」必须先做字节级 HEAD 比对，不能只凭 `loneCR > 0` 就动手。
+- PowerShell 里 `(& git show "HEAD:<path>") -join "\n"` 会**先做行尾归一化**，用它算行数或比对内容会得到假差异；必须 `git cat-file blob <sha> > tmp` 拿原始字节再 `ReadAllBytes`。
+- `git ls-files` 对中文路径会转义成 `\345\267\262...` ⇒ 要 `-c core.quotepath=false`（必要时加 `-z`），否则按路径过滤会漏文件（第一轮漏了 2 个 `.omo/plans/已完成/` 文件）。
+
+---
+
 **2026-12-03** — 加密 ZIP「密码错误」判定归一化（既有 flaky 根治）+ PROGRESS.md 控制字符清理
 
 **Purpose**：两个加密包用例（`ArchiveEntryToMemoryTests.ExtractEntryToMemoryAsync_Zip_EncryptedEntry_{MissingPassword,WrongPassword}_Throws`）长期偶发失败，合并 beta 时再次撞见（合并后 100 次 3 红 / 合并前 alpha `1b135d93` 100 次 1 红），先要回答「是不是这次合并引入的」，再要根治。
@@ -22,7 +41,7 @@
 
 **验证**：新增 `ExtractEntryToMemoryAsync_Zip_EncryptedEntry_BadPassword_IsAlwaysPasswordFailure` Theory（`password: null` / `"wrong-password"` × 300 轮）作回归护栏 —— 打回旧代码 2 个 Theory 用例 300 轮内必红（实测立红，报 `Expected: InvalidFormatException / Actual: CryptographicException`）；修复后 5 轮全量、每轮 55 例全绿（≈16.5 万次加密包读取零失败）。全量：Core **1474 通过 / 3 跳过 / 0 失败**（1477）、UI **1158 通过 / 3 跳过 / 0 失败**（1161）；`-Task build` core + avalonia 与 `-Task check` 12 项守卫全过。
 
-**顺带清理**：`docs/PROGRESS.md` 第 252 行（10-22「CI 门禁覆盖 beta」那条）里有 5 个控制字符 —— PowerShell 双引号 here-string 把 `` `beta `` 的 `` `b `` 吃成退格符 `\x08`、`` `alpha `` 的 `` `a `` 吃成响铃 `\x07`，且**收尾反引号连同后面的空格一起被吞**，界面显示成「CI 门禁覆盖 eta」「alpha 上一批加 lpha」。该缺陷在 HEAD 里已存在（不是本次引入）。已还原为 `` `beta `` / `` `alpha ``。**注意**：`.omo/` 下 4 个文件仍有同类历史残留（`compress-service-unify/learnings.md` 1 处、`nuget-dependency-upgrade/learnings.md` 3 处、`sevenzip-solid-extract-batch.md` 1 处、`split-compress.md` 10 处），属已归档笔记，不影响产品与文档渲染。
+**顺带清理**：`docs/PROGRESS.md` 第 252 行（10-22「CI 门禁覆盖 beta」那条）里有 5 个控制字符 —— PowerShell 双引号 here-string 把 `` `beta `` 的 `` `b `` 吃成退格符 `\x08`、`` `alpha `` 的 `` `a `` 吃成响铃 `\x07`，且**收尾反引号连同后面的空格一起被吞**，界面显示成「CI 门禁覆盖 eta」「alpha 上一批加 lpha」。该缺陷在 HEAD 里已存在（不是本次引入）。已还原为 `` `beta `` / `` `alpha ``。`.omo/` 下 4 个文件另有同类历史残留（共 15 处），已于同日第二轮一并清掉，见下一条。
 
 **踩坑**：
 - PowerShell 的 `.Replace()` 只接受 `char` 或 `string`：`$t.Replace([char]8, '`b')` 里 `'`b'` 是双字符字符串 → 抛 `MethodException`，**且赋值失败后 `WriteAllText` 会把文件写成 0 字节**（本轮 `docs/PROGRESS.md` 又一次被清空，靠 `git checkout --` 恢复）。改整文件前先确认表达式合法、写前判 `Length -gt 0`。
