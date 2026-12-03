@@ -261,6 +261,90 @@ public partial class CompressSettingsViewModel : ObservableObject
             TemplatePresetOptions.Add(preset);
     }
 
+    /// <summary>根目录名预设的提示（保存/更新/超限/删除）；与 <see cref="RootNameError"/> 分开。</summary>
+    [ObservableProperty]
+    private string? _rootNamePresetMessage;
+
+    /// <summary>根名预设提示是不是失败信息（提示行用红色还是次要色）。</summary>
+    [ObservableProperty]
+    private bool _isRootNamePresetMessageError;
+
+    /// <summary>根目录名预设名框里的名字（可编辑下拉框的唯一权威值）。</summary>
+    [ObservableProperty]
+    private string? _rootNamePresetName;
+
+    /// <summary>
+    /// 根目录名预设的下拉数据源。与 <see cref="TemplatePresetOptions"/> 是**两份独立的库**：
+    /// 根名只认 5 个占位符（没有 <c>{ext}</c>/<c>{seq}</c>），共用库会让用户选到必错的模板。
+    /// </summary>
+    public ObservableCollection<FileNameTemplatePreset> RootNamePresetOptions { get; } = new();
+
+    /// <summary>用户从下拉里点中一条根名预设 → 模板填进 <see cref="WrapRoot"/>，名字留在框里。</summary>
+    public void ApplyRootNamePreset(FileNameTemplatePreset? preset)
+    {
+        if (preset is null) return;
+
+        RootNamePresetName = preset.Name;
+        if (string.Equals(WrapRoot, preset.Template, StringComparison.Ordinal)) return;
+        WrapRoot = preset.Template;
+    }
+
+    /// <summary>把当前根目录名存成一个命名预设（同名覆盖，上限 20 条），并写回设置。</summary>
+    [RelayCommand]
+    private void SaveRootNamePreset()
+    {
+        if (!IsWrapActive) return;
+        var name = string.IsNullOrWhiteSpace(RootNamePresetName)
+            ? (WrapRoot ?? string.Empty)
+            : RootNamePresetName!.Trim();
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        var settings = AppSettings.Load();
+        var overwriting = settings.RootNamePresets.Any(
+            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (!settings.AddRootNamePreset(new FileNameTemplatePreset(name, WrapRoot ?? string.Empty)))
+        {
+            // 走独立提示槽：根名本身没问题，不能让预设超限把根名框顶成红框。
+            RootNamePresetMessage = LocalizationManager.T("Compress_FileNameTemplate_PresetLimit",
+                AppSettings.MaxRootNamePresets);
+            IsRootNamePresetMessageError = true;
+            return;
+        }
+
+        settings.Save();
+        ReloadRootNamePresets(settings);
+        RootNamePresetName = name;
+        RootNamePresetMessage = LocalizationManager.T(
+            overwriting ? "Compress_FileNameTemplate_PresetUpdated" : "Compress_FileNameTemplate_PresetSaved",
+            name);
+        IsRootNamePresetMessageError = false;
+    }
+
+    /// <summary>删除名字框里那条根名预设并写回设置。</summary>
+    [RelayCommand]
+    private void DeleteRootNamePreset()
+    {
+        var name = RootNamePresetName?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+
+        var settings = AppSettings.Load();
+        if (!settings.RemoveRootNamePreset(name)) return;
+
+        settings.Save();
+        ReloadRootNamePresets(settings);
+        RootNamePresetMessage = null;
+        IsRootNamePresetMessageError = false;
+    }
+
+    /// <summary>把根名预设列表同步进下拉（保持与 settings.json 一致）。</summary>
+    private void ReloadRootNamePresets(AppSettings settings)
+    {
+        RootNamePresetOptions.Clear();
+        foreach (var preset in settings.RootNamePresets)
+            RootNamePresetOptions.Add(preset);
+    }
+
     [ObservableProperty]
     private string? _password;
 
@@ -779,6 +863,13 @@ public partial class CompressSettingsViewModel : ObservableObject
             AdaptiveCompression = settings.AdaptiveCompression;
             ZipEncryptionMethod = settings.ZipEncryptionMethod ?? "aes256";
             SevenZipEncryptHeaders = settings.SevenZipEncryptHeaders;
+
+            // 密码相关默认值（issue #87）：只影响本窗口打开时的初始状态，窗内改动不回写设置。
+            // 「更新匹配规则」与「保存到密码库」在界面上共用一个勾选框（文案由 SaveCheckLabel
+            // 按密码模式切换），所以它们分别对应下面两个字段，不要合并成一个。
+            IsPasswordLibraryMode = !string.Equals(settings.PasswordModeDefault, "new", StringComparison.OrdinalIgnoreCase);
+            AutoGenerateRules = settings.AutoGenerateRulesByDefault;
+            SaveToLibrary = settings.UpdateMatchingRulesByDefault;
             // 文件冲突默认策略：非法值经 OnConflictActionChanged 同步回退到第一项（每次询问）
             ConflictAction = settings.CompressFileConflictAction;
 
@@ -790,6 +881,7 @@ public partial class CompressSettingsViewModel : ObservableObject
             if (Enum.IsDefined(settings.CompressRootMode))
                 RootMode = settings.CompressRootMode;
             WrapRoot = settings.CompressRootName;
+            ReloadRootNamePresets(settings);
 
             // 下拉项要在选完默认值之后建（控件的 SelectedItem 绑定靠选项集合才能解析出当前项）
             RebuildRootModeOptions();
@@ -1413,6 +1505,8 @@ public partial class CompressSettingsViewModel : ObservableObject
     partial void OnWrapRootChanged(string? value)
     {
         RootNameError = ValidateRootNameNow();
+        RootNamePresetMessage = null;
+        IsRootNamePresetMessageError = false;
         OnPropertyChanged(nameof(IsRootNameErrorVisible));
         OnPropertyChanged(nameof(RootNameExampleText));
         OnPropertyChanged(nameof(IsRootNameExampleError));
@@ -1598,6 +1692,9 @@ public partial class CompressSettingsViewModel : ObservableObject
     /// </summary>
     public void DismissTemplatePresetMessage() => TemplatePresetMessage = null;
 
+    /// <summary>根名预设消息气泡自动收起后清空（成功消息 1.6s 后由控件回调）。</summary>
+    public void DismissRootNamePresetMessage() => RootNamePresetMessage = null;
+
     /// <summary>
     /// 「文件名」结果行是否可见。分别压缩时每个源各自成包、这一行没有意义要隐藏；
     /// 但模板出错时必须仍然显示（错误提示就渲染在这一格里），否则用户看不到任何反馈。
@@ -1612,7 +1709,7 @@ public partial class CompressSettingsViewModel : ObservableObject
     [ObservableProperty]
     private RootDirectoryMode _rootMode = RootDirectoryMode.Original;
 
-    /// <summary>加根时使用的根名；空 = 用压缩包文件名去扩展名。</summary>
+    /// <summary>加根时使用的根名；出厂默认 <c>{parent}</c>（由设置装载），留空 = 用压缩包文件名去扩展名。</summary>
     [ObservableProperty]
     private string? _wrapRoot;
 
@@ -1626,11 +1723,10 @@ public partial class CompressSettingsViewModel : ObservableObject
     public bool CanWrapRoot => OutputMode != CompressOutputMode.Separate;
 
     /// <summary>根名输入框是否可见（只在真的会加根时显示，避免多一行无意义控件）。</summary>
-    public bool IsWrapRootVisible => CanWrapRoot
-        && (RootMode == RootDirectoryMode.SmartWrap || RootMode == RootDirectoryMode.AlwaysWrap);
+    public bool IsWrapRootVisible => CanWrapRoot && IsWrapActive;
 
-    /// <summary>当前选择是否会真的加根（供预览与提示用）。</summary>
-    public bool IsWrapActive => RootMode is RootDirectoryMode.SmartWrap or RootDirectoryMode.AlwaysWrap;
+    /// <summary>当前选择是否会真的加根（供预览与提示用）。判定放在 Core，与载荷裁剪同源。</summary>
+    public bool IsWrapActive => ArchiveRootPolicy.IsWrapMode(RootMode);
 
     /// <summary>模板内容变化 → 重渲染（只改显示与校验，不写回设置）。</summary>
     partial void OnFileNameTemplateChanged(string? value)

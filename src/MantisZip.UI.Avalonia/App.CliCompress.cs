@@ -47,55 +47,29 @@ public partial class App : Application
         // app.ShutdownMode = OnExplicitShutdown 用法）
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-        if (OperatingSystem.IsWindows())
+        // 多实例合并交给统一的收集器：固定 800ms 一刀切会丢掉冷启动慢的那批进程（issue #94）。
+        // 收集期显示纯文字弹窗（不用 ProgressWindow：按钮/进度条会让用户误以为压缩已开始）。
+        RunWithPathCollector(
+            myPaths, desktop, CompressMutexName, CompressPipeName,
+            TimeSpan.FromMilliseconds(800),
+            (allPaths, collectingWindow) =>
+            {
+                collectingWindow?.Close();
+                _ = RunCompressDialogCliAsync(allPaths, desktop);
+            },
+            _ => new CollectingWindow());
+    }
+
+    private static async Task RunCompressDialogCliAsync(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        try
         {
-            bool firstInstance;
-            var mutex = new Mutex(true, CompressMutexName, out firstInstance);
-
-            if (firstInstance)
-            {
-                var allPaths = new List<string>(myPaths);
-                var cts = new CancellationTokenSource();
-
-                // 立即显示「正在收集文件」纯文字弹窗，避免 IPC 收集期间用户无反馈。
-                // 不用 ProgressWindow：其按钮/进度条/批处理列表会让用户误以为压缩已开始
-                var collectingWindow = new CollectingWindow();
-                collectingWindow.Show();
-                desktop.MainWindow = collectingWindow;
-
-                var pipeReady = new ManualResetEventSlim(false);
-                StartPipeServer(allPaths, cts.Token, CompressPipeName, pipeReady);
-                pipeReady.Wait(3000);
-
-                _ = Task.Delay(800).ContinueWith(_ =>
-                {
-                    cts.Cancel();
-                    mutex.Dispose();
-                    Dispatcher.UIThread.Post(async () =>
-                    {
-                        try
-                        {
-                            collectingWindow.Close();
-                            await ShowCompressDialogAndRun(allPaths, desktop);
-                        }
-                        catch (Exception ex) { App.DebugLog($"HandleCompress: ShowCompressDialogAndRun 异常: {ex.Message}"); AppShutdown.Request(desktop.Shutdown); }
-                    });
-                });
-            }
-            else
-            {
-                SendPathsThroughPipe(myPaths, CompressPipeName);
-                AppShutdown.Request(desktop.Shutdown);
-            }
+            await ShowCompressDialogAndRun(paths, desktop);
         }
-        else
+        catch (Exception ex)
         {
-            // Non-Windows: show dialog directly (no IPC)
-            Dispatcher.UIThread.Post(async () =>
-            {
-                try { await ShowCompressDialogAndRun(myPaths, desktop); }
-                catch (Exception ex) { App.DebugLog($"HandleCompress: ShowCompressDialogAndRun 异常: {ex.Message}"); AppShutdown.Request(desktop.Shutdown); }
-            });
+            App.DebugLog($"HandleCompress: ShowCompressDialogAndRun 异常: {ex.Message}");
+            AppShutdown.Request(desktop.Shutdown);
         }
     }
 
@@ -211,57 +185,41 @@ public partial class App : Application
         // 点击 X 时立即退出进程，后台压缩被强杀留下损坏的压缩包（对齐 WPF 的 OnExplicitShutdown 用法）
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-        if (OperatingSystem.IsWindows())
-        {
-            bool firstInstance;
-            var mutex = new Mutex(true, CompressSeparateMutexName, out firstInstance);
-
-            if (firstInstance)
+        // 多实例合并走统一收集器（issue #94）：固定 800ms 一刀切会让后到的路径静默消失
+        RunWithPathCollector(
+            myPaths, desktop, CompressSeparateMutexName, CompressSeparatePipeName,
+            TimeSpan.FromMilliseconds(800),
+            (allPaths, collectingWindow) =>
             {
-                var allPaths = new List<string>(myPaths);
-                var cts = new CancellationTokenSource();
-                var pipeReady = new ManualResetEventSlim(false);
+                // 非 Windows / 后到实例兜底时没有收集窗，交给呈现器自己建窗
+                _ = RunCompressSeparateThenExitAsync(allPaths, desktop, collectingWindow as ProgressWindow);
+            },
+            cts => CreateSeparateCollectingWindow(myPaths, cts));
+    }
 
-        // 立即显示进度窗口，避免 IPC 收集期间用户无反馈（对齐 WPF HandleCompressSeparate）
+    /// <summary>
+    /// <c>--compress-separate</c> 的收集期窗口：直接用进度窗（对齐 WPF HandleCompressSeparate），
+    /// 列表预填首实例路径，让 IPC 收集期间也有可见反馈；合并结束后同一个窗口接着跑压缩。
+    /// </summary>
+    private static ProgressWindow CreateSeparateCollectingWindow(List<string> myPaths, CancellationTokenSource collectCts)
+    {
         var progressWindow = new ProgressWindow(LocalizationManager.T("Progress_Batch_Title"));
         Services.NativeSplash.Hook(progressWindow); // startup-native-splash：进度窗即终端窗口
         progressWindow.InitCancellation();
-        progressWindow.Show();
-        desktop.MainWindow = progressWindow;
-        // 收集期预填充首个实例的路径，列表始终可见
         progressWindow.InitBatchMode(myPaths);
         progressWindow.SetProgress(0, LocalizationManager.T("App_CompressCollecting"));
-                // IPC 收集期间点取消 → 同步终止管道收集
-                progressWindow.CancellationToken.Register(() => cts.Cancel());
+        // IPC 收集期间点取消 → 立即终止管道收集，不再等后到实例
+        progressWindow.CancellationToken.Register(() => collectCts.Cancel());
+        return progressWindow;
+    }
 
-                StartPipeServer(allPaths, cts.Token, CompressSeparatePipeName, pipeReady);
-                pipeReady.Wait(3000);
-
-                _ = Task.Delay(800).ContinueWith(_ =>
-                {
-                    cts.Cancel();
-                    mutex.Dispose();
-                    Dispatcher.UIThread.Post(async () =>
-                    {
-                        try { await RunCompressSeparate(allPaths, desktop, progressWindow); }
-                        finally { AppShutdown.Request(desktop.Shutdown); }
-                    });
-                });
-            }
-            else
-            {
-                SendPathsThroughPipe(myPaths, CompressSeparatePipeName);
-                AppShutdown.Request(desktop.Shutdown);
-            }
-        }
-        else
-        {
-            Dispatcher.UIThread.Post(async () =>
-            {
-                try { await RunCompressSeparate(myPaths, desktop); }
-                finally { AppShutdown.Request(desktop.Shutdown); }
-            });
-        }
+    private static async Task RunCompressSeparateThenExitAsync(
+        List<string> paths,
+        IClassicDesktopStyleApplicationLifetime desktop,
+        ProgressWindow? progressWindow)
+    {
+        try { await RunCompressSeparate(paths, desktop, progressWindow); }
+        finally { AppShutdown.Request(desktop.Shutdown); }
     }
 
     private static async Task RunCompressSeparate(
@@ -315,44 +273,19 @@ public partial class App : Application
         // 点击 X 时立即退出进程，后台压缩被强杀留下损坏的压缩包（对齐 WPF 的 OnExplicitShutdown 用法）
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-        if (OperatingSystem.IsWindows())
-        {
-            bool firstInstance;
-            var mutex = new Mutex(true, CompressCombinedMutexName, out firstInstance);
+        // 多实例合并走统一收集器（issue #94）：固定 800ms 一刀切会让后到的路径静默消失
+        RunWithPathCollector(
+            myPaths, desktop, CompressCombinedMutexName, CompressCombinedPipeName,
+            TimeSpan.FromMilliseconds(800),
+            (allPaths, _collectingWindow) => { _ = RunCompressCombinedThenExitAsync(allPaths, desktop); });
+    }
 
-            if (firstInstance)
-            {
-                var allPaths = new List<string>(myPaths);
-                var cts = new CancellationTokenSource();
-                var pipeReady = new ManualResetEventSlim(false);
-                StartPipeServer(allPaths, cts.Token, CompressCombinedPipeName, pipeReady);
-                pipeReady.Wait(3000);
-
-                _ = Task.Delay(800).ContinueWith(_ =>
-                {
-                    cts.Cancel();
-                    mutex.Dispose();
-                    Dispatcher.UIThread.Post(async () =>
-                    {
-                        try { await RunCompressCombined(allPaths, desktop); }
-                        finally { AppShutdown.Request(desktop.Shutdown); }
-                    });
-                });
-            }
-            else
-            {
-                SendPathsThroughPipe(myPaths, CompressCombinedPipeName);
-                AppShutdown.Request(desktop.Shutdown);
-            }
-        }
-        else
-        {
-            Dispatcher.UIThread.Post(async () =>
-            {
-                try { await RunCompressCombined(myPaths, desktop); }
-                finally { AppShutdown.Request(desktop.Shutdown); }
-            });
-        }
+    private static async Task RunCompressCombinedThenExitAsync(
+        List<string> paths,
+        IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        try { await RunCompressCombined(paths, desktop); }
+        finally { AppShutdown.Request(desktop.Shutdown); }
     }
 
     private static async Task RunCompressCombined(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)

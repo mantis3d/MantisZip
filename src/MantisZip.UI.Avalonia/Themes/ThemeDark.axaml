@@ -158,6 +158,9 @@
   <!-- Status colors -->
   <Color x:Key="ThemeStatusWarning">#FF5C4A1E</Color>
   <Color x:Key="ThemeStatusSuccess">#FF2E7D32</Color>
+  <!-- 卡片数值在带色底纹上的可读色（深色底纹上需用浅色，原色只有 1.47:1） -->
+  <Color x:Key="ThemeStatusSuccessTextColor">#FFC8E6C9</Color>
+  <Color x:Key="ThemeStatusErrorTextColor">#FFFFB3AE</Color>
   <Color x:Key="ThemeStatusError">#FFC62828</Color>
 
   <SolidColorBrush x:Key="ThemeStatusWarningBrush" Color="{StaticResource ThemeStatusWarning}" />
@@ -169,6 +172,8 @@
   <!-- 密码已匹配高亮底色（对齐 WPF Theme_StatusSuccessBg） -->
   <SolidColorBrush x:Key="ThemeStatusSuccessBgBrush" Color="{StaticResource ThemeStatusSuccess}" Opacity="0.15" />
   <!-- Progress bar foreground/background for progress window -->
+  <SolidColorBrush x:Key="ThemeStatusSuccessTextBrush" Color="{StaticResource ThemeStatusSuccessTextColor}" />
+  <SolidColorBrush x:Key="ThemeStatusErrorTextBrush" Color="{StaticResource ThemeStatusErrorTextColor}" />
   <SolidColorBrush x:Key="ThemeProgressFillBrush" Color="#FF64B5F6" />
   <!-- 进度条轨道：与 ThemeSplitterBg(#FF3E3E3E) 拉开对比（#55 vs #3E 单通道差 23≥16），否则 0% 时进度条不可见 -->
   <SolidColorBrush x:Key="ThemeProgressBgBrush" Color="#FF555555" />

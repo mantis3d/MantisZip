@@ -50,6 +50,8 @@ public class BatchItem : INotifyPropertyChanged
                 OnPropertyChanged(nameof(Status));
                 // 状态变更必须同步刷新画刷资源键，否则行颜色不更新
                 OnPropertyChanged(nameof(StatusBrushName));
+                // 同步刷新图标资源键：行首图标由 PathIcon 按此键取 Geometry（不再用 emoji 字符）
+                OnPropertyChanged(nameof(StatusIconKey));
                 // 同步刷新 IsFailed：批量行据此在「错误信息」与「百分比」之间互斥切换显示
                 OnPropertyChanged(nameof(IsFailed));
             }
@@ -129,6 +131,20 @@ public class BatchItem : INotifyPropertyChanged
         BatchItemStatus.Failed    => "ThemeStatusFailedBrush",   // T5 成对新增
         BatchItemStatus.Skipped   => "ThemeStatusSkippedBrush",  // T5 成对新增
         _ => "ThemeBorderBrush",   // Pending/InProgress（无 Cancelled 成员，不设专属键）
+    };
+
+    // ── 状态图标资源键（与 StatusBrushName 同机制：UI 用 GeometryResourceConverter 物化）──
+    // 2026-12-01（issue #81 A 项）：原先由 Converters/BatchStatusToIconConverter 返回 emoji 字符
+    // （⏳🔄✅⏭❌❓）；字体缺字时渲染成残影，且无法随主题换色 ⇒ 改为引用 AppIcons.axaml 的几何图标。
+    // 五个具名键都已在 IconTestViewModel.LoadAllIcons() 登记（规则 8），无需新增 Geometry。
+    public string StatusIconKey => Status switch
+    {
+        BatchItemStatus.Pending    => "IconTimer",
+        BatchItemStatus.InProgress => "IconRefresh",
+        BatchItemStatus.Completed  => "IconCheckmark",
+        BatchItemStatus.Skipped    => "IconNext",
+        BatchItemStatus.Failed     => "IconDismiss",
+        _                          => "IconQuestion",
     };
 
     /// <summary>派生属性集中通知（AGENTS.md 派生属性通知模式，禁止逐字段 NotifyPropertyChangedFor）。</summary>

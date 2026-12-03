@@ -1,8 +1,10 @@
+using System.Linq;
 using System.Reflection;
 using Avalonia.Headless.XUnit;
 using MantisZip.Core.Abstractions;
 using MantisZip.Core.Models;
 using MantisZip.Core.Utils;
+using MantisZip.UI.Avalonia.Controls;
 using MantisZip.UI.Avalonia.Models;
 using MantisZip.UI.Avalonia.Services;
 using MantisZip.UI.Avalonia.ViewModels;
@@ -378,6 +380,72 @@ public class ProgressViewModelTests
         Assert.True(vm.HasOverallCompression);
         Assert.Contains("600 B", vm.OverallCompressionText);
         Assert.Contains("60%", vm.OverallCompressionText);
+    }
+
+    // T16：压缩汇总回填后，「压缩前 / 压缩后 / 压缩率」三张卡从「—」变成实数，
+    // 同时「总大小」卡让位（否则同屏两张一模一样的卡）。
+    [Fact]
+    public void CompressionStatCards_PopulateAfterBackfill_AndTotalSizeCardYields()
+    {
+        var vm = new ProgressViewModel();
+        // 回填前：三张卡全是破折号，「总大小」卡接管
+        Assert.False(vm.HasStatsCompression);
+        Assert.Equal("—", vm.StatsBeforeSize);
+        Assert.Equal("—", vm.StatsAfterSize);
+        Assert.Equal("—", vm.StatsRatioValue);
+
+        vm.SetProgress(new ArchiveProgress { TotalBytes = 1000, PercentComplete = 100, TotalCompressedBytes = 600 });
+
+        Assert.True(vm.HasStatsCompression);
+        Assert.Contains("1000", vm.StatsBeforeSize.Replace(",", string.Empty, StringComparison.Ordinal));
+        Assert.Contains("600", vm.StatsAfterSize);
+        Assert.Equal("60%", vm.StatsRatioValue);
+        Assert.Contains("→", vm.StatsRatioDetail, StringComparison.Ordinal);
+        // 互斥：压缩结论一出来，「总大小」卡立刻让位
+        Assert.False(vm.ShowStatsTotalSizeCard);
+    }
+
+    // T16：派生属性集中通知 —— 数值变了必须发通知，否则绑定（x:CompileBindings=False）不会刷新。
+    [Fact]
+    public void CompressionStatCards_RaisePropertyChanged_OnBackfill()
+    {
+        var vm = new ProgressViewModel();
+        var seen = new List<string>();
+        vm.PropertyChanged += (_, e) => seen.Add(e.PropertyName ?? string.Empty);
+
+        vm.SetProgress(new ArchiveProgress { TotalBytes = 1000, PercentComplete = 100, TotalCompressedBytes = 600 });
+
+        foreach (var name in new[]
+                 {
+                     "HasStatsCompression", "ShowStatsTotalSizeCard", "StatsBeforeSize", "StatsBeforeCount",
+                     "StatsAfterSize", "StatsAfterCount", "StatsRatioValue", "StatsRatioDetail",
+                 })
+        {
+            Assert.Contains(name, seen);
+        }
+    }
+
+    // T16：「压缩包」卡三行化 —— 第二行 当前/总数、第三行 当前包大小。
+    [Fact]
+    public void StatsArchiveCard_ShowsProgressAndCurrentArchiveSize()
+    {
+        var vm = new ProgressViewModel();
+        vm.InitBatchMode(new[] { "a.zip", "b.zip", "c.zip" });
+        vm.SetCurrentBatchItem(1);
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 10, ProcessedFiles = 1, TotalFiles = 4, TotalBytes = 2048 });
+
+        Assert.True(vm.HasStatsArchive);
+        Assert.Equal("2/3", vm.StatsArchiveProgress);
+        Assert.NotEqual("—", vm.StatsArchiveSize);
+
+        // 切到下一个包时当前包大小必须归零 —— 否则第三行会一直显示上一个包的大小。
+        // （第二行的序号仍要等该包首次 SetProgress 才刷新，与进度标签行同一份数据源。）
+        vm.SetCurrentBatchItem(2);
+        Assert.Equal("—", vm.StatsArchiveSize);
+
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 5, ProcessedFiles = 0, TotalFiles = 4, TotalBytes = 4096 });
+        Assert.Equal("3/3", vm.StatsArchiveProgress);
+        Assert.NotEqual("—", vm.StatsArchiveSize);
     }
 
     // 回归：压缩侧播种键含反斜杠（FileScanner），后置回填键为正斜杠（ZIP 条目键）——归一化后必须命中同一行，
@@ -1833,9 +1901,31 @@ public class ProgressViewModelTests
                      "StatsStoreOnlyText", "StatsStoreOnlyLabel", "StatsStoreOnlyCount", "StatsStoreOnlySize",
                      // 「压缩包」统计卡（原进度条下方独立行，完整档并入卡片行）
                      "StatsArchiveLabel", "StatsArchiveCurrent", "StatsArchiveTotal", "HasStatsArchive",
-                     "ShowFileCountInLabelRow",
+                     // 「压缩包」卡三行化后的新属性（T16：第二行 当前/总数、第三行 当前包大小）
+                     "StatsArchiveProgress", "StatsArchiveSize",
+                     // 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率，T16）＋「总大小」互斥显隐开关
+                     "StatsBeforeLabel", "StatsBeforeSize", "StatsBeforeCount",
+                     "StatsAfterLabel", "StatsAfterSize", "StatsAfterCount",
+                     "StatsRatioLabel", "StatsRatioValue", "StatsRatioDetail",
+                     "HasStatsCompression", "ShowStatsTotalSizeCard",
+                     // 底部合并行（T7：段 2 / 进度标签行 / 独立总条 / 时间行四块合并成一行）
+                     "ShowFooterRow", "ShowFileCountInFooter", "ShowScanCountInFooter",
                      // 「扫描」统计卡（扫描阶段其它卡都还没数据，这张卡填住卡片行）
-                     "ScanCardLabel", "ScanCardCount", "ScanCardSize", "ShowScanCountInLabelRow",
+                     "ScanCardLabel", "ScanCardCount", "ScanCardSize",
+                     // 轻量三档卡片行（T15：3 / 8 / 9 张，同一组 10 张卡按档显隐）
+                     "ShowLiteCards", "ShowLiteWideCards", "ShowLiteParallelCard", "ShowLiteDetailCards",
+                     "LiteColumns", "IsLiteScanning",
+                     "LitePercentLabel", "LitePercentValue", "LitePercentSubValue",
+                     "LiteElapsedLabel", "LiteElapsedValue", "LiteRemainLabel", "LiteRemainValue",
+                     "LiteProcessedLabel", "LiteProcessedValue",
+                     "LiteTotalCountLabel", "LiteTotalCountValue",
+                     "LiteTotalSizeLabel", "LiteTotalSizeValue",
+                     "LiteSpeedLabel", "LiteSpeedValue",
+                     "LiteParallelValue", "LiteSkippedValue", "LiteFailedValue",
+                     // 冲突统计卡的静态显示口径（issue #81 收尾：按流程能力判定，不再看实时值）
+                     "ShowSkippedConflictCard", "ShowFailedConflictCard", "ShowOverwrittenConflictCard",
+                     // 底部矮条的速度项（进行中实时速度 / 终态平均速度）
+                     "FooterSpeedValue", "HasFooterSpeed",
                  })
         {
             Assert.NotNull(type.GetProperty(name));
@@ -1850,18 +1940,19 @@ public class ProgressViewModelTests
         vm.SetCurrentBatchItem(1);
         vm.SetProgress(new ArchiveProgress { PercentComplete = 10, ProcessedFiles = 1, TotalFiles = 4 });
 
-        // 完整档：统计卡「压缩包」与其它卡并列，进度标签行不再重复「压缩包 2/2」
+        // 完整档：统计卡「压缩包」与其它卡并列，底部合并行不再重复「压缩包 2/2」
         vm.InfoDensity = ProgressInfoDensity.Full;
-        Assert.False(vm.ShowFileCountInLabelRow);
+        Assert.False(vm.ShowFileCountInFooter);
         Assert.True(vm.HasStatsArchive);
         // 行 2 = 当前档案序号（纯数字，与其它卡的「数量」行同构），行 3 = 档案总数（"共 N 个"）
         Assert.Equal("2", vm.StatsArchiveCurrent);
         Assert.Equal(LocalizationManager.T("Progress_Stats_ArchiveTotal", 2), vm.StatsArchiveTotal);
         Assert.Contains("2", vm.StatsArchiveTotal, StringComparison.Ordinal);
 
-        // 少/中档：卡片区整体隐藏，同一份信息合并进进度标签行（与百分比同一行）
-        vm.InfoDensity = ProgressInfoDensity.Medium;
-        Assert.True(vm.ShowFileCountInLabelRow);
+        // 列表档：卡片行只剩过滤与三张只读卡，压缩包序号回到底部合并行
+        vm.ContentMode = Models.ProgressContentMode.List;
+        vm.InfoDensity = ProgressInfoDensity.Full;
+        Assert.True(vm.ShowFileCountInFooter);
         Assert.Contains("2/2", vm.FileCountText, StringComparison.Ordinal);
     }
 
@@ -1875,14 +1966,17 @@ public class ProgressViewModelTests
     }
 
     [Fact]
-    public void ShowFileCountInLabelRow_HiddenWhileScanning()
+    public void ShowFileCountInFooter_HiddenWhileScanning()
     {
         var vm = new ProgressViewModel();
-        vm.InfoDensity = ProgressInfoDensity.Medium;
+        vm.ContentMode = Models.ProgressContentMode.List;
+        vm.InfoDensity = ProgressInfoDensity.Full;
         vm.SetProgress(new ArchiveProgress { Phase = ArchivePhase.Scanning, TotalFiles = 3 });
 
         Assert.True(vm.HasScanCount);
-        Assert.False(vm.ShowFileCountInLabelRow);
+        Assert.False(vm.ShowFileCountInFooter);
+        // 列表档扫描期必须由「已发现」接住，否则用户看到的是空白底部行
+        Assert.True(vm.ShowScanCountInFooter);
     }
 
     [Fact]
@@ -1897,8 +1991,8 @@ public class ProgressViewModelTests
         // 行 2 = 已发现文件数（与其它卡的「数量」行同构），行 3 = 已扫描字节
         Assert.Equal("12", vm.ScanCardCount);
         Assert.NotEqual("—", vm.ScanCardSize);
-        // 完整档：卡片已承担扫描信息，进度标签行不再重复「已发现 12 个文件」
-        Assert.False(vm.ShowScanCountInLabelRow);
+        // 完整档：卡片已承担扫描信息，底部合并行不再重复「已发现 12 个文件」
+        Assert.False(vm.ShowScanCountInFooter);
     }
 
     [Fact]
@@ -1913,13 +2007,14 @@ public class ProgressViewModelTests
     }
 
     [Fact]
-    public void ScanCard_LabelRowUsedInCompactDensities_AndClearedWhenPhaseLeavesScanning()
+    public void ScanCard_FooterUsedInListMode_AndClearedWhenPhaseLeavesScanning()
     {
         var vm = new ProgressViewModel();
-        vm.InfoDensity = ProgressInfoDensity.Medium;
+        vm.ContentMode = Models.ProgressContentMode.List;
+        vm.InfoDensity = ProgressInfoDensity.Full;
         vm.SetProgress(new ArchiveProgress { Phase = ArchivePhase.Scanning, TotalFiles = 7, ScannedBytes = 1024 });
-        // 少/中档没有卡片区，同一份信息回到进度标签行
-        Assert.True(vm.ShowScanCountInLabelRow);
+        // 列表档没有「扫描」卡，同一份信息回到底部合并行
+        Assert.True(vm.ShowScanCountInFooter);
 
         vm.SetProgress(new ArchiveProgress { Phase = ArchivePhase.Compressing, PercentComplete = 5, TotalFiles = 7 });
         Assert.False(vm.HasScanCount);
@@ -2272,5 +2367,247 @@ public class ProgressViewModelTests
         Assert.Equal(BatchItemStatus.Failed, vm.BatchItems![1].Status);
         Assert.Equal("boom", vm.BatchItems![1].ErrorMessage);
         Assert.True(vm.KeepOpenOnComplete);   // 行 Failed 自动压钉
+    }
+
+    // ── 列表档过滤（§2.9 / T11 / T12 / T18）──────────────────────
+    // 过滤只作用于投影集合 EntryViewItems；全量 EntryItems 一律不动（_entryIndex 的行引用不能脱节）。
+
+    [Fact]
+    public void CompletedCounter_CountsEveryCompletedRow_IncludingZeroByteEntries()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L), ("b.bin", "b.bin", 0L) });
+
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        Assert.Equal(1, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+
+        // 0 字节条目也要计条数，但不该把第三行从 "—" 变成 "0 B"
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Completed, percent: 100);
+        Assert.Equal(2, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+    }
+
+    [Fact]
+    public void CompletedCounter_IsNotDoubleCounted_ForRepeatedTerminalReports()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L) });
+
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+
+        Assert.Equal(1, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+    }
+
+    [Fact]
+    public void CompletedCounter_IncludesRowFinishedByActivateEntryByName()
+    {
+        // 回归：ActivateEntryByName 直接改 State（不走 UpdateEntryStatus），
+        // 漏掉那一处累加会让「已完成」永远比真实数少 1（最后一个活跃行停在 Active）。
+        // 该方法是 private，只能经 SetProgress 的 CurrentFile 推进触发。
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L), ("b.bin", "b.bin", 200L) });
+
+        vm.SetProgress(new ArchiveProgress { CurrentFile = "a.bin", FilePercentComplete = 0 });
+        Assert.Equal(0, vm.StatsCompletedCount);
+
+        // 切到 b 时 a 被就地标为已完成并计入
+        vm.SetProgress(new ArchiveProgress { CurrentFile = "b.bin", FilePercentComplete = 0 });
+
+        Assert.Equal(1, vm.StatsCompletedCount);
+        Assert.Equal("100 B", vm.StatsCompletedSize);
+        Assert.Equal(EntryRowState.Completed, vm.EntryItems[0].State);
+        Assert.Equal(EntryRowState.Active, vm.EntryItems[1].State);
+    }
+
+    [Fact]
+    public void CompletedCounter_ResetsWithEntryItems()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 100L) });
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        Assert.Equal(1, vm.StatsCompletedCount);
+
+        vm.ClearEntryItems();
+
+        Assert.Equal(0, vm.StatsCompletedCount);
+        Assert.Equal("—", vm.StatsCompletedSize);
+        Assert.Empty(vm.EntryViewItems);
+    }
+
+    [Fact]
+    public void EntryFilter_NarrowsProjection_ButLeavesFullCollectionIntact()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[]
+        {
+            ("ok1.bin", "ok1.bin", 10L),
+            ("skip.bin", "skip.bin", 20L),
+            ("fail.bin", "fail.bin", 30L),
+            ("ok2.bin", "ok2.bin", 40L),
+        });
+        vm.UpdateEntryStatus("ok1.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("skip.bin", EntryRowState.Skipped, percent: null);
+        vm.UpdateEntryStatus("fail.bin", EntryRowState.Failed, percent: null);
+        vm.UpdateEntryStatus("ok2.bin", EntryRowState.Completed, percent: 100);
+
+        vm.EntryFilter = StatCardFilter.Failed;
+
+        Assert.Equal(4, vm.EntryItems.Count);            // 全量不动
+        Assert.Single(vm.EntryViewItems);                // 投影只留失败行
+        Assert.Equal("fail.bin", vm.EntryViewItems[0].Name);
+        Assert.True(vm.IsFailedFilterSelected);
+        Assert.False(vm.IsAllFilterSelected);
+    }
+
+    [Fact]
+    public void EntryFilter_KeepsSeedOrder_WhenRowsEnterAndLeave()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[]
+        {
+            ("a.bin", "a.bin", 10L),
+            ("b.bin", "b.bin", 20L),
+            ("c.bin", "c.bin", 30L),
+        });
+
+        vm.EntryFilter = StatCardFilter.Completed;
+        Assert.Empty(vm.EntryViewItems);
+
+        // 中间那条先完成、再是第一条：投影顺序必须是播种序（b 在 a 后）
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+
+        Assert.Equal(new[] { "a.bin", "b.bin" }, vm.EntryViewItems.Select(r => r.Name).ToArray());
+    }
+
+    [Fact]
+    public void EntryFilter_ToggleSameFilterTwice_ReturnsToAll()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 10L) });
+
+        vm.ToggleEntryFilter(StatCardFilter.Skipped);
+        Assert.True(vm.IsSkippedFilterSelected);
+
+        vm.ToggleEntryFilter(StatCardFilter.Skipped);
+        Assert.True(vm.IsAllFilterSelected);
+        Assert.Single(vm.EntryViewItems);
+    }
+
+    [Fact]
+    public void EntryFilter_ReportsEmptyState_WhenNothingMatches()
+    {
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 10L) });
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+
+        vm.EntryFilter = StatCardFilter.Failed;
+
+        Assert.True(vm.HasFilteredOutAll);               // 列表区换空状态
+        Assert.Empty(vm.EntryViewItems);
+    }
+
+    [Fact]
+    public void EntryFilter_DoesNotReactToPercentChanges()
+    {
+        // 过滤只认 State：百分比每帧都变，认它会每帧重算整表
+        var vm = new ProgressViewModel();
+        vm.SeedEntryItems(new[] { ("a.bin", "a.bin", 10L), ("b.bin", "b.bin", 20L) });
+        vm.UpdateEntryStatus("a.bin", EntryRowState.Completed, percent: 100);
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Active, percent: 0);
+
+        vm.EntryFilter = StatCardFilter.Completed;
+        Assert.Single(vm.EntryViewItems);
+        Assert.False(vm.HasFilteredOutAll);
+
+        vm.UpdateEntryStatus("b.bin", EntryRowState.Active, percent: 55);
+
+        Assert.Single(vm.EntryViewItems);                // 百分比变化不增删投影
+        Assert.Equal("a.bin", vm.EntryViewItems[0].Name);
+    }
+
+    [Fact]
+    public void ShowFullCardsPanel_IsTrueOnlyForFullLevel()
+    {
+        var vm = new ProgressViewModel();
+
+        vm.DetailLevel = Models.ProgressDetailLevel.Full;
+        Assert.True(vm.ShowFullCardsPanel);
+
+        vm.DetailLevel = Models.ProgressDetailLevel.List;
+        Assert.False(vm.ShowFullCardsPanel);
+        Assert.True(vm.IsListLevel);
+    }
+
+    [Fact]
+    public void ConflictCards_VisibilityFollowsFlowCapability_NotRealtimeValue()
+    {
+        // issue #81 收尾：完整档原先按 Stats*Text 非空显隐（值 0 就消失），详细档按档位常驻（值 0 也显示），
+        // 用户看到「完整档比详细档少几张卡」。现在两档共用同一套「按流程能力」判定。
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+
+        // 跳过：解压的冲突跳过 + 压缩的读权限预检 / 追加包冲突跳过，两流程都会产生 → 恒显示
+        Assert.True(vm.ShowSkippedConflictCard);
+        // 出错 / 已覆盖：压缩侧没有逐条目 Failed / Overwritten 上报 → 整卡不出现
+        Assert.False(vm.ShowFailedConflictCard);
+        Assert.False(vm.ShowOverwrittenConflictCard);
+
+        vm.IsCompressFlow = false;
+        Assert.True(vm.ShowSkippedConflictCard);
+        Assert.True(vm.ShowFailedConflictCard);
+        Assert.True(vm.ShowOverwrittenConflictCard);
+    }
+
+    [Fact]
+    public void CompressFlow_SkippedFilesReport_ReachesSkippedCard()
+    {
+        // 压缩侧原先从不写 SkippedFiles（ConflictStatsCounter 只在解压用），
+        // 压缩时「跳过」卡恒显示 0。Core 改为预检 / 逐文件跳过 / 追加包冲突都累计后，
+        // 这条计数必须真的走到统计卡，且不能被 IsPhaseOnlyReport 当纯阶段上报吞掉。
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+        vm.SetProgress(new ArchiveProgress
+        {
+            PercentComplete = 50, ProcessedBytes = 512, TotalBytes = 1024,
+            SkippedFiles = 3,
+        });
+
+        Assert.Equal(3, vm.StatsSkippedCount);
+        Assert.False(string.IsNullOrEmpty(vm.StatsSkippedText));
+        Assert.True(vm.HasConflictStats);
+    }
+
+    [Fact]
+    public void FooterSpeed_SwitchesToAverageSpeed_AfterCompletion()
+    {
+        // 终态 SpeedText 被清空，底部 ⚡ 项原先整块消失（比详细档的「速度」卡还少一项）
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 100, TotalBytes = 8192, ProcessedBytes = 8192 });
+        // 平均速度要求耗时 > 0.5s 才显示（过短会给出虚高值），把计时基线推到 2 秒前
+        typeof(ProgressViewModel)
+            .GetField("_opStartUtc", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(vm, DateTime.UtcNow.AddSeconds(-2));
+
+        vm.SetComplete("done");
+
+        Assert.Equal(string.Empty, vm.SpeedText);              // 瞬时速度终态清空
+        Assert.True(vm.HasFooterSpeed);                        // 但矮条不该整块消失
+        Assert.Equal(vm.CompletionSpeedText, vm.FooterSpeedValue);
+    }
+
+    [Fact]
+    public void StatsRatioValue_KeepsOneDecimal_ForTinyRatios()
+    {
+        // 1.34 MB → 1.43 KB 实际 0.1%，`0` 格式会显示成「0%」，读起来像没压缩
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+        vm.SetProgress(new ArchiveProgress
+        {
+            PercentComplete = 100, TotalBytes = 1_404_928, ProcessedBytes = 1_404_928,
+            TotalCompressedBytes = 1464,
+        });
+
+        Assert.Equal("0.1%", vm.StatsRatioValue);
     }
 }

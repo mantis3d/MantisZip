@@ -66,8 +66,11 @@ public partial class ProgressWindow : Window
         // 应用上次持久化的显示偏好（内容模式 / 信息量分级；首次使用为默认 详细 / 完整）。
         // 须在 ApplyInfoDensity() 之前写入 VM——该调用按 InfoDensity 计算批列表高度。
         var displaySettings = AppSettings.Load();
-        _vm.ContentMode = ProgressDisplayModeParser.ParseContentMode(displaySettings.ProgressContentMode);
-        _vm.InfoDensity = ProgressDisplayModeParser.ParseDensity(displaySettings.ProgressInfoDensity);
+        // 五档优先；老配置（ProgressDetailLevel 为空）由两个旧字段反推，升级后档位不跳变。
+        _vm.DetailLevel = ProgressDisplayModeParser.ParseDetailLevel(
+            displaySettings.ProgressDetailLevel,
+            displaySettings.ProgressContentMode,
+            displaySettings.ProgressInfoDensity);
 
         // 图钉初始状态（设置 → 外观 → 进度窗口 →「默认钉住」）。
         // 这里只写初始值：失败 / 测试流 / 批处理行失败的自动压钉在 VM 内单向生效，不受本项影响。
@@ -94,20 +97,75 @@ public partial class ProgressWindow : Window
         // 按已应用的信息量分级落地行距与批处理列表高度
         ApplyInfoDensity();
 
-        // 动态窗口高度下限：每次布局完成后同步 MinHeight = 内容自然高度（防手动缩窗裁切 UI）
-        RootGrid.LayoutUpdated += (_, _) => UpdateDynamicMinHeight();
+        // 动态窗口高度下限：内容高度变化时同步 MinHeight = 内容自然高度（防手动缩窗裁切 UI）。
+        // ⚠️ 不能挂 RootGrid.LayoutUpdated：Measure 本身会让测量失效，LayoutUpdated 再触发 ⇒
+        // 每帧「测量→失效→测量」自激，窗口空闲时 CPU 跑满（实测单核 112%）。改为监听
+        // 「会改变内容高度」的那几个 VM 属性 + 窗口宽度变化，触发源有限、不会自激。
+        _vm.PropertyChanged += OnViewModelPropertyChanged;
+
+        // 窄窗卡片策略：500 宽时内容区只有约 468px，8 张 72px 定宽卡必然折行。
+        // 这里只在 RootGrid 上打类，具体度量全在 Window.Styles（规则 5：尺寸不进 code-behind）。
+        // 宽度变化会同时改变「卡片折行数」与「内容自然高度」，所以这里也顺带重算 MinHeight。
+        SizeChanged += OnWindowSizeChanged;
+        ApplyCardWidthMode();
+    }
+
+    /// <summary>窗口宽度低于该值时切换成「窄卡片」度量（500 宽下 8 张卡才压得进一行）。</summary>
+    private const double NarrowCardsThreshold = 600;
+
+    /// <summary>宽度变化：先切卡片度量类，再重算内容高度（折行数变了，自然高度也变）。</summary>
+    private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        ApplyCardWidthMode();
+        QueueDynamicMinHeightUpdate();
     }
 
     /// <summary>
-    /// 动态窗口高度下限：MinHeight = 内容自然高度（RootGrid.DesiredSize.Height，已含其 Margin）
-    /// + 窗口 chrome（Height − ClientSize；Avalonia 二者同为客户区语义，通常为 0，留作平台差异兜底）。
-    /// 由 RootGrid.LayoutUpdated 驱动——模式切换/密度切换/错误摘要出现/批处理列表增减都会重新布局，
+    /// 按窗口宽度切换卡片度量类：窄窗时卡片放开 MinWidth、字号降一档，
+    /// 否则 8 张 72px 定宽卡在 500 宽窗口下折成两行（真机取证）。
+    /// 只切类名，数值全在 Window.Styles 里（规则 5）。
+    /// </summary>
+    private void ApplyCardWidthMode()
+    {
+        var narrow = ClientSize.Width > 0 && ClientSize.Width < NarrowCardsThreshold;
+        if (RootGrid.Classes.Contains("narrowCards") == narrow)
+            return;
+        RootGrid.Classes.Set("narrowCards", narrow);
+    }
+
+    /// <summary>
+    /// 动态窗口高度下限：MinHeight = 内容自然高度 + 窗口 chrome
+    /// （Height − ClientSize；Avalonia 二者同为客户区语义，通常为 0，留作平台差异兜底）。
+    /// 由 <see cref="HeightAffectingProperties"/> 里那几个 VM 属性 + 窗口 <c>SizeChanged</c> 驱动
+    /// （档位切换/错误摘要出现/批处理行增减/宽度变化都会改变内容自然高度），
     /// 窗口下限随之更新，用户无法再缩到裁切 UI。XAML 静态 MinHeight=100 仅作首帧兜底。
     /// 0.5px 节流：MinHeight 变更会触发新一轮布局，差值过小直接跳过以防布局循环。
     /// </summary>
+    /// <remarks>
+    /// ⚠️ 不能用 <c>RootGrid.DesiredSize.Height</c>：<c>DesiredSize</c> 是**受当前窗口高度约束后**的
+    /// 结果，不是内容自然高度。一旦用户手动拖过窗口边框，Avalonia 会把 <c>SizeToContent</c> 退化成
+    /// <c>Manual</c>，此后 <c>DesiredSize</c> 恒等于（被压扁的）窗口高度 ⇒ MinHeight 被钉死在当时那个
+    /// 矮高度上，之后再切到更高的布局（列表档 / 出现错误摘要）窗口长不高，底部按钮行直接被
+    /// <c>ClipToBounds</c> 裁掉。这里改成用**无限高约束**重新测量一次，拿到真正的自然高度。
+    ///
+    /// ⚠️⚠️ 而且**不能在 LayoutUpdated 里同步 Measure**：那属于布局遍历内部，重新测量会立刻把
+    /// <c>IsMeasureValid</c> 打回 false，Avalonia 的 MediaContext 会判定「Infinite layout loop detected」
+    /// 并抛异常（真机拉窗口时稳定复现崩溃）。所以本方法一律经
+    /// <see cref="QueueDynamicMinHeightUpdate"/> 以 Background 优先级推迟到一次布局遍历之外再跑。
+    /// </remarks>
     private void UpdateDynamicMinHeight()
     {
+        if (!_isOpenForLayout)
+            return;
+
+        var width = RootGrid.Bounds.Width;
+        if (double.IsNaN(width) || width <= 0)
+            return;
+
+        // 无限高测量 = 内容自然高度（与 SizeToContent=Height 时的测量约束一致）。
+        RootGrid.Measure(new Size(width, double.PositiveInfinity));
         var needed = RootGrid.DesiredSize.Height;
+
         if (double.IsNaN(needed) || needed <= 0)
             return;
 
@@ -118,6 +176,63 @@ public partial class ProgressWindow : Window
             return;
         MinHeight = target;
     }
+
+    /// <summary>
+    /// 内容高度可能变化的 VM 属性白名单：档位切换、批处理行增减、错误摘要出现/消失、
+    /// 状态行文案换行与否都会改变 <c>RootGrid</c> 的自然高度，命中这些属性时重算 MinHeight。
+    /// 其余高频属性（百分比、速度、已用时间…）一律忽略——它们每帧都在变，挂上就等于自激。
+    /// </summary>
+    private static readonly string[] HeightAffectingProperties =
+    {
+        nameof(ProgressViewModel.DetailLevel),
+        nameof(ProgressViewModel.HasBatchItems),
+        nameof(ProgressViewModel.HasAnySummary),
+        nameof(ProgressViewModel.HasCompletionStats),
+        nameof(ProgressViewModel.StatusMessage),
+        nameof(ProgressViewModel.OperationNoteText),
+        nameof(ProgressViewModel.ConflictPolicyLabel),
+        nameof(ProgressViewModel.HasStatsStaged),
+        nameof(ProgressViewModel.HasFilteredOutAll),
+    };
+
+    /// <summary>
+    /// <see cref="HeightAffectingProperties"/> 命中时才排队重算——这是动态 MinHeight 的唯一触发源，
+    /// 不再依赖 <c>LayoutUpdated</c>（那会因 Measure 自失效而每帧自激，空闲跑满一个核）。
+    /// </summary>
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null)
+            return;
+        if (Array.IndexOf(HeightAffectingProperties, e.PropertyName) < 0)
+            return;
+        QueueDynamicMinHeightUpdate();
+    }
+
+    /// <summary>
+    /// 把 <see cref="UpdateDynamicMinHeight"/> 推到一次布局遍历之外执行（Background 优先级）。
+    /// 同一帧内多次触发用 <see cref="_minHeightUpdateQueued"/> 合并成一个待办。
+    /// </summary>
+    private void QueueDynamicMinHeightUpdate()
+    {
+        if (_minHeightUpdateQueued || !_isOpenForLayout)
+            return;
+        _minHeightUpdateQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _minHeightUpdateQueued = false;
+            UpdateDynamicMinHeight();
+        }, DispatcherPriority.Background);
+    }
+
+    /// <summary>MinHeight 更新的待办标记（同一帧内多个触发源只算一次，避免重复测量）。</summary>
+    private bool _minHeightUpdateQueued;
+
+    /// <summary>
+    /// 窗口是否已进入可安全执行「测量 + 改 MinHeight」的阶段。
+    /// OnOpened 之后置 true、OnClosed 之前置 false —— 构造函数里的首次布局还没挂到窗口上，
+    /// 此时 Measure 拿不到正确的可用宽度，算出来的 MinHeight 会把窗口撑成怪尺寸。
+    /// </summary>
+    private bool _isOpenForLayout;
 
     /// <summary>
     /// Creates a progress window with a custom title.
@@ -717,68 +832,59 @@ public partial class ProgressWindow : Window
     //  Content Mode / Info Density（顶部切换区）
     // ════════════════════════════════════════════
 
-    // 内容模式三选：仅切换 VM 枚举属性，派生可见性（IsSimpleMode/IsDetailedMode/IsListMode）由 VM 集中通知。
-    // 处理器内二次校验 IsChecked——RadioButton 取消勾选时也会触发 Click，直接赋值会误重置模式。
+    // 视图五档：写 VM.DetailLevel（内部展开成「内容模式 + 信息量分级」一对，既有派生属性全部继续工作），
+    // 立即重排批处理列表高度并持久化。
+    // 处理器内二次校验 IsChecked —— RadioButton 取消勾选时也会触发 Click，直接赋值会误重置档位。
 
-    private void ModeFullPathRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (ModeFullPathRadio.IsChecked == true)
-        {
-            _vm.ContentMode = Models.ProgressContentMode.Simple;
-            SaveDisplayPreferences();
-        }
-    }
+    private void LevelMinimalRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelMinimalRadio, Models.ProgressDetailLevel.Minimal);
 
-    private void ModeDirOnlyRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (ModeDirOnlyRadio.IsChecked == true)
-        {
-            _vm.ContentMode = Models.ProgressContentMode.Detailed;
-            SaveDisplayPreferences();
-        }
-    }
+    private void LevelStandardRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelStandardRadio, Models.ProgressDetailLevel.Standard);
 
-    private void ModeNameOnlyRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (ModeNameOnlyRadio.IsChecked == true)
-        {
-            _vm.ContentMode = Models.ProgressContentMode.List;
-            SaveDisplayPreferences();
-        }
-    }
+    private void LevelDetailedRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelDetailedRadio, Models.ProgressDetailLevel.Detailed);
 
-    // 信息量分级三选：赋值 VM 枚举后立即重排（行距 + 批处理列表高度），并持久化用户选择。
-    private void DensityCompactRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DensityCompactRadio.IsChecked != true) return;
-        _vm.InfoDensity = Models.ProgressInfoDensity.Minimal;
-        ApplyInfoDensity();
-        SaveDisplayPreferences();
-    }
+    private void LevelFullRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelFullRadio, Models.ProgressDetailLevel.Full);
 
-    private void DensityNormalRadio_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DensityNormalRadio.IsChecked != true) return;
-        _vm.InfoDensity = Models.ProgressInfoDensity.Medium;
-        ApplyInfoDensity();
-        SaveDisplayPreferences();
-    }
+    private void LevelListRadio_Click(object? sender, RoutedEventArgs e)
+        => SelectLevel(LevelListRadio, Models.ProgressDetailLevel.List);
 
-    private void DensityLooseRadio_Click(object? sender, RoutedEventArgs e)
+    /// <summary>五档分段共用的切换逻辑（取消勾选也触发 Click ⇒ 必须二次校验 IsChecked）。</summary>
+    private void SelectLevel(RadioButton radio, Models.ProgressDetailLevel level)
     {
-        if (DensityLooseRadio.IsChecked != true) return;
-        _vm.InfoDensity = Models.ProgressInfoDensity.Full;
+        if (radio.IsChecked != true) return;
+        _vm.DetailLevel = level;
         ApplyInfoDensity();
         SaveDisplayPreferences();
     }
 
     /// <summary>
+    /// <summary>
+    /// 列表档过滤卡点击（§2.9 / T12）：读卡片自报的 <see cref="Controls.StatCard.Filter"/>，
+    /// 交给 VM 的 <c>ToggleEntryFilter</c> —— 「再点已选中的卡回全部」的双出口逻辑在 VM 里，
+    /// 视图侧不重复判断。过滤只切投影集合，全量 EntryItems 一律不动。
+    /// </summary>
+    private void FilterCard_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Controls.StatCard { Filter: not Controls.StatCardFilter.None } card)
+            return;
+        _vm.ToggleEntryFilter(card.Filter);
+    }
+
+    /// <summary>空状态里的「显示全部」：等价于点「全部」卡。</summary>
+    private void ShowAllEntries_Click(object? sender, RoutedEventArgs e)
+        => _vm.EntryFilter = Controls.StatCardFilter.All;
+
     /// 把当前「内容模式 / 信息量分级」持久化到 AppSettings（用户手动切换时调用）。
     /// 仅窗口侧写入，VM 自身不依赖 AppSettings（保持 new ProgressViewModel() 单测确定性）。
     /// </summary>
     private void SaveDisplayPreferences()
     {
         var s = AppSettings.Load();
+        s.ProgressDetailLevel = ProgressDisplayModeParser.ToSetting(_vm.DetailLevel);
+        // 旧两字段继续写（只写不读）：万一回滚到旧版本，档位仍然读得回来。
         s.ProgressContentMode = ProgressDisplayModeParser.ToSetting(_vm.ContentMode);
         s.ProgressInfoDensity = ProgressDisplayModeParser.ToSetting(_vm.InfoDensity);
         s.Save();
@@ -792,10 +898,15 @@ public partial class ProgressWindow : Window
     /// </summary>
     private void ApplyInfoDensity()
     {
-        // 批处理列表可视行数：Minimal 5 行 / Medium 8 行 / Full 11 行（行高基准 = ControlHeightMd）
+        // 批处理列表可视行数：Minimal 5 行 / Medium 8 行 / Full 11 行（行高基准 = ControlHeightMd）。
+        // 五档里「极简 / 标准 / 详细 / 完整 / 列表」分别落到 5 / 8 / 8 / 11 / 11。
         double rowHeight = GetResourceDouble("ControlHeightMd", fallback: 32);
-        double rows = _vm.InfoDensity == Models.ProgressInfoDensity.Minimal ? 5
-            : (_vm.InfoDensity == Models.ProgressInfoDensity.Full ? 11 : 8);
+        double rows = _vm.InfoDensity switch
+        {
+            Models.ProgressInfoDensity.Minimal => 5,
+            Models.ProgressInfoDensity.Full => 11,
+            _ => 8,
+        };
         BatchFileList.MaxHeight = rowHeight * rows;
     }
 
@@ -1061,6 +1172,9 @@ if (_vm.IsPaused)
     {
         base.OnOpened(e);
         _currentVisible = this;
+        // 打开后才允许动态 MinHeight 介入（构造函数阶段的首次布局拿不到正确可用宽度）
+        _isOpenForLayout = true;
+        QueueDynamicMinHeightUpdate();
         // 倒计时盒窗口打开即显示（可提前编辑，不倒数）；设置 0 = 不自动关闭 → 整组隐藏
         _countdownRemainingMs = Math.Clamp(AppSettings.Load().AutoCloseDelaySeconds, 0, 60) * 1000;
         if (_countdownRemainingMs > 0)
@@ -1074,6 +1188,7 @@ if (_vm.IsPaused)
 
     protected override void OnClosed(EventArgs e)
     {
+        _isOpenForLayout = false;
         if (ReferenceEquals(_currentVisible, this))
             _currentVisible = null;
         _elapsedTimer.Stop();
@@ -1083,6 +1198,8 @@ if (_vm.IsPaused)
         _copyToastTimer?.Stop();
         _copyToastTimer = null;
         _vm.PauseEvent.Set();
+        // 退订动态 MinHeight 的触发源（VM 在 ctor 订阅；不退订则窗口关闭后 VM 仍被持有）
+        _vm.PropertyChanged -= OnViewModelPropertyChanged;
         // 退订静态 CultureChanged（VM 在 ctor 订阅；不退订则窗口关闭后 VM 被静态事件根引用泄漏）
         _vm.DetachLocalization();
         // 持久化窗口宽度（关闭时写回；非法值回落默认 800）。用户调整宽度后下次打开沿用。

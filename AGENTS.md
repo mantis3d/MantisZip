@@ -46,7 +46,7 @@ dotnet test tests\MantisZip.UI.Avalonia.Tests\MantisZip.UI.Avalonia.Tests.csproj
 | `pwsh -File scripts\verify-repo.ps1 -Task build -Target avalonia` | 构建并把 MSBuild 输出压成「文件:行:列 + 错误码」（项目级诊断无行列号时只显示 csproj 路径，如 restore/NU1301 失败） |
 | `pwsh -File scripts\verify-repo.ps1 -Task test -Target ui-tests` | 跑测试 |
 | `pwsh -File scripts\verify-repo.ps1 -Task i18n` / `-Task version` | 单项检查 |
-| `pwsh -File scripts\verify-repo.ps1 -Task guards` | 规则守卫：快捷键登记（规则 10.1）/ i18n 绑定登记（规则 13）/ 文件选择器（规则 16）/ 图标登记（规则 8）/ 意图-执行接缝（规则 20）/ 数字输入受控（规则 22）/ 反序列化显式 options（规则 23）/ 设置项接线（规则 23）/ 格式身份单一入口（规则 23）/ 按钮样式选型（规则 4）/ 资源键定义（规则 4）/ 门面文档时效性（规则 3） |
+| `pwsh -File scripts\verify-repo.ps1 -Task guards` | 规则守卫：文本文件完整性（规则 26）/ 快捷键登记（规则 10.1）/ i18n 绑定登记（规则 13）/ 文件选择器（规则 16）/ 图标登记（规则 8）/ 意图-执行接缝（规则 20）/ 数字输入受控（规则 22）/ 反序列化显式 options（规则 23）/ 设置项接线（规则 23）/ 格式身份单一入口（规则 23）/ 按钮样式选型（规则 4）/ 资源键定义（规则 4）/ 门面文档时效性（规则 3） |
 | 追加 `-Json` | 机器可读输出（插件内部用） |
 
 - `-Target`：`avalonia`（默认）/ `core` / `shell` / `tests` / `ui-tests` / `solution`
@@ -54,7 +54,7 @@ dotnet test tests\MantisZip.UI.Avalonia.Tests\MantisZip.UI.Avalonia.Tests.csproj
 - **退出码 0 = 通过，1 = 有问题** ⇒ CI 可直接用；`-Json` 时 `ok` 字段同义
 - `-Task test` 有一条**兜底**：`dotnet test` 失败且没有解析到任何编译诊断（= 测试根本没跑起来，如 VSTest testhost 在受限环境里无法打开父进程句柄）时，自动改用 `dotnet exec <测试程序集>` 直跑 xunit v3 的 MTP 入口，绕开 testhost；JSON 里 `runner` 为 `mtp`、`fallbackFrom` 为 `vstest`。编译错误或真实用例失败**不会**触发兜底
 - agent 面板里对应工具名：`mantiszip_verify` / `mantiszip_i18n` / `mantiszip_version` / `mantiszip_guards`（DSH 本地插件 `tools/dsh-plugin-mantiszip`，薄壳而已）
-- **换机器 / 换 agent 接手，或要改这套门禁时，先读 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)**：组成图、每个 task 干什么、十二条守卫的覆盖边界、CI 七步门禁、反直觉实现（删掉会复发的写法）、环境坑、有意留白
+- **换机器 / 换 agent 接手，或要改这套门禁时，先读 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)**：组成图、每个 task 干什么、十三条守卫的覆盖边界、CI 七步门禁、反直觉实现（删掉会复发的写法）、环境坑、有意留白
 
 ## Architecture（速查）
 
@@ -477,6 +477,25 @@ using var sandbox = new AppSettingsTestSandbox();   // tests/MantisZip.UI.Avalon
 4. 断言用像素或布局实测（96 DPI 下 `RenderTargetBitmap` 扫像素、泵一轮 `LayoutManager`），不要只断言「属性被设置了」
 
 参照实现：`tests/MantisZip.UI.Avalonia.Tests/ComboEditableBorderTests.cs`（2 例）、`AboutWindowUpdateTabTests.cs`、`ContentLayoutRenderTests.cs`。
+
+### 规则 26：用 PowerShell 改写文本文件时，「先验证再落盘」
+
+**核心问题**：这类事故的共同点是**写坏了不报错**——控制字符不破坏 Markdown 渲染（只是少几个字）、`.cs` 照常编译、测试全绿，你写完一百行文档时坏字节就躺在里面。已经踩了三次（`docs/PLAN.md` 的 ESC、`docs/PROGRESS.md` 的 5 个字符在 HEAD 里躺了一个多月、`.omo/` 15 处），而**同一个坑在 `docs/progress-avalonia-detail.md` 里被文字记录过两次之后仍然第三次复现**。结论：记住规则不管用，必须让写坏的那一刻失败。
+
+**必须遵守的四步**：
+
+| 步骤 | 做法 |
+|------|------|
+| ① 选对引号 | 生成含反引号的文本（Markdown 行内代码、提交信息）时，**只用单引号 here-string `@'…'@`** 或 `write` 工具直接写文件。双引号字符串 / `@"…"@` 里反引号是转义符：`` `a ``→BEL、`` `b ``→退格、`` `0 ``→NUL（git 直接拒绝提交）、`` `r ``→CR、`` `f ``→换页 |
+| ② 写前判空 | `WriteAllText` 之前确认内容非空。**替换表达式先自己跑通再赋值**——`-replace` 后只能跟两个元素，`.Replace()` 参数类型不匹配都会抛错，而错误被吞掉后 `WriteAllText` 仍会执行，把整份文档写成 **0 字节**（`docs/PROGRESS.md` 被清空过两次、`ThemeLight.axaml` + `ThemeDark.axaml` 一次） |
+| ③ 写后复验 | 改完立刻按字节核对三件事：控制字符数、行尾（CRLF / loneLF / loneCR）、BOM 是否与 HEAD 一致。**`edit` 工具会抹掉 BOM**，`.cs`/`.axaml`/`.md` 多无 BOM 而三份 `strings.*.json` **有** |
+| ④ 别信 diff 观感 | 判断「到底改了什么」要拿 HEAD blob 做字节级比对（`git cat-file blob <sha> > tmp` 再 `ReadAllBytes`）。`git diff` 的整文件重写、`(& git show "HEAD:path") -join "\n"` 的假差异都可能骗人——后者会先做行尾归一化 |
+
+**守卫**：`-Task guards` 的 `textintegrity` 扫 `AGENTS.md` / `CLAUDE.md` / `docs/MAINTENANCE.md` + `docs/` 与 `.omo/` 下全部 `.md`，命中控制字符或 0 字节即失败并报 `文件:行` + 字符编码。
+
+**明确不做的**：不扫 `.cs` / `.axaml`（反引号在那里本就非法，扫了只会误报）、不扫 `.ps1`（反引号是**合法**转义符）、不扫 `tests/corpus/`（58 个二进制语料天然含控制字符）。所以它拦住的是「文档被写坏」，不是「所有文本都没问题」。
+
+**它查不出的**：为什么坏的（只知道哪里坏）、反引号被吞但没留下控制字符的情况（`` ` `` 后跟非字母可能两个字符一起消失）、语义层面的文字错误。
 
 ## 未来工作
 

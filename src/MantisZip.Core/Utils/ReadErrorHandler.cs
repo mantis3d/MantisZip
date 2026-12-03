@@ -48,11 +48,20 @@ public static class ReadErrorHandler
     /// <summary>
     /// 为预检剔除构造 Skipped 上报回调：EntryKey 相对任一源目录前缀优先，退化为文件名（spec §5.3）。
     /// </summary>
+    /// <param name="progress">进度接收者。</param>
+    /// <param name="sourcePaths">用于把完整路径折算成条目名的源目录集合。</param>
+    /// <param name="stats">
+    /// 可选冲突统计计数器：**压缩路径必须传**。压缩不像解压那样有 <see cref="ConflictStatsCounter"/> 的
+    /// 逐条目汇总通道，若不在这里计数，`ArchiveProgress.SkippedFiles` 永远为 null，
+    /// 进度窗「跳过」统计卡就会在压缩时恒显示 0（issue #81 实测缺陷）。
+    /// </param>
     public static Action<string, EntryFailureReason> CreateSkippedReporter(
-        IProgress<ArchiveProgress>? progress, IReadOnlyList<string> sourcePaths)
+        IProgress<ArchiveProgress>? progress, IReadOnlyList<string> sourcePaths,
+        ConflictStatsCounter? stats = null)
     {
         return (fullPath, reason) =>
         {
+            stats?.RecordSkipped();
             var key = fullPath;
             foreach (var sp in sourcePaths)
             {
