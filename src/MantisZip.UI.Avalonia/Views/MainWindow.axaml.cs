@@ -375,6 +375,9 @@ public partial class MainWindow : Window
             vm.PendingConflictPolicyFlow = null;
             var isTestFlow = vm.PendingTestFlow;
             vm.PendingTestFlow = false;
+            // 压缩类操作（追加文件）走这里补位：压缩对话框 / CLI 两条主路径由会话自己设窗口标志
+            var isCompressFlow = vm.PendingCompressFlow;
+            vm.PendingCompressFlow = false;
 
             try
             {
@@ -389,6 +392,8 @@ public partial class MainWindow : Window
                     {
                         // Task 6: 测试流标记（自动按下 📌，完成后不自动关闭）
                         window.IsTestFlow = isTestFlow;
+                        // 追加文件等「压缩类但走 RunWithProgress」的操作：按压缩口径呈现
+                        window.IsCompressFlow = isCompressFlow;
                         vm.LastProgressWindow = window;
                         // spec §11.2: 解压后置开关能力位 + 初值（仅解压入口置位 → 压缩/测试流两开关隐藏）
                         if (postActions is { } pa)

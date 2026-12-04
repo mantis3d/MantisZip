@@ -259,6 +259,9 @@ public static class CompressService
         Action<int, string>? onItemOutputPath = null)
     {
         int succeeded = 0, failed = 0, skipped = 0;
+        // 包级产物去向（跳过 / 出错 / 已覆盖 / 追加 / 重命名）——与上面三个「结束时返回给
+        // 调用方」的局部计数并列：那三个进度窗看不到，这一个随每次 ReportOverallProgress 带出。
+        var outcomes = new ArchiveOutcomeCounter();
 
         // B 数据集提供 (sourcePath, outputPath, whitelist) 三元组；无 B 时退化为 (sourcePath, ComputeSeparateOutputPath, null)
         var planItems = request.Plan?.Items;
@@ -276,7 +279,8 @@ public static class CompressService
             {
                 CoreLog.Info($"CompressService: source not found, skipping: {sourcePath}");
                 skipped++;
-                ReportOverallProgress(progress, i + 1, total, sourcePath);
+                outcomes.RecordSkipped();
+                ReportOverallProgress(progress, i + 1, total, sourcePath, outcomes);
                 onItemStatus?.Invoke(i, BatchItemStatus.Skipped);
                 continue;
             }
@@ -295,6 +299,9 @@ public static class CompressService
             var engine = ArchiveEngineFactory.GetEngineByExtension(outputPath, new ZipEngine());
 
             // 4. 冲突检测与解决
+            // ⚠️ ResolveConflictAsync 在**输出不存在**时也返回 Overwrite（:484-485），
+            // 所以「是不是真的覆盖了旧包」必须看决策前的 File.Exists，不能看 Action。
+            bool outputExistedBefore = File.Exists(outputPath);
             var resolution = await ResolveConflictAsync(outputPath, engine, conflictResolver);
             CoreLog.Info($"CompressService: conflict resolution for {outputPath}: {resolution.Action}");
 
@@ -302,7 +309,8 @@ public static class CompressService
             {
                 CoreLog.Info($"CompressService: cancelled by user, skipping: {outputPath}");
                 skipped++;
-                ReportOverallProgress(progress, i + 1, total, sourcePath);
+                outcomes.RecordSkipped();
+                ReportOverallProgress(progress, i + 1, total, sourcePath, outcomes);
                 onItemStatus?.Invoke(i, BatchItemStatus.Skipped);
                 continue;
             }
@@ -311,6 +319,9 @@ public static class CompressService
             {
                 outputPath = ComputeRenamedPath(outputPath, resolution.CustomName);
                 engine = ArchiveEngineFactory.GetEngineByExtension(outputPath, new ZipEngine());
+                outcomes.RecordRenamed();
+                // 改名后写的是**新路径**，旧包没被动过 ⇒ 不算覆盖（否则改名会被双重计一次）
+                outputExistedBefore = false;
                 CoreLog.Info($"CompressService: renamed to: {outputPath}");
             }
 
@@ -343,7 +354,11 @@ public static class CompressService
                 }
 
                 succeeded++;
-                ReportOverallProgress(progress, i + 1, total, sourcePath);
+                if (isAdd)
+                    outcomes.RecordAdded();
+                else if (outputExistedBefore)
+                    outcomes.RecordOverwritten();
+                ReportOverallProgress(progress, i + 1, total, sourcePath, outcomes);
                 onItemStatus?.Invoke(i, BatchItemStatus.Completed);
                 CoreLog.Info($"CompressService: item {i + 1}/{total} succeeded");
             }
@@ -351,7 +366,8 @@ public static class CompressService
             {
                 CoreLog.Error($"CompressService: item {i + 1}/{total} failed", ex);
                 failed++;
-                ReportOverallProgress(progress, i + 1, total, sourcePath);
+                outcomes.RecordFailed();
+                ReportOverallProgress(progress, i + 1, total, sourcePath, outcomes);
                 onItemStatus?.Invoke(i, BatchItemStatus.Failed);
             }
         }
@@ -379,13 +395,21 @@ public static class CompressService
 
         var engine = ArchiveEngineFactory.GetEngineByExtension(outputPath, new ZipEngine());
 
+        // 包级产物去向（UI 侧单包不显示包级卡，但记账保持两条路径对称，便于 CLI / 未来消费）
+        var outcomes = new ArchiveOutcomeCounter();
+
         // 冲突检测
+        // ⚠️ 同批量路径：ResolveConflictAsync 在输出不存在时也返回 Overwrite，
+        // 真覆盖必须看决策前的 File.Exists。
+        bool outputExistedBefore = File.Exists(outputPath);
         var resolution = await ResolveConflictAsync(outputPath, engine, conflictResolver);
         CoreLog.Info($"CompressService: conflict resolution for {outputPath}: {resolution.Action}");
 
         if (resolution.Action == CompressConflictAction.Cancel)
         {
             CoreLog.Info("CompressService: cancelled by user");
+            outcomes.RecordSkipped();
+            ReportOverallProgress(progress, 1, 1, Path.GetFileName(outputPath), outcomes);
             return new CompressResult { Succeeded = 0, Failed = 0, Skipped = 1 };
         }
 
@@ -394,6 +418,9 @@ public static class CompressService
         {
             resolvedOutputPath = ComputeRenamedPath(outputPath, resolution.CustomName);
             engine = ArchiveEngineFactory.GetEngineByExtension(resolvedOutputPath, new ZipEngine());
+            outcomes.RecordRenamed();
+            // 改名后写的是**新路径**，旧包没被动过 ⇒ 不算覆盖
+            outputExistedBefore = false;
             CoreLog.Info($"CompressService: renamed to: {resolvedOutputPath}");
         }
 
@@ -432,7 +459,11 @@ public static class CompressService
                 await engine.CompressAsync(sourceArray, resolvedOutputPath, options, progress, ct);
             }
 
-            ReportOverallProgress(progress, 1, 1, Path.GetFileName(resolvedOutputPath));
+            if (isAdd)
+                outcomes.RecordAdded();
+            else if (outputExistedBefore)
+                outcomes.RecordOverwritten();
+            ReportOverallProgress(progress, 1, 1, Path.GetFileName(resolvedOutputPath), outcomes);
 
             CoreLog.Info("CompressService: single mode succeeded");
             return new CompressResult { Succeeded = 1, Failed = 0, Skipped = 0 };
@@ -440,6 +471,8 @@ public static class CompressService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             CoreLog.Error("CompressService: single mode failed", ex);
+            outcomes.RecordFailed();
+            ReportOverallProgress(progress, 1, 1, Path.GetFileName(resolvedOutputPath), outcomes);
             return new CompressResult { Succeeded = 0, Failed = 1, Skipped = 0 };
         }
     }
@@ -567,15 +600,24 @@ public static class CompressService
     /// <summary>
     /// 报告整体进度。
     /// </summary>
-    private static void ReportOverallProgress(IProgress<ArchiveProgress> progress, int current, int total, string? currentFile)
+    /// <param name="outcomes">
+    /// 包级产物去向计数器（可选）。非 null 时把当前五个计数写进本次报告 —— 这样进度窗的
+    /// 「跳过 / 出错 / 已覆盖 / 追加 / 重命名 N 个包」在**任何一个**整包推进点上都是最新值，
+    /// 不必等到收尾再补一次（否则中途切换档位会看到恒 0）。
+    /// </param>
+    private static void ReportOverallProgress(
+        IProgress<ArchiveProgress> progress, int current, int total, string? currentFile,
+        ArchiveOutcomeCounter? outcomes = null)
     {
-        progress.Report(new ArchiveProgress
+        var report = new ArchiveProgress
         {
             PercentComplete = total > 0 ? (double)current / total * 100 : 100,
             FilePercentComplete = null,
             CurrentFile = currentFile ?? string.Empty,
             ProcessedFiles = current,
             TotalFiles = total,
-        });
+        };
+        outcomes?.ApplyTo(report);
+        progress.Report(report);
     }
 }

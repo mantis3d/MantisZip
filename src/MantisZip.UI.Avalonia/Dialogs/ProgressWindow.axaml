@@ -960,6 +960,90 @@
                        LineSpacing="{DynamicResource SpacingXs}"
                        HorizontalAlignment="Center">
 
+              <!-- ══════ 包级产物去向组（左半，压缩流程 + 批处理专有，2026-12-04）══════
+                   压缩端的产物是**压缩包**而不是条目：批处理时用户问的是「这 6 个包，几个成功、
+                   几个被跳过、几个覆盖了旧包」。这五张卡与右半的条目级卡（跳过 N 个文件 / 出错 N 个文件）
+                   同时存在、语义不同 —— 一个包被跳过 ≠ 包内某个文件被跳过。
+                   整组由 IsPackageCardsVisible（压缩流程 + 批处理）统一开关，单包压缩与解压流程下全部隐藏。 -->
+
+              <!-- 包级 · 压缩包（第二行 当前/总数，第三行 当前包大小）：本来就按包计数，故置于最左 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="📦"
+                                   Title="{Binding StatsArchiveLabel}"
+                                   Value="{Binding StatsArchiveProgress}"
+                                   SubValue="{Binding StatsArchiveSize}"
+                                   IconBrushKey="ThemeTextSecondaryBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   SubValueBrushKey="ThemeTextSecondaryBrush"
+                                   IsVisible="{Binding HasStatsArchive}" />
+
+              <!-- 包级 · 跳过（源丢失 / 冲突选跳过）：常驻，0 是有效信息（「这批没有包被跳过」） -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="⏭"
+                                   Title="{Binding StatsSkippedArchivesLabel}"
+                                   Value="{Binding StatsSkippedArchivesValue}"
+                                   SubValue="—"
+                                   IconBrushKey="ThemeStatusWarningBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusWarningBrush"
+                                   IsVisible="{Binding IsPackageCardsVisible}" />
+
+              <!-- 包级 · 出错（该包压缩抛异常）：常驻，同上 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="❌"
+                                   Title="{Binding StatsFailedArchivesLabel}"
+                                   Value="{Binding StatsFailedArchivesValue}"
+                                   SubValue="—"
+                                   IconBrushKey="ThemeStatusErrorBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeStatusErrorTextBrush"
+                                   IsVisible="{Binding IsPackageCardsVisible}" />
+
+              <!-- 包级 · 已覆盖（输出已存在且选了覆盖）：事件型，0 时整卡隐藏 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="🔄"
+                                   Title="{Binding StatsOverwrittenArchivesLabel}"
+                                   Value="{Binding StatsOverwrittenArchivesValue}"
+                                   SubValue="—"
+                                   IconBrushKey="ThemeStatusSuccessBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   IsVisible="{Binding ShowOverwrittenArchivesCard}" />
+
+              <!-- 包级 · 追加（输出已存在且选了加进包）：事件型 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="➕"
+                                   Title="{Binding StatsAddedArchivesLabel}"
+                                   Value="{Binding StatsAddedArchivesValue}"
+                                   SubValue="—"
+                                   IconBrushKey="ThemeStatusSuccessBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   IsVisible="{Binding ShowAddedArchivesCard}" />
+
+              <!-- 包级 · 重命名（冲突时改了名再新建）：事件型 -->
+              <controls:StatCard IsHitTestVisible="False"
+                                   Icon="✏"
+                                   Title="{Binding StatsRenamedArchivesLabel}"
+                                   Value="{Binding StatsRenamedArchivesValue}"
+                                   SubValue="—"
+                                   IconBrushKey="ThemeTextSecondaryBrush"
+                                   TitleBrushKey="ThemeTextSecondaryBrush"
+                                   ValueBrushKey="ThemeTextPrimaryBrush"
+                                   IsVisible="{Binding ShowRenamedArchivesCard}" />
+
+              <!-- 包级 ⇄ 条目级 分隔符：1px 竖线（同列表档卡行用法）。
+                   VerticalAlignment=Center 让它只占卡片高度、不被 WrapPanel 拉满行高。 -->
+              <Rectangle Width="1"
+                         Height="{DynamicResource ControlHeightXl}"
+                         VerticalAlignment="Center"
+                         Margin="{DynamicResource SpacingXxsThk}"
+                         Fill="{DynamicResource ThemeBorderBrush}"
+                         IsVisible="{Binding ShowSeparatorBeforeEntryCards}" />
+
+              <!-- ══════ 条目级统计组（右半）══════ -->
+
               <!-- 卡 1：扫描（扫描阶段其它卡都还没有数据，这张卡正好填住卡片行，否则完整档扫描时卡片区只剩一块空底色）
                    — 已发现文件数 / 已扫描大小 -->
               <controls:StatCard IsHitTestVisible="False"
@@ -972,18 +1056,6 @@
                                    ValueBrushKey="ThemeTextPrimaryBrush"
                                    SubValueBrushKey="ThemeTextPrimaryBrush"
                                    IsVisible="{Binding HasScanCount}" />
-
-              <!-- 卡 2：压缩包（第二行 当前/总数，第三行 当前包大小；扫描/单包时整卡隐藏） -->
-              <controls:StatCard IsHitTestVisible="False"
-                                   Icon="📦"
-                                   Title="{Binding StatsArchiveLabel}"
-                                   Value="{Binding StatsArchiveProgress}"
-                                   SubValue="{Binding StatsArchiveSize}"
-                                   IconBrushKey="ThemeTextSecondaryBrush"
-                                   TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeTextPrimaryBrush"
-                                   SubValueBrushKey="ThemeTextSecondaryBrush"
-                                   IsVisible="{Binding HasStatsArchive}" />
 
               <!-- 卡 3：已处理（引擎上报后才出现）— 数量 / 累计大小 -->
               <controls:StatCard IsHitTestVisible="False"

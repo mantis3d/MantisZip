@@ -288,6 +288,23 @@
 - **复评条件**：① 下次清理仓库存量误入库产物时，与本条合并成一次 `git rm --cached` 提交；② 有人报告 clone 体积异常、或 `git status` 又出现「莫名改动」时。
 - **关联**：`docs/progress-avalonia-detail.md` 的「v0.5.9 (2026-12-03) 构建：`*.lscache` 停止入库」条目。
 
+## KI-025 进度窗列表档 5 张可点过滤卡在压缩流程下恒显示「出错 0」「已覆盖 0」
+
+- **发现**：2026-12-04（实施 `compress-archive-outcome-cards.md` 时顺带核实）
+- **现象**：列表档的「✅已完成 / ⏭跳过 / ❌出错 / 🔄已覆盖 / 🗂全部」五张可点过滤卡**全都没有 `IsVisible` 绑定**，任何流程下都显示。但压缩流程下「出错」「已覆盖」两个条目级计数器永远是 0（压缩侧没有逐条目 `Failed` 上报；`RecordOverwritten` 只存在于解压路径）⇒ 用户看到两张点进去永远是空列表的卡。同一天完整档已经改成「按流程能力静态显隐」（`ShowFailedConflictCard` / `ShowOverwrittenConflictCard` 均为 `!IsCompressFlow`），列表档没跟上。
+- **证据**：`src/MantisZip.UI.Avalonia/Dialogs/ProgressWindow.axaml:1135-1224` 的 `ListCardsPanel` 里前四张可点卡无 `IsVisible` 属性；对照同文件 `:1049/1061` 的完整档两卡都绑了显隐属性。真机 862 宽压缩批处理截图（`C:\Users\Admin\AppData\Local\Temp\proto-shot\arccards\fix3-860\08-862x725.png`）里，完整档已无「出错 / 已覆盖」，列表档仍显示。
+- **为什么现在不修**：**缺决策**。两个方向各有代价：①列表档压缩流程也隐藏这两张 —— 少两个过滤入口，但「跳过」过滤仍然有用；②完整档也显示 0 —— 与刚建立的「按能力显隐」口径自相矛盾。用户在 2026-12-04 的计划讨论里明确把这条列为「范围外」，未拍板。
+- **复评条件**：① 用户对上述两个方向之一拍板时；② 压缩侧将来真的有了逐条目 `Failed` / `Overwritten` 上报（那时两卡就该恒显示）；③ 有用户反馈「列表档点出错卡是空的」时。
+- **关联**：`.omo/plans/已完成/compress-archive-outcome-cards.md` §七「范围外」；`docs/PROGRESS.md` 2026-12-04 条目。
+
+## KI-026 压缩批处理完成态「📦压缩包」数字可能停在 `N-1/M`
+
+- **发现**：2026-12-04（真机取证时注意到，`m30264` 的历史截图也是「3/6」）
+- **现象**：批处理跑完、列表 5 行全部 100% 时，完整档「📦压缩包」可能显示 `2/5` 或 `3/6` 而非 `5/5`。仅末帧可能偏差 1，过程中单调递增、不跳变。
+- **证据**：`src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs` 的批量包数计算为 `current = _currentBatchIndex >= 0 ? _currentBatchIndex + 1 : (int)p.PercentComplete / 100 * Count`，末帧上报时 `_currentBatchIndex` 未必已切到最后一项（`SetCurrentBatchItem` 与引擎收尾上报的先后顺序不定）⇒ 停在倒数第二个索引。
+- **为什么现在不修**：**成本超阈值 + 与本次改动无关**。这是 12-01 之前就存在的存量表现（`m30264` 的截图可证），修它要动 presenter 与引擎收尾的时序，属于批处理队列重构（v0.5.12 `compress-job-queue.md`）范畴，在此之前改容易和队列改造撞车。
+- **复评条件**：① `compress-job-queue.md` 开工时（那时批处理计数会重写）；② 有用户把「结束数字少 1」当成「有包没压成」来报障时（可提前到那时单独修）。
+- **关联**：`.omo/plans/未开始/compress-job-queue.md`；`docs/PROGRESS.md` 2026-12-04 条目。
 ## 档案区（已修 / 不会修）
 > 修掉或决定放弃的条目移到这里，**保留 commit 或理由**。不要删行 —— 下次撞到同一个栈，靠这里判断「上次怎么处理的」。
 

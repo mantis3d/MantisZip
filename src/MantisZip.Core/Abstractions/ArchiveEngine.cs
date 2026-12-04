@@ -450,10 +450,27 @@ public class ArchiveProgress
     /// <summary>ZIP 并行总批次数。非并行为 null。</summary>
     public int? BatchCount { get; set; }
 
-    /// <summary>解压冲突统计（null = 本报告未携带该计数，UI 隐藏对应项）。压缩路径恒为 null。</summary>
+    /// <summary>
+    /// 冲突统计（null = 本报告未携带该计数，UI 隐藏对应项）。
+    /// 解压由 <c>ConflictStatsCounter</c> 按**条目**累计；压缩由 <c>ReadErrorHandler</c> /
+    /// 追加包冲突按**条目**累计（issue #81 收尾，2026-12-01）。与下面
+    /// <see cref="SkippedArchives"/> 一组的**包级**口径互不覆盖。
+    /// </summary>
     public long? SkippedFiles { get; set; }
     public long? FailedFiles { get; set; }
     public long? OverwrittenFiles { get; set; }
+
+    /// <summary>
+    /// 压缩端产物去向统计（按**压缩包**计数；null = 本报告未携带）。
+    /// 由 <c>ArchiveOutcomeCounter</c> 在 <c>CompressService</c> 的决策点记账，
+    /// 与上面 <see cref="SkippedFiles"/> 一组的**条目级**口径互不覆盖 ——
+    /// 压缩流程两组都可能有值（一个包被跳过 + 包内若干文件读不出），语义不同、同屏共存。
+    /// </summary>
+    public long? SkippedArchives { get; set; }
+    public long? FailedArchives { get; set; }
+    public long? OverwrittenArchives { get; set; }
+    public long? AddedArchives { get; set; }
+    public long? RenamedArchives { get; set; }
 
     /// <summary>
     /// 自适应分类结果（**构成口径**，不是进度）：需要压缩的文件数。null = 本报告未携带

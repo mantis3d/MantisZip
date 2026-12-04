@@ -6,6 +6,48 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-04（晚）** — 压缩端统计卡改为按压缩包计数（跳过 / 出错 / 已覆盖 / 追加 / 重命名）
+
+**Purpose**：用户在完整档发现压缩流程没有「已覆盖」卡（「跳过」是有的），追问「压缩流程下不会有跳过和出错吗？这两个不应该恒为 0 吧？」。查下来不只是缺一张卡——**压缩端整组统计卡的单位都错了**：解压的产物是 N 个条目、压缩的产物是 N 个压缩包，而进度窗把压缩端也按条目计数。
+
+**三处口径错位（逐条取证）**
+
+| # | 现象 | 根因 |
+|---|---|---|
+| 1 | 「跳过」在压缩端数的是读不出来的**源文件** | `bcb9a841` 给压缩四引擎接的是条目级 `ConflictStatsCounter`，它数的是「这个文件没读出来」，而用户看批处理想知道的是「这个源没压成包」 |
+| 2 | 「已覆盖」整卡被隐藏且**从未记账** | `ZipEngine.CompressGroup.cs:135-136` 的 `overwrittenNames.Add(normalized)` 只服务 copy-mode 的 `keepEntryNames`；`SevenZipEngine.cs:2639-2640` 的 `deleteIndexes[existing.Index] = null` 只删旧条目。两处都识别出了「同名条目被替换」，**都没调 `RecordOverwritten()`**。全仓 44 处 `RecordOverwritten` / `RecordFailed` 全部落在解压路径 |
+| 3 | 「出错」被隐藏（`ShowFailedConflictCard => !IsCompressFlow`） | 压缩侧确实**没有逐条目 `Failed`**：单文件失败走「重试 / 跳过 / 中止」（`ReadErrorHandler`），整包失败才是 `catch Exception`。所以按条目隐藏是对的，但应该显示**包级**失败数 |
+
+**用户拍板的六项建模**（讨论记录见 `.omo/plans/进行中/compress-archive-outcome-cards.md` §八）
+压缩端产物六种互斥去向 = 生成新包 / 已覆盖 / 追加 / 重命名 / 跳过 / 出错。
+- **追加不算「已覆盖」** —— 单列一张「追加」卡（覆盖是「旧包内容没了」，追加是「旧包内容还在」）
+- **重命名也算产物去向** —— 单列「重命名」卡
+- **条目级「跳过」保留** —— 压缩时文件读不出来仍是有效信息，与包级同屏共存
+- **不复用条目级卡、新建包级卡用 `IsVisible` 切换** —— 理由：同一张卡两套口径最容易出错，分开建便于维护
+
+**Core 改动**
+- 新增 `src/MantisZip.Core/Utils/ArchiveOutcomeCounter.cs`：五槽 `_skipped` / `_failed` / `_overwritten` / `_added` / `_renamed`，`Record*()` 走 `Interlocked.Increment`，`ApplyTo(ArchiveProgress)` 写对应字段并返回。
+- `src/MantisZip.Core/Abstractions/ArchiveEngine.cs` 的 `ArchiveProgress` 新增 5 个 nullable `long?`：`SkippedArchives` / `FailedArchives` / `OverwrittenArchives` / `AddedArchives` / `RenamedArchives`。
+- `src/MantisZip.Core/Services/CompressService.cs`：`CompressSeparateAsync` 与 `CompressSingleAsync` 各在源不存在、冲突取消、冲突重命名、冲突追加、冲突覆盖、异常六处记账；`ReportOverallProgress(progress, current, total, currentFile, outcomes)` 统一带出。
+- **关键坑**：`ResolveConflictAsync` 在**输出不存在时也返回 `Overwrite`**（`if (!File.Exists(outputPath)) return new CompressConflictResolution(CompressConflictAction.Overwrite, null);`）⇒ 判「已覆盖」必须在调用前存 `File.Exists(outputPath)`，否则每个新包都会被记成覆盖。单测 `NewArchive_IsNotCountedAsOverwritten` 钉住。
+
+**UI 改动**
+- `src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs`：五个计数 + `IsBatchFlow => _isBatchMode && _statsArchivesTotal > 1`；五张包的显隐 `ShowSkippedArchivesCard`（计数 > 0 或…见下）、`ShowFailedArchivesCard`、`ShowOverwrittenArchivesCard`、`ShowAddedArchivesCard`、`ShowRenamedArchivesCard`；`ShowArchiveLevelCards` / `ShowArchiveLevelSeparator` 控制整组与分隔符。
+- `src/MantisZip.UI.Avalonia/Dialogs/ProgressWindow.axaml`：`StatsCardsPanel` 内 `WrapPanel` 最前放包级组，随后 `Rectangle Width="1" Height="{DynamicResource ControlHeightXl}"` 分隔符，再是原条目级组；📦压缩包从原第 2 位搬到最左。
+- `src/MantisZip.UI.Avalonia/ViewModels/MainWindowViewModel.cs` + `Views/MainWindow.axaml.cs:363` + `ViewModels/MainWindowViewModel.Compress.cs`：新增 `PendingCompressFlow` 通道，`AddToArchiveAsync` 包在 `RunWithProgress` 里时补设 `IsCompressFlow`。
+
+**两处真机才暴露的细节**
+1. **包级卡只有两行、比左右三行卡矮** ⇒ 垂直居中后数值行基线低 8-10px。给五张包级卡补 `SubValue="—"` 占位（`StatCard.RefreshResolved` 的 `IsDash` 分支会自动回落次要色），三行等高、基线对齐。
+2. **包级卡标题渲染成「跳过　个包」** —— 原实现 `T("Progress_Stats_SkippedArchives", string.Empty).Trim()`，而该 key 是「跳过 {0} 个包」，传空串就留下「跳过　个包」。改为标题复用条目级短标签、数值带单位：新增 `Progress_Stats_ArchiveCountFmt` = 「{0} 个包」/「{0} archives」/「{0} 個包」，五张卡的 `Value` 绑 `Stats*ArchivesValue`。三语 key 1589 → 1587。
+
+**测试**（新增 21 例）
+- `tests/MantisZip.Tests/Utils/ArchiveOutcomeCounterTests.cs`（5 例）：各槽独立计数、`ApplyTo` 字段映射、`Reset`。
+- `tests/MantisZip.Tests/Services/CompressOutcomeBookingTests.cs`（8 例）：六决策点各一例 + 「新包不算覆盖」 + 「无异常时 FailedArchives 为 0」。用私有 `SyncProgress : IProgress<ArchiveProgress>` —— **不能用 `System.Progress<T>`**，它经线程池异步派发，`await` 返回时回调可能还没到。
+- `tests/MantisZip.UI.Avalonia.Tests/ProgressArchiveCardsTests.cs`（8 例）：批处理显示 / 单包隐藏 / 解压全隐藏 / 0 值隐藏 / 分隔符条件 / `IsBatchFlow` 通知 / 标题短标签 + 数值带单位。
+- **坑**：`window.InitBatchMode(paths)` 会走 `PauseButtonIcon.Data = (Geometry?)FindResource("IconPause")`，无头宿主没有资源字典 ⇒ 抛 `InvalidCastException: Unable to cast 'Avalonia.UnsetValueType' to 'Geometry'`。测试里改调 `vm.InitBatchMode(paths)`。
+
+**验证**
+`-Task build -Target core` / `-Target avalonia -c Release` 0 警告；`-Task test -Target tests` ok:true；`-Task test -Target ui-tests` ok:true（1178 例）；`-Task i18n` 1587 key；`-Task check` 13 项守卫全过。真机截图：`fix3-860\08-862x725.png`（862×725，覆盖场景）、`rn-800\11-802x710.png`（重命名场景），三倍放大 `zoom-fix3.png` 确认三行基线对齐。
 **2026-12-03（回归）** — 进度窗轻量三档「跳过」卡挤占第二行（12-01 引入的回归）
 
 **Purpose**：用户在标准 / 极简视图实测发现状态卡片排成两行、「跳过」独占第二行（`docs/PROGRESS.md` 同日条目为里程碑记录，这里是逐条取证）。这是 **12-01 我自己引入的回归**，当时只验了详细档。

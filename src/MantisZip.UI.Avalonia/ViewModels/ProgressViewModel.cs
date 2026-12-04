@@ -75,6 +75,14 @@ public partial class ProgressViewModel : ObservableObject
     private long _statsFailed;
     private long _statsOverwritten;
 
+    // 包级产物去向（压缩流程专有）：与上面三个**条目级**计数并行存在、语义不同。
+    // 一个包被跳过 ≠ 包内某个文件被跳过，两者会同时出现在同一帧报告里。
+    private long _statsSkippedArchives;
+    private long _statsFailedArchives;
+    private long _statsOverwrittenArchives;
+    private long _statsAddedArchives;
+    private long _statsRenamedArchives;
+
     /// <summary>列表档「已完成」过滤卡的条数（仅条目行进入 Completed 终态时累加）。
     /// 与引擎上报的 <see cref="_statsProcessed"/> 不同源：后者含跳过与出错，不能当「完成」用（计划 §2.9）。</summary>
     private long _statsCompleted;
@@ -276,6 +284,18 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(StatsStoreOnlyLabel));
         OnPropertyChanged(nameof(StatsArchiveLabel));
         OnPropertyChanged(nameof(ScanCardLabel));
+        // 包级产物去向卡（压缩流程）的标题与数值：标题多数复用上面那几个短标签，
+        // 但它们是独立属性，不会跟着 StatsSkippedLabel 一起刷新，必须逐个通知。
+        OnPropertyChanged(nameof(StatsSkippedArchivesLabel));
+        OnPropertyChanged(nameof(StatsFailedArchivesLabel));
+        OnPropertyChanged(nameof(StatsOverwrittenArchivesLabel));
+        OnPropertyChanged(nameof(StatsAddedArchivesLabel));
+        OnPropertyChanged(nameof(StatsRenamedArchivesLabel));
+        OnPropertyChanged(nameof(StatsSkippedArchivesValue));
+        OnPropertyChanged(nameof(StatsFailedArchivesValue));
+        OnPropertyChanged(nameof(StatsOverwrittenArchivesValue));
+        OnPropertyChanged(nameof(StatsAddedArchivesValue));
+        OnPropertyChanged(nameof(StatsRenamedArchivesValue));
         // 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率）+「暂存」卡
         OnPropertyChanged(nameof(StatsBeforeLabel));
         OnPropertyChanged(nameof(StatsAfterLabel));
@@ -516,6 +536,8 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowOverwrittenConflictCard));
         // 轻量档「出错」卡同时受档位与流程约束（详细档 + 仅解压），流程变了要重算
         OnPropertyChanged(nameof(ShowLiteFailedCard));
+        // 包级产物去向卡整组依赖「是不是压缩流程」（压缩 + 批处理才出现）
+        NotifyPackageCardVisibility();
     }
 
     // T5: 红段驱动 HasErrors；false→true 时自动钉住 📌（绝不反向解除，D10）
@@ -677,6 +699,33 @@ public partial class ProgressViewModel : ObservableObject
 
     /// <summary>「已覆盖」统计卡是否显示：只有解压流程的冲突覆盖会上报，压缩恒不出现。</summary>
     public bool ShowOverwrittenConflictCard => !IsCompressFlow;
+
+    // ── 包级产物去向卡（压缩流程专有，2026-12-04）─────────────────────
+    // 压缩端的产物是**压缩包**而不是条目：用户看批处理时问的是「这 6 个包，几个成功、
+    // 几个被跳过、几个覆盖了旧包」，不是「包内几个文件没读出来」。
+    // 只在「压缩流程 + 批处理」时出现 —— 单包压缩下这些卡是「生成 1 / 其余全 0」，没有信息量。
+
+    /// <summary>当前是不是批处理（≥2 个源）：包级卡的第二个显示前提。</summary>
+    public bool IsBatchFlow => _isBatchMode && _batchItems is { Count: > 1 };
+
+    /// <summary>包级产物去向卡（含分隔符）是否显示：压缩流程 + 批处理。</summary>
+    public bool IsPackageCardsVisible => IsCompressFlow && IsBatchFlow;
+
+    /// <summary>包级 / 条目级两组卡之间的竖线分隔符是否显示：与包级卡同条件。</summary>
+    public bool ShowSeparatorBeforeEntryCards => IsPackageCardsVisible;
+
+    /// <summary>
+    /// 「已覆盖 N 个包」卡是否显示：事件型，只有真的覆盖过才出现（0 时只是噪声）。
+    /// 与解压侧同名的条目级卡（<see cref="ShowOverwrittenConflictCard"/>）由 <c>IsVisible</c> 互斥，
+    /// 两组卡片永远不会同屏。
+    /// </summary>
+    public bool ShowOverwrittenArchivesCard => IsPackageCardsVisible && _statsOverwrittenArchives > 0;
+
+    /// <summary>「追加 N 个包」卡是否显示：事件型，同 <see cref="ShowOverwrittenArchivesCard"/>。</summary>
+    public bool ShowAddedArchivesCard => IsPackageCardsVisible && _statsAddedArchives > 0;
+
+    /// <summary>「重命名 N 个包」卡是否显示：事件型，同 <see cref="ShowOverwrittenArchivesCard"/>。</summary>
+    public bool ShowRenamedArchivesCard => IsPackageCardsVisible && _statsRenamedArchives > 0;
 
     /// <summary>
     /// 轻量档卡片行的列数：极简 3 / 标准 8 / 详细 8~9（解压 9、压缩 8）。
@@ -1299,6 +1348,59 @@ public partial class ProgressViewModel : ObservableObject
     /// <summary>统计卡数值（已覆盖）。</summary>
     public long StatsOverwrittenCount => _statsOverwritten;
 
+    // ── 包级产物去向卡的取数（压缩流程专有）────────────────────────────
+
+    /// <summary>包级卡：被跳过的压缩包数。</summary>
+    public long StatsSkippedArchivesCount => _statsSkippedArchives;
+
+    /// <summary>包级卡：压缩失败的包数。</summary>
+    public long StatsFailedArchivesCount => _statsFailedArchives;
+
+    /// <summary>包级卡：覆盖了已有旧包的包数。</summary>
+    public long StatsOverwrittenArchivesCount => _statsOverwrittenArchives;
+
+    /// <summary>包级卡：追加进已有旧包的包数。</summary>
+    public long StatsAddedArchivesCount => _statsAddedArchives;
+
+    /// <summary>包级卡：重命名后新建的包数。</summary>
+    public long StatsRenamedArchivesCount => _statsRenamedArchives;
+
+    // 包级五张卡的「标题 / 数值」分工（2026-12-04 真机取证修正）：
+    // 标题复用条目级的短标签（「跳过」「出错」…），单位下放到数值（「1 个包」）。
+    // 旧写法是标题吃一个带 {0} 的整句（「跳过 {0} 个包」）再传空串，渲染成「跳过  个包」——
+    // 空位留在标题里、数值又只是裸数字，两行读起来都不成句子。现在：
+    //   标题「跳过」 / 数值「1 个包」，与右半条目级的「跳过」/「0」在行结构上自然区分。
+
+    /// <summary>包级卡标题：跳过（复用条目级短标签）。</summary>
+    public string StatsSkippedArchivesLabel => StatsSkippedLabel;
+
+    /// <summary>包级卡标题：出错（复用条目级短标签）。</summary>
+    public string StatsFailedArchivesLabel => StatsFailedLabel;
+
+    /// <summary>包级卡标题：已覆盖（复用条目级短标签）。</summary>
+    public string StatsOverwrittenArchivesLabel => StatsOverwrittenLabel;
+
+    /// <summary>包级卡标题：追加。</summary>
+    public string StatsAddedArchivesLabel => LocalizationManager.T("Progress_Stats_Added", string.Empty).Trim();
+
+    /// <summary>包级卡标题：重命名。</summary>
+    public string StatsRenamedArchivesLabel => LocalizationManager.T("Progress_Stats_Renamed", string.Empty).Trim();
+
+    /// <summary>包级卡数值：被跳过的包数（带单位，区别于条目级的裸数字）。</summary>
+    public string StatsSkippedArchivesValue => LocalizationManager.T("Progress_Stats_ArchiveCountFmt", _statsSkippedArchives);
+
+    /// <summary>包级卡数值：压缩失败的包数。</summary>
+    public string StatsFailedArchivesValue => LocalizationManager.T("Progress_Stats_ArchiveCountFmt", _statsFailedArchives);
+
+    /// <summary>包级卡数值：覆盖了已有旧包的包数。</summary>
+    public string StatsOverwrittenArchivesValue => LocalizationManager.T("Progress_Stats_ArchiveCountFmt", _statsOverwrittenArchives);
+
+    /// <summary>包级卡数值：追加进已有旧包的包数。</summary>
+    public string StatsAddedArchivesValue => LocalizationManager.T("Progress_Stats_ArchiveCountFmt", _statsAddedArchives);
+
+    /// <summary>包级卡数值：重命名后新建的包数。</summary>
+    public string StatsRenamedArchivesValue => LocalizationManager.T("Progress_Stats_ArchiveCountFmt", _statsRenamedArchives);
+
     /// <summary>列表档「已完成」过滤卡的条数。</summary>
     public long StatsCompletedCount => _statsCompleted;
 
@@ -1333,6 +1435,20 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(StatsSkippedCount));
         OnPropertyChanged(nameof(StatsFailedCount));
         OnPropertyChanged(nameof(StatsOverwrittenCount));
+        // 包级产物去向卡（压缩流程）：数值 + 事件型卡的显隐
+        OnPropertyChanged(nameof(StatsSkippedArchivesCount));
+        OnPropertyChanged(nameof(StatsFailedArchivesCount));
+        OnPropertyChanged(nameof(StatsOverwrittenArchivesCount));
+        OnPropertyChanged(nameof(StatsAddedArchivesCount));
+        OnPropertyChanged(nameof(StatsRenamedArchivesCount));
+        OnPropertyChanged(nameof(StatsSkippedArchivesValue));
+        OnPropertyChanged(nameof(StatsFailedArchivesValue));
+        OnPropertyChanged(nameof(StatsOverwrittenArchivesValue));
+        OnPropertyChanged(nameof(StatsAddedArchivesValue));
+        OnPropertyChanged(nameof(StatsRenamedArchivesValue));
+        OnPropertyChanged(nameof(ShowOverwrittenArchivesCard));
+        OnPropertyChanged(nameof(ShowAddedArchivesCard));
+        OnPropertyChanged(nameof(ShowRenamedArchivesCard));
         OnPropertyChanged(nameof(StatsCompressedCount));
         OnPropertyChanged(nameof(StatsStoreOnlyCount));
         // 轻量档卡片的数值：派生自上面这些计数 + 状态位
@@ -1353,6 +1469,24 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(ListFailedCountText));
         OnPropertyChanged(nameof(ListOverwrittenCountText));
         OnPropertyChanged(nameof(ListAllCountText));
+    }
+
+    /// <summary>
+    /// 包级产物去向卡的显隐集中通知（压缩流程 + 批处理）。
+    /// </summary>
+    /// <remarks>
+    /// 三张事件型卡（已覆盖 / 追加 / 重命名）的显隐同时依赖「流程 × 是否批处理」与实时值，
+    /// 所以 <see cref="NotifyStatsProperties"/> 与 <see cref="InitBatchMode"/> 两个入口都要调一次 ——
+    /// 前者管数值变化，后者管「批处理这一事实」在窗口建好之后才确定。
+    /// </remarks>
+    private void NotifyPackageCardVisibility()
+    {
+        OnPropertyChanged(nameof(IsBatchFlow));
+        OnPropertyChanged(nameof(IsPackageCardsVisible));
+        OnPropertyChanged(nameof(ShowSeparatorBeforeEntryCards));
+        OnPropertyChanged(nameof(ShowOverwrittenArchivesCard));
+        OnPropertyChanged(nameof(ShowAddedArchivesCard));
+        OnPropertyChanged(nameof(ShowRenamedArchivesCard));
     }
 
     /// <summary>批处理列表是否至少有一项（Row 0 计数文案的显隐守卫；无批次时隐藏计数而非整区，列表区始终显示）。</summary>
@@ -1998,6 +2132,52 @@ public partial class ProgressViewModel : ObservableObject
         {
             _statsOverwritten = p.OverwrittenFiles.Value;
             StatsOverwrittenText = LocalizationManager.T("Progress_Stats_Overwritten", _statsOverwritten);
+        }
+
+        // 包级产物去向（压缩流程专有）：与上面三个条目级字段**互不影响**，
+        // 同一帧报告里两组都可能带值（一个包被跳过 + 包内若干文件读不出）。
+        bool archivesChanged = false;
+        if (p.SkippedArchives.HasValue && p.SkippedArchives.Value != _statsSkippedArchives)
+        {
+            _statsSkippedArchives = p.SkippedArchives.Value;
+            archivesChanged = true;
+        }
+        if (p.FailedArchives.HasValue && p.FailedArchives.Value != _statsFailedArchives)
+        {
+            _statsFailedArchives = p.FailedArchives.Value;
+            archivesChanged = true;
+        }
+        if (p.OverwrittenArchives.HasValue && p.OverwrittenArchives.Value != _statsOverwrittenArchives)
+        {
+            _statsOverwrittenArchives = p.OverwrittenArchives.Value;
+            archivesChanged = true;
+        }
+        if (p.AddedArchives.HasValue && p.AddedArchives.Value != _statsAddedArchives)
+        {
+            _statsAddedArchives = p.AddedArchives.Value;
+            archivesChanged = true;
+        }
+        if (p.RenamedArchives.HasValue && p.RenamedArchives.Value != _statsRenamedArchives)
+        {
+            _statsRenamedArchives = p.RenamedArchives.Value;
+            archivesChanged = true;
+        }
+        if (archivesChanged)
+        {
+            OnPropertyChanged(nameof(StatsSkippedArchivesCount));
+            OnPropertyChanged(nameof(StatsFailedArchivesCount));
+            OnPropertyChanged(nameof(StatsOverwrittenArchivesCount));
+            OnPropertyChanged(nameof(StatsAddedArchivesCount));
+            OnPropertyChanged(nameof(StatsRenamedArchivesCount));
+            OnPropertyChanged(nameof(StatsSkippedArchivesValue));
+            OnPropertyChanged(nameof(StatsFailedArchivesValue));
+            OnPropertyChanged(nameof(StatsOverwrittenArchivesValue));
+            OnPropertyChanged(nameof(StatsAddedArchivesValue));
+            OnPropertyChanged(nameof(StatsRenamedArchivesValue));
+            // 事件型三张卡的显隐跟着数值走
+            OnPropertyChanged(nameof(ShowOverwrittenArchivesCard));
+            OnPropertyChanged(nameof(ShowAddedArchivesCard));
+            OnPropertyChanged(nameof(ShowRenamedArchivesCard));
         }
         // 已处理：仅引擎上报 TotalFiles 时更新（兼容重载 TotalFiles=0 不得清零）；
         // 卡值/格式化参数用 N/M 分子分母（如 "60/100"）
@@ -2681,6 +2861,8 @@ public partial class ProgressViewModel : ObservableObject
             }));
         // 批次列表派生属性集中通知（BatchItems / IsBatchMode / HasBatchItems / BatchCountText）
         NotifyBatchProperties();
+        // 包级产物去向卡的显隐取决于「是不是批处理」（IsBatchFlow），必须跟着刷新
+        NotifyPackageCardVisibility();
         // 注意：不在此处覆盖 WindowTitle —— 标题由调用方传入（非批处理操作也显示列表，标题不能只属于批处理）
     }
     /// <summary>

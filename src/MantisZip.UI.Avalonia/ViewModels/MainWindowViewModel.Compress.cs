@@ -74,6 +74,10 @@ public partial class MainWindowViewModel : ObservableObject
 
         _sessionPasswords.TryGetValue(GetSessionPasswordKey(CurrentArchivePath, _currentFormat), out var password);
 
+        // 本次是**压缩类**操作（往已有包里追加条目）：进度窗应按压缩口径呈现
+        // （显示压缩率三张卡、隐藏解压专有的条目级「出错 / 已覆盖」卡）。此前后者恒显示 0。
+        PendingCompressFlow = true;
+
         var completed = await RunWithProgress(
             LocalizationManager.T("Status_AddingFiles"),
             files.ToArray(),

@@ -163,6 +163,17 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>测试流标记：传给进度窗口自动按下 📌（D10 触发点 3，完成后不自动关闭）。</summary>
     public bool PendingTestFlow { get; set; }
 
+    /// <summary>
+    /// 下一次 <see cref="RunWithProgress"/> 是否按**压缩**流程呈现（读取后立即复位）。
+    /// </summary>
+    /// <remarks>
+    /// 压缩对话框与 CLI 两条主路径由 <c>CompressSession</c> / <c>App.CliCompress</c> 自己设
+    /// <c>ProgressWindow.IsCompressFlow</c>，不走这里；本字段专为**追加文件**（<see cref="AddFilesToArchiveAsync"/>）
+    /// 这类走 <see cref="RunWithProgress"/> 的压缩类操作补位 —— 它此前从未置位，进度窗一直按解压口径
+    /// 渲染（压缩率三张卡不显示，而条目级「已覆盖」卡反而出现且恒 0）。
+    /// </remarks>
+    public bool PendingCompressFlow { get; set; }
+
     /// <summary>完成回调：RunWithProgress 在关窗决策前把最终状态写进进度窗口（spec §9.4 测试结果通道）。</summary>
     public Action<ProgressWindow>? PendingCompletedCallback { get; set; }
 
