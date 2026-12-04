@@ -297,14 +297,14 @@
 - **复评条件**：① 用户对上述两个方向之一拍板时；② 压缩侧将来真的有了逐条目 `Failed` / `Overwritten` 上报（那时两卡就该恒显示）；③ 有用户反馈「列表档点出错卡是空的」时。
 - **关联**：`.omo/plans/已完成/compress-archive-outcome-cards.md` §七「范围外」；`docs/PROGRESS.md` 2026-12-04 条目。
 
-## KI-026 压缩批处理完成态「📦压缩包」数字可能停在 `N-1/M`
+## KI-027 列表档批处理终态「全部」条数与实际行数随机不一致（3 / 6 / 30 都出现过）
 
-- **发现**：2026-12-04（真机取证时注意到，`m30264` 的历史截图也是「3/6」）
-- **现象**：批处理跑完、列表 5 行全部 100% 时，完整档「📦压缩包」可能显示 `2/5` 或 `3/6` 而非 `5/5`。仅末帧可能偏差 1，过程中单调递增、不跳变。
-- **证据**：`src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs` 的批量包数计算为 `current = _currentBatchIndex >= 0 ? _currentBatchIndex + 1 : (int)p.PercentComplete / 100 * Count`，末帧上报时 `_currentBatchIndex` 未必已切到最后一项（`SetCurrentBatchItem` 与引擎收尾上报的先后顺序不定）⇒ 停在倒数第二个索引。
-- **为什么现在不修**：**成本超阈值 + 与本次改动无关**。这是 12-01 之前就存在的存量表现（`m30264` 的截图可证），修它要动 presenter 与引擎收尾的时序，属于批处理队列重构（v0.5.12 `compress-job-queue.md`）范畴，在此之前改容易和队列改造撞车。
-- **复评条件**：① `compress-job-queue.md` 开工时（那时批处理计数会重写）；② 有用户把「结束数字少 1」当成「有包没压成」来报障时（可提前到那时单独修）。
-- **关联**：`.omo/plans/未开始/compress-job-queue.md`；`docs/PROGRESS.md` 2026-12-04 条目。
+- **发现**：2026-12-04（进度窗并卡真机取证时，同一脚本连跑三次得到三种结果）
+- **现象**：862 宽列表档、5 个源目录各 6 个文件的批量压缩跑完，「全部」过滤卡显示 **3**（只 3 行）、**6**（6 行）或 **30**（30 行，滚动可见）三种值随机出现；「已完成」卡随之变成 3 / 6 / 30。
+- **证据**：`src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs` 的 `ListAllCountText => _entryItems.Count`；`ClearEntryItems()` 在 `SetCurrentBatchItem()` 切档时被调用（清空全部条目行），而播种走 `src/MantisZip.UI.Avalonia/Services/CompressFlow.cs` 的 `TrySeedEntryItemsInBackground`（后台 `Task`，一次性播全部 30 条）。**两者是两条独立的异步消息**：播种晚于最后一次切档 ⇒ 30 条全留；播种早于切档 ⇒ 被清到只剩当前档案的 6 条；清空发生在播种中途 ⇒ 剩 3 条。
+- **为什么现在不修**：列表档逐条目行在批处理下的语义本身没有定论（应该显示「当前档案的条目」还是「全部档案的条目」），这是产品决策不只是竞态；而且修法要么让播种按档案分片、要么取消切档清空，两者都会改到 presenter 与批处理行的时序，属于 v0.5.12 `compress-job-queue.md` 的范畴。
+- **复评条件**：① `compress-job-queue.md` 开工时；② 有用户把「全部 N」当成「压缩包数」来报障时（可提前单独修）。
+- **关联**：`.omo/plans/未开始/compress-job-queue.md`；`docs/PROGRESS.md` 2026-12-04 条目；KI-025（列表档过滤卡压缩流程恒 0，同属列表档口径问题）。
 ## 档案区（已修 / 不会修）
 > 修掉或决定放弃的条目移到这里，**保留 commit 或理由**。不要删行 —— 下次撞到同一个栈，靠这里判断「上次怎么处理的」。
 
@@ -314,3 +314,4 @@
 | **KI-008** | 断网时「关于 → 更新」页签把检查失败显示成「已是最新版本」 | 已修复：三态契约 + UI 分支 + 红绿验证的回归测试 | `fix(core,avalonia): 更新检查区分「无更新 / 失败」三态` | 2026-10-28 |
 | **KI-017** | 分卷包 / SFX 的格式身份被扩展名直判成 Zip（预览、双击打开、缩略图全报 `Failed to locate the Zip Header`） | 已修复：`ArchiveEngineFactory.ResolveReaderFormat` 作为「有效格式」唯一入口，`ArchiveFormatHelper.GetFormat` 委派它；分卷解析成 SevenZip 后同步用 `IsCurrentVolumeSet` 拦住增删条目；守卫 `formatidentity` 防复发 | `fix(core,avalonia): 分卷/SFX 格式身份统一走 ResolveReaderFormat` | 2026-11-05 |
 | **KI-022** | 「解压选中项到…」与「拖拽兜底」两个入口的初始目录仍是 `父目录\包名`，与对话框改后的「父目录」不一致（同一个包从右键/拖拽进来解两层、从菜单进来解一层） | 已修复：两处改传父目录（`var defaultDest = parentDir;` / `var initialPath = parentDir;`），包名那层统一交给 `RootMode`（默认 `SmartWrap`）；新增 `ExtractDefaultDestWiringTests` 源码守卫防复发 | `refactor(avalonia): 解压窗去掉重复路径框，面包屑可建目录，KI-022 落点统一` | 2026-11-24 |
+| KI-026 | 压缩批处理完成态「📦压缩包」数字可能停在 `N-1/M` | 已修 | `FreezeCompletion()` 里批处理终态直接收敛到 `M/M`（末帧进度与切项回调是两条消息，后者有 `_finalElapsed != null` 早退守卫，迟到回调被丢弃） | 2026-12-04 |

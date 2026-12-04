@@ -1154,40 +1154,21 @@
                                    SubValueBrushKey="ThemeTextPrimaryBrush"
                                    IsVisible="{Binding ShowStatsTotalSizeCard}" />
 
-              <!-- 卡 11-13：压缩汇总三张（压缩前 / 压缩后 / 压缩率）。
-                   主信息是字节数，所以大小放第二行、条目数放第三行（与「总大小」卡同一口径）。
-                   三张同源同显隐：引擎后置回填了 TotalCompressedBytes 才会一起出现。 -->
+              <!-- 卡 11：压缩体积（压缩前 → 压缩后）。
+                   2026-12-04 由原三张（压缩前 / 压缩后 / 压缩率）并成一张：
+                     · 压缩率与底部矮条完全重复，而它正是把卡片行挤到第二张的那张卡 → 移进矮条；
+                     · 「压缩前 / 压缩后」两卡第三行的文件数是同一条属性（纯重复）→ 搬进矮条「共 N 个文件」。
+                   本卡主值 = 压缩前大小、副值 = 「→ 压缩后」，两个绝对值仍在，卡片行回到单行。
+                   IsVisible 仍与「总大小」卡互斥（总大小 ≡ 压缩前）。 -->
               <controls:StatCard IsHitTestVisible="False"
                                    Icon="📥"
-                                   Title="{Binding StatsBeforeLabel}"
+                                   Title="{Binding StatsVolumeLabel}"
                                    Value="{Binding StatsBeforeSize}"
-                                   SubValue="{Binding StatsBeforeCount}"
+                                   SubValue="{Binding StatsVolumeSubValue}"
                                    IconBrushKey="ThemeTextSecondaryBrush"
                                    TitleBrushKey="ThemeTextSecondaryBrush"
                                    ValueBrushKey="ThemeTextPrimaryBrush"
-                                   SubValueBrushKey="ThemeTextSecondaryBrush"
-                                   IsVisible="{Binding HasStatsCompression}" />
-
-              <controls:StatCard IsHitTestVisible="False"
-                                   Icon="📤"
-                                   Title="{Binding StatsAfterLabel}"
-                                   Value="{Binding StatsAfterSize}"
-                                   SubValue="{Binding StatsAfterCount}"
-                                   IconBrushKey="ThemeStatusSuccessBrush"
-                                   TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeStatusSuccessTextBrush"
-                                   SubValueBrushKey="ThemeTextSecondaryBrush"
-                                   IsVisible="{Binding HasStatsCompression}" />
-
-              <controls:StatCard IsHitTestVisible="False"
-                                   Icon="🗜"
-                                   Title="{Binding StatsRatioLabel}"
-                                   Value="{Binding StatsRatioValue}"
-                                   SubValue="{Binding StatsRatioDetail}"
-                                   IconBrushKey="ThemeStatusSuccessBrush"
-                                   TitleBrushKey="ThemeTextSecondaryBrush"
-                                   ValueBrushKey="ThemeStatusSuccessTextBrush"
-                                   SubValueBrushKey="ThemeTextSecondaryBrush"
+                                   SubValueBrushKey="ThemeStatusSuccessTextBrush"
                                    IsVisible="{Binding HasStatsCompression}" />
 
             </WrapPanel>
@@ -1410,17 +1391,30 @@
                              VerticalAlignment="Center"
                              Foreground="{DynamicResource ThemeProgressFillBrush}"/>
                 </StackPanel>
-                <!-- 压缩汇总（仅压缩流；列表档也有，完整档不显示：统计卡「压缩后」已承担） -->
+                <!-- 压缩：完整档只写百分比（体积卡已有两个绝对值），列表档写「大小 (率%)」。 -->
                 <StackPanel Orientation="Horizontal"
                             Spacing="{DynamicResource SpacingXxs}"
                             VerticalAlignment="Center"
-                            IsVisible="{Binding ShowOverallCompressionMeta}">
+                            IsVisible="{Binding ShowFooterCompression}">
                   <TextBlock Text="🗜" FontSize="12"
                              VerticalAlignment="Center"
                              Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
-                  <TextBlock Text="{Binding OverallCompressionText}" FontSize="11" FontWeight="SemiBold"
+                  <TextBlock Text="{Binding FooterCompressionText}" FontSize="11" FontWeight="SemiBold"
                              VerticalAlignment="Center"
                              Foreground="{DynamicResource ThemeStatusSuccessBrush}"/>
+                </StackPanel>
+                <!-- 共 N 个文件：完整档专属（并卡后文件数从「压缩前/压缩后」两卡第三行搬来）。
+                     定语「共」用于区分旁边的「已处理」（含跳过/出错，有失败时两者不等）。 -->
+                <StackPanel Orientation="Horizontal"
+                            Spacing="{DynamicResource SpacingXxs}"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding ShowFooterTotalFiles}">
+                  <TextBlock Text="📄" FontSize="12"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                  <TextBlock Text="{Binding FooterTotalFilesText}" FontSize="11" FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
                 </StackPanel>
               </StackPanel>
               <!-- 右：进度 · 已用 · 剩余 —— 与左半同构的「徽标 + 数值」小组件。

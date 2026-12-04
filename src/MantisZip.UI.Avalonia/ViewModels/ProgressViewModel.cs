@@ -296,12 +296,10 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(StatsOverwrittenArchivesValue));
         OnPropertyChanged(nameof(StatsAddedArchivesValue));
         OnPropertyChanged(nameof(StatsRenamedArchivesValue));
-        // 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率）+「暂存」卡
-        OnPropertyChanged(nameof(StatsBeforeLabel));
-        OnPropertyChanged(nameof(StatsAfterLabel));
-        OnPropertyChanged(nameof(StatsRatioLabel));
+        // 压缩汇总「体积」卡 +「暂存」卡 + 矮条「共 N 个文件」
+        OnPropertyChanged(nameof(StatsVolumeLabel));
         OnPropertyChanged(nameof(StatsStagedLabel));
-        OnPropertyChanged(nameof(StatsStagedLabel));
+        OnPropertyChanged(nameof(FooterTotalFilesText));
         // 「完成后打开目录」开关的说明文案随流程 / 语言切换（压缩说「压缩后」，解压说「解压后」）
         OnPropertyChanged(nameof(OpenFolderToggleTipText));
         // 已压缩 / 仅存储的完整文案随语言切换重新格式化（仅在有数据时重写，避免把未上报的卡显示出来）
@@ -845,17 +843,51 @@ public partial class ProgressViewModel : ObservableObject
     public string FooterSpeedValue =>
         !string.IsNullOrEmpty(SpeedText) ? SpeedText : CompletionSpeedText;
 
-    /// <summary>底部合并行「速度」项是否显示（实时或平均至少一个有值）。</summary>
-    public bool HasFooterSpeed => !string.IsNullOrEmpty(FooterSpeedValue);
+    /// <summary>
+    /// 底部合并行「速度」项是否显示：**列表档终态不再显示** —— 那时终态汇总组已有「平均速度」，
+    /// 同一行两个一模一样的数字（2026-12-04 真机截图抓到）。
+    /// 完整档没有终态汇总组（<see cref="ShowTerminalSummary"/> 只服务列表档），
+    /// 所以这里只影响列表档，完整档照旧「进行中实时速度 → 终态平均速度」。
+    /// </summary>
+    public bool HasFooterSpeed => !string.IsNullOrEmpty(FooterSpeedValue) && !ShowTerminalSummary;
 
     /// <summary>
-    /// 底部合并行的「压缩」汇总在什么情况下显示：**完整档不显示** —— 那里已有
-    /// 「压缩前 / 压缩后 / 压缩率」三张统计卡，同一行再写一遍「🗜 压缩 30 MB (100%)」
-    /// 就是用户反复指出的「信息重复」（issue #81 B 项）。
-    /// 2026-11-30（批 2 T7）：原段 2 / 段 3 / 进度标签行 / 时间行 / 独立总条五块合并成
-    /// 「底部合并行 + 终态汇总行」两块，因此只保留这一处可见性判断。
+    /// 底部合并行的「压缩」项是否显示：完整 / 列表两档都显示，**但文案不同**。
+    /// <para>
+    /// 2026-12-04 调整（用户定案「方案 A」）：完整档把「压缩率」从统计卡移进矮条 ——
+    /// 卡片里的压缩率与矮条完全重复，而完整档的卡片行正被它挤到第二行。
+    /// 移进矮条后完整档只写百分比（体积卡已经有「压缩前 → 压缩后」两个绝对值），
+    /// 列表档没有体积卡，仍写「大小 (率%)」。
+    /// </para>
+    /// 轻量三档这一行整条不显示（<see cref="ShowFooterRow"/>），这里不用再判。
     /// </summary>
-    public bool ShowOverallCompressionMeta => HasOverallCompression && !IsFullDensity;
+    public bool ShowFooterCompression => HasStatsCompression && !ShowLiteCards;
+
+    /// <summary>
+    /// 底部合并行的「压缩」项文案：完整档纯百分比（"28%"），列表档「大小 (率%)」（"1.46 KB (60%)"）。
+    /// 完整档的两个绝对值已由「体积」卡承担，矮条再写一遍就是 issue #81 B 项那类重复。
+    /// </summary>
+    /// <remarks>
+    /// 判据必须是 <see cref="IsFullLevel"/> 而不是 <see cref="IsFullDensity"/> ——
+    /// 列表档的密度也是 Full（列表 = List+Full），用密度会把列表档也判成完整档。
+    /// 列表档**终态**同样只留百分比：那时终态汇总组的「压缩后 1.46 KB」已在同一行，
+    /// 再写一遍「🗜 1.46 KB (0.1%)」就是大小重复（2026-12-04 真机截图抓到）。
+    /// </remarks>
+    public string FooterCompressionText =>
+        IsFullLevel || ShowTerminalSummary ? StatsRatioValue : OverallCompressionText;
+
+    /// <summary>
+    /// 矮条「共 N 个文件」是否显示：**只给完整档**。
+    /// 并卡前这个数在「压缩前 / 压缩后」两张卡的第三行（而且两处是同一条属性，纯重复）；
+    /// 并卡后体积卡只剩大小，文件数搬到这里。列表档的「全部」卡第三行已含总数，不重复。
+    /// 定语写「共」而不是裸数字：旁边的「已处理」是 <c>_statsProcessed</c>（含跳过/出错），
+    /// 有失败时两者不等，裸数字会被误读成同一个计数。
+    /// </summary>
+    public bool ShowFooterTotalFiles => IsFullLevel && _statsTotalFiles > 0;
+
+    /// <summary>矮条「共 N 个文件」文案（<see cref="ShowFooterTotalFiles"/> 为假时不显示）。</summary>
+    public string FooterTotalFilesText =>
+        LocalizationManager.T("Progress_Stats_TotalFiles", _statsTotalFiles);
 
     /// <summary>
     /// 底部合并行整行可见性：只服务**完整 / 列表**两档。
@@ -865,16 +897,21 @@ public partial class ProgressViewModel : ObservableObject
     public bool ShowFooterRow => !ShowLiteCards;
 
     /// <summary>
-    /// 终态汇总行（生成/解压 N 个包、平均速度、压缩后体积）：只服务**完整 / 列表**两档。
-    /// 轻量三档已有足够卡片承载终态信息，这一行在它们下面只会多占一行高度（§2.8 高度账：2 行）。
+    /// 终态汇总行（生成/解压 N 个包、平均速度、压缩后体积）：**只给列表档**。
+    /// 轻量三档已有足够卡片承载终态信息（§2.8 高度账）。
+    /// 完整档也不再显示（2026-12-04）：三项全都能在别处读到 —— 压缩包数在「压缩包」卡、
+    /// 压缩后体积在「体积」卡、平均速度在矮条速度项（<see cref="FooterSpeedValue"/> 终态回落平均速度）。
+    /// 原先完整档同屏出现两个平均速度（本组 ⚡ 与矮条速度项），是这次一并修掉的重复。
     /// </summary>
-    public bool ShowTerminalSummary => HasCompletionStats && !ShowLiteCards;
+    public bool ShowTerminalSummary => HasCompletionStats && IsListLevel;
 
     /// <summary>
-    /// 底部合并行左侧「压缩包 N/M」：**只给列表档**兜底。
+    /// 底部合并行左侧「压缩包 N/M」：**只给列表档兜底**。
     /// 完整档有「压缩包」统计卡、轻量三档这一行整条不显示，都不需要它（避免同一信息两处出现）。
+    /// 列表档进入终态后也让位：那时终态汇总组的「生成 N 个压缩包」已经在同一行说了同一件事
+    /// （2026-12-04 真机截图抓到的重复）。
     /// </summary>
-    public bool ShowFileCountInFooter => IsListLevel && !HasScanCount;
+    public bool ShowFileCountInFooter => IsListLevel && !HasScanCount && !ShowTerminalSummary;
 
     /// <summary>
     /// 底部合并行左侧「已发现 N 个文件」：**只给列表档**兜底。
@@ -1097,7 +1134,10 @@ public partial class ProgressViewModel : ObservableObject
     private void NotifyChannelMetaVisibility()
     {
         OnPropertyChanged(nameof(HasLiveSpeed));
-        OnPropertyChanged(nameof(ShowOverallCompressionMeta));
+        OnPropertyChanged(nameof(ShowFooterCompression));
+        OnPropertyChanged(nameof(FooterCompressionText));
+        OnPropertyChanged(nameof(ShowFooterTotalFiles));
+        OnPropertyChanged(nameof(FooterTotalFilesText));
         OnPropertyChanged(nameof(ShowFooterRow));
         OnPropertyChanged(nameof(ShowTerminalSummary));
         OnPropertyChanged(nameof(ShowFileCountInFooter));
@@ -1170,51 +1210,41 @@ public partial class ProgressViewModel : ObservableObject
         ? FormatUtil.FormatSize(_currentArchiveBytes)
         : "—";
 
-    // ── 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率）──
-    // 数据全部来自整体压缩汇总（后置回填，仅 ZIP 压缩完成时 TotalCompressedBytes > 0）。
-    // 这三张卡与「总大小」卡互斥显隐：总大小 = 压缩前，两者同时出现就是一行里两张一模一样的卡。
+    // ── 压缩汇总「体积」卡（压缩前 → 压缩后）──
+    // 数据来自整体压缩汇总（后置回填，仅 ZIP 压缩完成时 TotalCompressedBytes > 0）。
+    // 2026-12-04 并卡：原先三张（压缩前 / 压缩后 / 压缩率）里，「压缩率」与底部矮条完全重复；
+    // 「压缩前 / 压缩后」两卡的第三行又是同一个数（压缩后的条目数直接复用压缩前的），
+    // 于是并成一张：主值 = 压缩前、副值 = 「→ 压缩后」，文件数移进矮条（Progress_Stats_TotalFiles），
+    // 压缩率只留在矮条（完整档显示百分比，列表档显示「大小 (率%)」）。
+    // 并卡后完整档卡片行从 16 张回到 15 张，压缩率不再独占第二行（窗口随之矮一截）。
 
-    /// <summary>「压缩前」卡标题（本地化）。</summary>
-    public string StatsBeforeLabel => LocalizationManager.T("Progress_Stats_Before");
-
-    /// <summary>「压缩后」卡标题（本地化）。</summary>
-    public string StatsAfterLabel => LocalizationManager.T("Progress_Stats_After");
-
-    /// <summary>「压缩率」卡标题（本地化）。</summary>
-    public string StatsRatioLabel => LocalizationManager.T("Progress_Stats_Ratio");
+    /// <summary>「体积」卡标题（本地化）。</summary>
+    public string StatsVolumeLabel => LocalizationManager.T("Progress_Stats_Volume");
 
     /// <summary>压缩汇总卡是否出现（引擎后置回填了压缩后字节）。</summary>
     public bool HasStatsCompression => _overallCompressedBytes > 0;
 
-    /// <summary>「总大小」卡可见性：与压缩汇总三张卡互斥（总大小 ≡ 压缩前，同屏必重复）。</summary>
+    /// <summary>「总大小」卡可见性：与「体积」卡互斥（总大小 ≡ 压缩前，同屏必重复）。</summary>
     public bool ShowStatsTotalSizeCard => !HasStatsCompression && !string.IsNullOrEmpty(StatsTotalSizeValue);
 
-    /// <summary>「压缩前」卡第二行：压缩前总大小（这几张卡主信息是字节数，故大小放第二行）。</summary>
+    /// <summary>「体积」卡主值：压缩前总大小（与前两张卡一样，主信息是字节数）。</summary>
     public string StatsBeforeSize => _overallTotalBytes > 0
         ? FormatUtil.FormatSize(_overallTotalBytes)
         : "—";
 
-    /// <summary>「压缩前」卡第三行：涉及文件数（未知时为破折号）。</summary>
-    public string StatsBeforeCount => _statsTotalFiles > 0
-        ? _statsTotalFiles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+    /// <summary>
+    /// 「体积」卡副值：箭头 + 压缩后大小（如 "→ 1.46 KB"）。
+    /// 箭头不是装饰：整行其它卡都是「中间行＝数量、第三行＝大小」，唯独这张反过来；
+    /// 加「→」读成「变成 1.46 KB」就不需要先理解卡片口径。
+    /// 宽度约 65px &lt; 卡片 MinWidth 72px，不会把卡片行挤回两行。
+    /// </summary>
+    public string StatsVolumeSubValue => _overallCompressedBytes > 0
+        ? $"→ {FormatUtil.FormatSize(_overallCompressedBytes)}"
         : "—";
 
-    /// <summary>「压缩后」卡第二行：压缩后总大小。</summary>
-    public string StatsAfterSize => _overallCompressedBytes > 0
-        ? FormatUtil.FormatSize(_overallCompressedBytes)
-        : "—";
-
-    /// <summary>「压缩后」卡第三行：涉及文件数。</summary>
-    public string StatsAfterCount => StatsBeforeCount;
-
-    /// <summary>「压缩率」卡第二行：压缩后 / 压缩前 的百分比（如 "28%"）。</summary>
+    /// <summary>压缩率百分比（如 "28%"）：只给底部矮条用，避免与「体积」卡重复。</summary>
     public string StatsRatioValue => _overallCompressedBytes > 0
         ? $"{_overallCompressedBytes * 100.0 / Math.Max(1, _overallTotalBytes):0.#}%"
-        : "—";
-
-    /// <summary>「压缩率」卡第三行：压缩前 → 压缩后（如 "41.76 MB→11.76 MB"）。</summary>
-    public string StatsRatioDetail => _overallCompressedBytes > 0 && _overallTotalBytes > 0
-        ? $"{FormatUtil.FormatSize(_overallTotalBytes)}→{FormatUtil.FormatSize(_overallCompressedBytes)}"
         : "—";
 
     /// <summary>压缩汇总卡派生属性集中通知（AGENTS.md 派生属性通知模式）：
@@ -1224,11 +1254,10 @@ public partial class ProgressViewModel : ObservableObject
         OnPropertyChanged(nameof(HasStatsCompression));
         OnPropertyChanged(nameof(ShowStatsTotalSizeCard));
         OnPropertyChanged(nameof(StatsBeforeSize));
-        OnPropertyChanged(nameof(StatsBeforeCount));
-        OnPropertyChanged(nameof(StatsAfterSize));
-        OnPropertyChanged(nameof(StatsAfterCount));
+        OnPropertyChanged(nameof(StatsVolumeSubValue));
         OnPropertyChanged(nameof(StatsRatioValue));
-        OnPropertyChanged(nameof(StatsRatioDetail));
+        OnPropertyChanged(nameof(FooterCompressionText));
+        NotifyChannelMetaVisibility();
     }
 
     /// <summary>「压缩包」卡派生属性集中通知：当前档案序号 / 总数 / 当前包大小三处同源，
@@ -2187,6 +2216,9 @@ public partial class ProgressViewModel : ObservableObject
             _statsTotalFiles = p.TotalFiles;
             StatsProcessedText = LocalizationManager.T("Progress_Stats_Processed", $"{_statsProcessed}/{_statsTotalFiles}");
             StatsTotalCount = _statsTotalFiles.ToString();
+            // 并卡后文件数搬进矮条：分母变了「共 N 个文件」与它的显隐都要重算
+            OnPropertyChanged(nameof(ShowFooterTotalFiles));
+            OnPropertyChanged(nameof(FooterTotalFilesText));
         }
 
         // 总大小：仅引擎上报 TotalBytes 时更新（只写不清——未上报的引擎保持空串，Rule 6 隐藏）
@@ -2741,6 +2773,18 @@ public partial class ProgressViewModel : ObservableObject
         // 瞬时速度只在运行期有意义：终态由「平均速度」接管，通道行（段 2）的 ⚡ 与中档单行的速度随之隐藏
         SpeedText = string.Empty;
 
+        // 剩余时间同理：终态没有「还剩多久」，只有「用了多久」。
+        // 不清会把终态前最后一次采样值留在矮条右端（真机抓到的「⏳ 00:00:01」）。
+        _lastEtaSeconds = null;
+        RemainingText = string.Empty;
+
+        // KI-026：批处理终态把「压缩包 N/M」补到 M/M。
+        // 末帧进度与「切到最后一项」的可见性回调是两条消息，前者优先级更高先到，
+        // 而且 SetCurrentBatchItem 有 _finalElapsed != null 的早退守卫 ⇒ 终态下 N 可能停在 M-1。
+        // 终态所有行都已走到终局，包数必然已全部处理完，这里直接收敛，不再等迟到回调。
+        if (_isBatchMode && _batchItems is { Count: > 1 })
+            UpdateFileCountText(_batchItems.Count, _batchItems.Count, isBatch: true);
+
         RefreshTimeDisplay();
         RefreshCompletionStats();
     }
@@ -2768,6 +2812,9 @@ public partial class ProgressViewModel : ObservableObject
         // 底部合并行的 ⚡ 项终态改显示平均速度（SpeedText 已在 FreezeCompletion 里清空）
         OnPropertyChanged(nameof(FooterSpeedValue));
         OnPropertyChanged(nameof(HasFooterSpeed));
+        // 列表档终态会让「压缩包 N/M」与矮条速度项让位给终态汇总组（三者互斥），
+        // 而它们的显隐都依赖 HasCompletionStats → 这里必须一起重算。
+        NotifyChannelMetaVisibility();
     }
 
     /// <summary>

@@ -206,8 +206,10 @@ public class ProgressWindowXamlTests
     }
 
     /// <summary>
-    /// 终态汇总（issue #46）：不再有独立的多行摘要块，改为「压缩包数量 / 平均速度」并入信息区——
-    /// 完整档进统计卡、中档进单行。初始为空串 → 按规则 6 隐藏；进入终态后绑定驱动可见。
+    /// 终态汇总（issue #46）：不再有独立的多行摘要块，改为「压缩包数量 / 平均速度」并入信息区。
+    /// 初始为空串 → 按规则 6 隐藏；进入终态后绑定驱动可见。
+    /// 2026-12-04：这三项**降级为仅列表档**（完整档的压缩包数在「压缩包」卡、压缩后体积在「体积」卡、
+    /// 平均速度在矮条速度项），因此本用例显式切到列表档再断言。
     /// 同时证明 Row 4 已恢复为单行状态行、7 行布局未变。
     /// </summary>
     [AvaloniaFact]
@@ -232,6 +234,7 @@ public class ProgressWindowXamlTests
         Assert.Null(window.FindControl<TextBlock>("CompletionSummaryText"));
 
         var vm = Assert.IsType<ProgressViewModel>(window.DataContext);
+        vm.DetailLevel = Models.ProgressDetailLevel.List;
         vm.SetProgress(new ArchiveProgress
         {
             PercentComplete = 100, TotalBytes = 4096, ProcessedBytes = 4096,

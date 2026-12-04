@@ -382,27 +382,67 @@ public class ProgressViewModelTests
         Assert.Contains("60%", vm.OverallCompressionText);
     }
 
-    // T16：压缩汇总回填后，「压缩前 / 压缩后 / 压缩率」三张卡从「—」变成实数，
-    // 同时「总大小」卡让位（否则同屏两张一模一样的卡）。
+    // T16 / 2026-12-04 并卡：压缩汇总从三张（压缩前 / 压缩后 / 压缩率）并成一张「体积」卡。
+    // 主值 = 压缩前大小、副值 = 「→ 压缩后」；压缩率移进矮条（FooterCompressionText），
+    // 文件数移进矮条（FooterTotalFilesText），因此「体积」卡不再有第三行的条目数。
     [Fact]
     public void CompressionStatCards_PopulateAfterBackfill_AndTotalSizeCardYields()
     {
         var vm = new ProgressViewModel();
-        // 回填前：三张卡全是破折号，「总大小」卡接管
+        // 回填前：卡值全是破折号，「总大小」卡接管
         Assert.False(vm.HasStatsCompression);
         Assert.Equal("—", vm.StatsBeforeSize);
-        Assert.Equal("—", vm.StatsAfterSize);
+        Assert.Equal("—", vm.StatsVolumeSubValue);
         Assert.Equal("—", vm.StatsRatioValue);
 
         vm.SetProgress(new ArchiveProgress { TotalBytes = 1000, PercentComplete = 100, TotalCompressedBytes = 600 });
 
         Assert.True(vm.HasStatsCompression);
         Assert.Contains("1000", vm.StatsBeforeSize.Replace(",", string.Empty, StringComparison.Ordinal));
-        Assert.Contains("600", vm.StatsAfterSize);
+        // 副值带箭头：整行其它卡都是「数量在上 / 大小在下」，这张反过来，箭头消歧义
+        Assert.Contains("600", vm.StatsVolumeSubValue);
+        Assert.Contains("→", vm.StatsVolumeSubValue, StringComparison.Ordinal);
         Assert.Equal("60%", vm.StatsRatioValue);
-        Assert.Contains("→", vm.StatsRatioDetail, StringComparison.Ordinal);
         // 互斥：压缩结论一出来，「总大小」卡立刻让位
         Assert.False(vm.ShowStatsTotalSizeCard);
+    }
+
+    // 并卡后压缩率只留在矮条：完整档写纯百分比（体积卡已有两个绝对值），列表档写「大小 (率%)」。
+    [Fact]
+    public void FooterCompressionText_IsPercentInFullLevel_AndSizePercentInListLevel()
+    {
+        var vm = new ProgressViewModel { IsCompressFlow = true };
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 100, TotalBytes = 1000, TotalCompressedBytes = 600 });
+
+        vm.DetailLevel = ProgressDetailLevel.Full;
+        Assert.True(vm.ShowFooterCompression);
+        Assert.Equal("60%", vm.FooterCompressionText);
+
+        vm.DetailLevel = ProgressDetailLevel.List;
+        Assert.True(vm.ShowFooterCompression);
+        Assert.Contains("60%", vm.FooterCompressionText);
+        Assert.Contains("600", vm.FooterCompressionText);
+
+        // 轻量三档整条矮条不显示
+        vm.DetailLevel = ProgressDetailLevel.Detailed;
+        Assert.False(vm.ShowFooterCompression);
+    }
+
+    // 并卡后文件数搬进矮条，且只在完整档显示（列表档「全部」卡第三行已含总数）。
+    [Fact]
+    public void FooterTotalFiles_ShowsInFullLevelOnly()
+    {
+        var vm = new ProgressViewModel();
+        Assert.False(vm.ShowFooterTotalFiles); // 未上报 TotalFiles
+
+        vm.SetProgress(new ArchiveProgress { PercentComplete = 50, TotalFiles = 7, ProcessedFiles = 3 });
+
+        vm.DetailLevel = ProgressDetailLevel.Full;
+        Assert.True(vm.ShowFooterTotalFiles);
+        Assert.Contains("7", vm.FooterTotalFilesText);
+
+        vm.DetailLevel = ProgressDetailLevel.List;
+        Assert.False(vm.ShowFooterTotalFiles);
     }
 
     // T16：派生属性集中通知 —— 数值变了必须发通知，否则绑定（x:CompileBindings=False）不会刷新。
@@ -417,8 +457,8 @@ public class ProgressViewModelTests
 
         foreach (var name in new[]
                  {
-                     "HasStatsCompression", "ShowStatsTotalSizeCard", "StatsBeforeSize", "StatsBeforeCount",
-                     "StatsAfterSize", "StatsAfterCount", "StatsRatioValue", "StatsRatioDetail",
+                     "HasStatsCompression", "ShowStatsTotalSizeCard", "StatsBeforeSize",
+                     "StatsVolumeSubValue", "StatsRatioValue", "FooterCompressionText",
                  })
         {
             Assert.Contains(name, seen);
@@ -1903,11 +1943,12 @@ public class ProgressViewModelTests
                      "StatsArchiveLabel", "StatsArchiveCurrent", "StatsArchiveTotal", "HasStatsArchive",
                      // 「压缩包」卡三行化后的新属性（T16：第二行 当前/总数、第三行 当前包大小）
                      "StatsArchiveProgress", "StatsArchiveSize",
-                     // 压缩汇总三张卡（压缩前 / 压缩后 / 压缩率，T16）＋「总大小」互斥显隐开关
-                     "StatsBeforeLabel", "StatsBeforeSize", "StatsBeforeCount",
-                     "StatsAfterLabel", "StatsAfterSize", "StatsAfterCount",
-                     "StatsRatioLabel", "StatsRatioValue", "StatsRatioDetail",
-                     "HasStatsCompression", "ShowStatsTotalSizeCard",
+                     // 压缩汇总「体积」卡（2026-12-04 由压缩前/压缩后/压缩率三卡并成一张）
+                     // ＋「总大小」互斥显隐开关；压缩率与文件数改由矮条承担
+                     "StatsVolumeLabel", "StatsBeforeSize", "StatsVolumeSubValue",
+                     "StatsRatioValue", "HasStatsCompression", "ShowStatsTotalSizeCard",
+                     "ShowFooterCompression", "FooterCompressionText",
+                     "ShowFooterTotalFiles", "FooterTotalFilesText",
                      // 底部合并行（T7：段 2 / 进度标签行 / 独立总条 / 时间行四块合并成一行）
                      "ShowFooterRow", "ShowFileCountInFooter", "ShowScanCountInFooter",
                      // 「扫描」统计卡（扫描阶段其它卡都还没数据，这张卡填住卡片行）

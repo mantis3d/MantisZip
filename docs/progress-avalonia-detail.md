@@ -6,6 +6,60 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-04（深夜）** — 进度窗压缩汇总并卡为「体积」，压缩率与文件数移入矮条，终态汇总降级为仅列表档
+
+**Purpose**：用户在同日「压缩端按压缩包计数」的真机截图上继续挑冗余，指出三处信息重复 + 一处高度浪费：①「压缩前」「压缩后」两张卡的文件数完全相同（代码里 `StatsAfterCount => StatsBeforeCount`，本来就是同一个属性），只有体积不同；②「压缩率」卡第三行 `1.37 MB→1.46 KB` 与卡片行下方的终态汇总「压缩后 1.46 KB」说的是同一件事；③完整档 13 张卡在 862 宽折两行，最后一张「压缩率」独占第二行，白吃约 76px。
+
+**并卡：压缩前 / 压缩后 → 体积**
+
+- 删 `StatsBeforeLabel` / `StatsAfterLabel` / `StatsRatioLabel` / `StatsAfterSize` / `StatsAfterCount` / `StatsRatioDetail`，新增 `StatsVolumeLabel`（新 key `Progress_Stats_Volume` = 体积 / Size / 體積）与 `StatsVolumeSubValue`。
+- 主值保留 `StatsBeforeSize`（压缩前大小），副值 `StatsVolumeSubValue => _overallCompressedBytes > 0 ? $"→ {FormatUtil.FormatSize(_overallCompressedBytes)}" : "—"`。
+- **副值带箭头不是装饰**：卡片统一是「数量在上、大小在下」，并在后若副值只写 `1.46 KB`，会与「主值 = 大小、副值 = 数量」的读法打架；`→` 一句就把「从多少到多少」说完。宽度实测约 65px，未超过卡片 `MinWidth=72`，因此卡片行不会因为这张卡被撑回两行。
+- 压缩率不再进卡（`StatsRatioValue` 只服务矮条），`:0.#` 格式保留（1.37 MB → 1.46 KB 是 0.1%，` :0` 会显示 0%）。
+
+**矮条：压缩率 + 文件数**
+
+- 新增 `ShowFooterCompression` / `FooterCompressionText` / `ShowFooterTotalFiles` / `FooterTotalFilesText`，取代原来的 `ShowOverallCompressionMeta`。
+- `FooterCompressionText => IsFullLevel || ShowTerminalSummary ? StatsRatioValue : OverallCompressionText`：**完整档只留百分比**（体积看「体积」卡）、**列表档终态也只留百分比**（体积看终态汇总组的「压缩后」）、列表档运行中给「大小 (率%)」。
+- `ShowFooterTotalFiles => IsFullLevel && _statsTotalFiles > 0`，文案 `共 {0} 个文件`（新 key `Progress_Stats_TotalFiles`）。
+- **文件数必须进矮条而不是省掉**：`TotalCompressedBytes` 全仓只有 `src/MantisZip.Core/Engines/ZipEngine.Compress.cs:779-810` 后置回填（且 `options.SplitSize <= 0` 才做），`SevenZipEngine` / `TarGzEngine` 从不赋值 ⇒ `HasStatsCompression` 为 false、「体积」卡整张隐藏。此时文件数如果只放在那张卡里就彻底丢了。
+
+**终态汇总降级为仅列表档**
+
+- `ShowTerminalSummary => HasCompletionStats && IsListLevel`（原 `&& !ShowLiteCards`，即完整档 + 列表档都显示）。完整档已用统计卡说了「生成几个包 / 压缩后多大」，列表档没有这些卡，才是它唯一该存在的档位。
+- 🔴 **判档必须用 `IsFullLevel`，不能用 `IsFullDensity`**：`src/MantisZip.UI.Avalonia/Models/ProgressDisplayMode.cs` 里 `ProgressDetailLevel.List => (List, Full)` —— 列表档的密度也是 Full。首版用密度判「完整档」，`FooterTotalFiles_ShowsInFullLevelOnly` 与 `FooterCompressionText_IsPercentInFullLevel_AndSizePercentInListLevel` 两例立刻红（`Assert.False() Failure Expected: False Actual: True`），列表档被误判成完整档。
+
+**顺带消掉的三处真机重复**
+
+1. 列表档终态同屏两个「⚡ 平均速度」：终态汇总组一个 + 矮条速度项一个（`FooterSpeedValue` 在 `SpeedText` 清空后回落 `CompletionSpeedText`）⇒ `HasFooterSpeed` 加 `!ShowTerminalSummary`。
+2. 列表档终态「压缩包 5/5」与「生成 5 个压缩包」并存 ⇒ `ShowFileCountInFooter` 加 `!ShowTerminalSummary`。
+3. 列表档终态「压缩后 1.46 KB」与「🗜 1.46 KB (0.1%)」大小重复 ⇒ `FooterCompressionText` 的 `ShowTerminalSummary` 分支。
+4. 另修终态矮条残留「⏳ 00:00:01」：`FreezeCompletion()` 清了瞬时速度却没清剩余时间，把终态前最后一次 ETA 采样留在了右端 ⇒ 同时 `_lastEtaSeconds = null; RemainingText = string.Empty;`。
+
+**KI-026 一并修掉（📦压缩包停在 N-1/M）**
+
+- 根因：末帧进度与「切到最后一项」的可见性回调是两条消息，前者优先级更高先到；而 `SetCurrentBatchItem` 有 `if (_finalElapsed != null) return;` 早退守卫 ⇒ 终态下 `_currentBatchIndex` 可能停 M-2。
+- 修法：`FreezeCompletion()` 里 `if (_isBatchMode && _batchItems is { Count: > 1 }) UpdateFileCountText(_batchItems.Count, _batchItems.Count, isBatch: true);` —— 终态所有行都已走完，包数必然全部处理过，直接收敛，不等迟到回调。中间过程的滞后不管（那是队列重构的范围）。
+
+**测试**
+
+- `CompressionStatCards_PopulateAfterBackfill_AndTotalSizeCardYields` 改断言 `StatsVolumeSubValue` 含 `600` 与 `→`。
+- 新增 `FooterCompressionText_IsPercentInFullLevel_AndSizePercentInListLevel`、`FooterTotalFiles_ShowsInFullLevelOnly`。
+- `CompressionStatCards_RaisePropertyChanged_OnBackfill` 与另一处属性名清单同步换新属性名。
+- `ProgressWindowXamlTests.ProgressWindow_TerminalStats_AppearInInfoArea` 在 `SetComplete` 前加 `vm.DetailLevel = ProgressDetailLevel.List;`（三项已降级为仅列表档）。
+
+**真机取证（862 宽，脚本 `C:\Users\Admin\AppData\Local\Temp\mz-arc-cards.ps1 -Level full|list`）**
+
+- 完整档：卡片行 **11 张单行**（📦压缩包 5/5 · ⏭跳过 0 个包 · ❌出错 0 个包 · 🔄已覆盖 1 个包 | 1px 竖线 | ✅已处理 6 · 🗜已压缩 6 · 📄仅存储 0 · ⏭跳过 0 · 📦体积 1.37 MB / → 1.46 KB），窗口 **649px**（并卡前 725px，矮 76px）；矮条 `🗜 0.1%  📄 共 6 个文件 … 📊100% ⏱00:00:00`。
+- 列表档：矮条 `📦生成 5 个压缩包 · 📉压缩后 1.46 KB · 🗜 0.1% … 📊100% ⏱00:00:00`，三处重复全部消失。
+
+**踩坑**
+
+- `IsFullDensity` ≠ 完整档（列表档密度也是 Full），判档一律 `IsFullLevel`。
+- `NotifyCompressionStatCards()` 必须调 `NotifyChannelMetaVisibility()`，否则矮条上依赖 `HasStatsCompression` 的项不会跟着刷。
+- `RefreshCompletionStats()` 必须调 `NotifyChannelMetaVisibility()`：三项互斥显隐全依赖 `HasCompletionStats`，只在 `FreezeCompletion` 里改值不会触发重算。
+- 改三语 JSON 用 `List[string]` 逐行重建再 join 时，若某个插入分支吃掉行尾，会把两个 key 拼成一行；写前 `ConvertFrom-Json` 校验能立刻抓到，写后还要按行回验一次。
+
 **2026-12-04（晚）** — 压缩端统计卡改为按压缩包计数（跳过 / 出错 / 已覆盖 / 追加 / 重命名）
 
 **Purpose**：用户在完整档发现压缩流程没有「已覆盖」卡（「跳过」是有的），追问「压缩流程下不会有跳过和出错吗？这两个不应该恒为 0 吧？」。查下来不只是缺一张卡——**压缩端整组统计卡的单位都错了**：解压的产物是 N 个条目、压缩的产物是 N 个压缩包，而进度窗把压缩端也按条目计数。
