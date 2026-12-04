@@ -6,6 +6,56 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-04（补充）** — 进度窗完整档「总大小」卡在压缩全程不出现（派生属性漏通知）
+
+**Purpose**：用户用 `dotnet run` 实测截图，完整档压缩进行中（2%）只有 5 张卡 —— 压缩包 / 已处理 / 已压缩 / 仅存储 / 跳过，「📏 总大小」整张缺失；而同屏矮条已经出现新加的「共 483 个文件」，说明构建是新的、问题在代码。
+
+**根因（通知缺失，不是显隐条件错）**
+
+`src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs` 里：
+
+```csharp
+public bool ShowStatsTotalSizeCard => !HasStatsCompression && !string.IsNullOrEmpty(StatsTotalSizeValue);
+```
+
+- 数值 `_statsTotalSizeValue` 在**压缩进行中**就由 `SetProgress` 的 `p.TotalBytes > 0` 分支填上（`if (p.TotalBytes > 0) { ... StatsTotalSizeValue = sizeText; }`）；
+- 但全仓只有 `NotifyCompressionStatCards()` 会 `OnPropertyChanged(nameof(ShowStatsTotalSizeCard))`，而它只由**收尾的压缩后字节回填**（`p.TotalCompressedBytes > 0`）调用；
+- 结果：压缩全程 XAML 的 `IsVisible="{Binding ShowStatsTotalSizeCard}"` 停在初始 `false`，直到收尾时「总大小」让位给「体积」卡 —— 这张卡因此在**整个可见周期里一次都没出现过**。
+
+无头探针实测（喂 `TotalBytes = 781MB / TotalFiles = 483` 的压缩中途上报）：
+
+```
+StatsTotalSizeValue = '781 MB'          ← 值已经有了
+ShowStatsTotalSizeCard = True            ← 计算属性也是 true
+通知到 TotalSize 的属性 = [StatsTotalSizeValue, StatsTotalSizeText, LiteTotalSizeValue]   ← 唯独没有显隐
+```
+
+**修法**
+
+通知挂回源属性，用 CE 生成的 partial 钩子（一处覆盖所有赋值点）：
+
+```csharp
+partial void OnStatsTotalSizeValueChanged(string value) =>
+    OnPropertyChanged(nameof(ShowStatsTotalSizeCard));
+```
+
+**回归测试** `tests/MantisZip.UI.Avalonia.Tests/ProgressTotalSizeCardTests.cs`（2 例）
+
+1. `CompressMidway_ShowsTotalSizeCard_AndNotifiesVisibility`：喂压缩中途上报，断言 `HasStatsCompression` 仍为 false、数值非空、`ShowStatsTotalSizeCard` 为 true，且 PropertyChanged **确实发出过** `ShowStatsTotalSizeCard`。
+2. `CompressBackfill_HandsCardOverToVolumeCard`：先中途、再喂 `TotalCompressedBytes`，断言「体积」卡接管、「总大小」让位（同屏会重复）。
+
+红绿验证：`git stash push -- src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs` 后第 1 例准确转红 —— `Assert.Contains() Failure: Item not found in collection / Not found: "ShowStatsTotalSizeCard"`；`git stash pop` 后两例全绿。
+
+**真机取证**（脚本 `C:\Users\Admin\AppData\Local\Temp\mz-totalsize.ps1`，`--compress-quick` 单包 8×40MB，`DwmGetWindowAttribute(hwnd,9)` + `CopyFromScreen` 连拍）
+
+`C:\Users\Admin\AppData\Local\Temp\proto-shot\arccards\ts1-860\05-862x517.png`（6%）与 `09-862x517.png`（14%）：完整档卡片行变成 6 张 —— 压缩包 1/1（320 MB）· 已处理 0→1（20 MB→44 MB）· 已压缩 8（320 MB）· 仅存储 0（0 B）· 跳过 0（—）· **📏 总大小 8 / 320 MB**；矮条 `⚡ 12.64 MB/s  📄 共 8 个文件  …  📊 6% ⏱ 00:00:01 ⏳ 00:00:23`。
+
+**踩坑**
+
+1. **派生属性的通知必须挂在它能变化的所有源属性上**，不能挂在「另一条业务分支」上。`NotifyCompressionStatCards()` 看起来是这张卡的专属通知口，但它只在那条分支上被调用，于是别的赋值路径必然漏。判定方法：在无头探针里订阅 `PropertyChanged` 打印全部属性名，看目标属性在不在里面 —— 比读代码找调用点可靠。
+2. **`IsVisible` 只反映控件自身值**，父容器隐藏时它仍返回 `true`；无头测试要判断「屏幕上看得到」必须用 `IsEffectivelyVisible`。
+3. **`Xunit.Abstractions` 命名空间在 ui-tests 项目不可用**（`CS0234`），但 `ITestOutputHelper` 类型本身可用（只 `using Xunit;`）。
+
 **2026-12-04（深夜）** — 进度窗压缩汇总并卡为「体积」，压缩率与文件数移入矮条，终态汇总降级为仅列表档
 
 **Purpose**：用户在同日「压缩端按压缩包计数」的真机截图上继续挑冗余，指出三处信息重复 + 一处高度浪费：①「压缩前」「压缩后」两张卡的文件数完全相同（代码里 `StatsAfterCount => StatsBeforeCount`，本来就是同一个属性），只有体积不同；②「压缩率」卡第三行 `1.37 MB→1.46 KB` 与卡片行下方的终态汇总「压缩后 1.46 KB」说的是同一件事；③完整档 13 张卡在 862 宽折两行，最后一张「压缩率」独占第二行，白吃约 76px。

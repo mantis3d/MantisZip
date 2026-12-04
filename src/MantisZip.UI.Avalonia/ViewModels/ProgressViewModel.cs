@@ -1062,6 +1062,19 @@ public partial class ProgressViewModel : ObservableObject
     [ObservableProperty]
     private string _statsTotalSizeValue = string.Empty;
 
+    /// <summary>
+    /// 「总大小」卡的显隐跟着数值走。
+    /// <para>
+    /// <see cref="ShowStatsTotalSizeCard"/> 是 <c>!HasStatsCompression &amp;&amp; 数值非空</c> 的派生属性，
+    /// 而数值在压缩进行中就会被首次 <c>TotalBytes</c> 上报填上（早于收尾的压缩后回填）。
+    /// 原先只有 <see cref="NotifyCompressionStatCards"/> 会通知它，那条路径只在「压缩后字节回填」时走，
+    /// 于是压缩全程这张卡都不出现（2026-12-04 用户真机截图：完整档只有 5 张卡）。派生属性的通知必须挂在
+    /// 源属性上，不能只挂在「另一个分支」上。
+    /// </para>
+    /// </summary>
+    partial void OnStatsTotalSizeValueChanged(string value) =>
+        OnPropertyChanged(nameof(ShowStatsTotalSizeCard));
+
     /// <summary>统计卡行 3（已处理）：文件大小（引擎上报 TotalBytes 后随进度更新；默认 "—" 行级占位，D2/D4）。</summary>
     [ObservableProperty]
     private string _statsProcessedSize = "—";
