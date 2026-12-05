@@ -6,6 +6,79 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-05** — 输入控件可编辑态与禁用态视觉可辨（issue #86，v0.5.10 阶段首项）
+
+**Purpose**：issue #86「可编辑输入框使用区别于禁用态的底色（全应用）」。用户报「颜色接近」，实测是**像素完全相同**：全应用 TextBox 在「可编辑 / 禁用 / 只读 / 悬停 / 焦点」五态都是浅 `#F5F5F5`、深 `#1E1E1E`。已在 v0.5.10 阶段内排最前（纯样式改动、不碰引擎与拖拽代码）。
+
+## 根因（三层叠加，缺一不可）
+
+1. **全局 ScrollViewer 样式盖住输入框底色**：`src/MantisZip.UI.Avalonia/App.axaml:399` 的 `Style Selector="ScrollViewer"` 设 `Background=ThemeWindowBgBrush`，它会命中输入控件**模板内部**的 `ScrollViewer#PART_ScrollViewer`，而那个 ScrollViewer 在视觉树里位于 `Border#PART_BorderElement` **之上** ⇒ 真正画底色的 Border 被整块涂掉。这条全局样式**不能删**（37 处容器靠它上色），只能对输入控件内部的 ScrollViewer 单独强制透明。
+2. **上游样式从上线起就没生效过**：`App.axaml` 原本有一条针对 `TextBox ... /template/ Border#PART_BorderElement` 的样式想设白底，但被第 1 条覆盖 ⇒ 它写在那里一年，从未产生过一个像素。
+3. **116 处本地值压住主题**：19 个 `.axaml` 文件里输入控件标签上显式写着 `Background="{DynamicResource ThemeSurfaceBgBrush}"`、`BorderBrush="{DynamicResource ThemeBorderBrush}"`。Avalonia 中本地值优先级高于样式 setter ⇒ **只修样式不删这些属性，修复完全不生效**（第一版实现后真机仍是 `#F7F7F7`，就是这个原因）。
+
+## 改动
+
+### 主题键（`Themes/ThemeLight.axaml` / `ThemeDark.axaml`）
+
+新增 4 个 Color + 4 个 Brush（成对，都以 `Brush` 结尾）：
+
+| 键 | 浅色 | 深色 |
+|---|---|---|
+| `ThemeInputBg` | `#FFFFFFFF` | `#FF2E2E2E` |
+| `ThemeInputBorder` | `#FF8C8C8C` | `#FF7A7A7A` |
+| `ThemeInputHoverBg` | `#FFEDEDED` | `#FF383838` |
+| `ThemeInputDisabledBg` | `#FFE0E0E0` | `#FF3E3E3E` |
+
+同时把 Fluent 的 `TextControlBackground` / `TextControlBackgroundPointerOver` / `TextControlBackgroundFocused` / `TextControlBorderBrush` / `TextControlBorderBrushPointerOver` 指向上述键（浅 `:126-131`、深 `:125-130`），`Disabled` 保持 `{StaticResource ThemeButtonBg}`。
+
+**浅色阶梯整体压暗一档**（否则输入框与卡片同为白，仍分不出）：「窗 `#F5F5F5→#EFEFEF`、卡 `#FFFFFF→#F7F7F7`、头/页签 `#F0F0F0→#EAEAEA`、列表 `#FFFFFF→#F7F7F7`」。效果：「输入 vs 卡片」1.00 → **1.07**、「边框 vs 卡片」1.32 → **3.14**（达 WCAG 非文本 3:1）。深色阶梯其余值不动（现状已达标），只把 `ThemeComboBoxBg` `#252525→#2E2E2E`、`ThemeComboBoxBorder` `#3E3E3E→#7A7A7A` 对齐输入框。
+
+### `App.axaml` 样式（顺序敏感）
+
+- `:76` 重写可编辑态（`ThemeInputBgBrush` + `ThemeInputBorderBrush`）、`:81` 新增 hover、`:86` 新增 disabled、`:90` 保留既有 focus（`ThemeAccentBrush`）
+- `:399` 全局 ScrollViewer **原样保留**；`:409-420` 在其**之后**新增四条透明样式：`TextBox` / `NumericUpDown` / `AutoCompleteBox` / `MaskedTextBox` 的 `/template/ ScrollViewer`（Avalonia 无 CSS specificity、同名属性后者胜 ⇒ 必须在全局那条之后）
+- `:425-442` `.flush` 类：`TextBox.flush` 的 Border 与 ScrollViewer 透明、`AutoCompleteBox.flush` 模板内 TextBox 压平（BorderThickness 0 / Padding 0）
+- `:265-273` ComboBox 补 hover / disabled（ComboBox 背景走 `TemplateBinding`，真生效，无需穿透模板）
+
+### 死代码清理（19 文件 116 属性）
+
+脚本按「输入控件标签区间内删除 `Background`/`BorderBrush` 且值为 `Theme*Brush`」精确删除，保留 `Transparent` 与 `Foreground`：`ArchiveContentView`(2) / `CustomFilePickerControl`(4) / `DynamicFormatOptionsPanel`(18) / `FileFilterEditor`(12) / `MainFilterBar`(12) / `QuickPathControl`(2) / `AddCustomFormatDialog`(6) / `AddFavoriteDialog`(4) / `ArchiveCommentDialog`(2) / `CodePageInputDialog`(2) / `CompressSettingsWindow`(4) / `EditAdaptiveRuleDialog`(2) / `IconTestWindow`(2) / `InputDialog`(2) / `PasswordEditDialog`(1) / `ProgressWindow`(4) / `PreviewPanel`(4) / `SettingsWindow`(29) / `UiTestWindow`(4)。
+
+### `flush` 挂载 9 处 + 状态矩阵
+
+`Views/MainWindow.axaml`（状态栏只读框）、`Dialogs/ProgressWindow.axaml`（`StatusLineBox` / `ErrorSummaryRedBox` / `ErrorSummaryYellowBox`）、`Dialogs/IconTestWindow.axaml`（资源键只读框）、`Views/PreviewPanel.axaml`（文本 / HTML 只读正文）、`Controls/PathBreadcrumb.axaml`（`EditBox`）、`Controls/ArchiveContentView.axaml`（`TreeSearchBox`）。
+
+`Views/UiTestWindow.axaml` 新增 88 行 `Block C2`：5 状态 × 4 控件类型的验收矩阵（便于后续任何一次主题改动肉眼回归）。
+
+## 测试
+
+新建 `tests/MantisZip.UI.Avalonia.Tests/InputControlContrastTests.cs`（8 例）：
+
+- `Theme_DefinesFourInputStateBrushes`（Light/Dark 各一）— 四键存在且非空
+- `InputStates_AreVisuallyDistinguishable`（Light/Dark 各一）— `MinInputVsSurface=1.05` / `MinBorderVsSurface=3.0` / `MinDisabledVsInput=1.2`
+- 四条源码绊线：`AppAxaml_SilencesScrollViewerInsideInputControls`（四条透明样式都在）、`AppAxaml_GlobalScrollViewerStyleComesBeforeInputOverrides`（顺序断言，防止后人把新样式写到全局之前）、`AppAxaml_InputBorderStylesUseInputStateBrushes`（可编辑/hover/disabled 三态各用各的键）、`AppAxaml_FlushClassKeepsInlineTextBoxesTransparent`
+
+**为什么像素断言进不了 CI**：`AvaloniaXamlLoader.Load(new Uri("avares://.../App.axaml"))` 返回 Application 但 `Styles.Count == 0`；`new App()` + Load 抛 `XamlLoadException: No precompiled XAML found`。所以 CI 只做「主题契约 + 源码结构」断言，像素由真机截图核对。
+
+**踩坑：必须用 `[AvaloniaTheory]`**，普通 `[Theory]` 会抛 `InvalidOperationException: Could not create IAssetLoader : maybe Application.RegisterServices() wasn't called?`。
+
+## 验证
+
+- `-Task build -Target avalonia --no-incremental` 0 警告
+- 红绿：`git stash push -- App.axaml ThemeLight.axaml ThemeDark.axaml` 后 8/8 全红，恢复后 8/8 全绿
+- `-Task test -Target ui-tests`（Release `--no-restore`）全绿；`-Task check` 版本 0.5.10 六处 / 三语 1586 key / 13 项守卫全过
+- 真机取证 `.omo/tmp/i86/compress-Light.png` / `compress-Dark.png`（1151×884）：模板框内部 `#FFFFFF` / `#2E2E2E`，左边框 `x=118` = `#8C8C8C`，卡片 `#F7F7F7` / `#252525`
+
+## 踩坑
+
+- **真机截图选错窗口**：按「最大面积」会选中 `AvaloniaSimpleWindow`（DWM 阴影占位，`IsWindowVisible=False`）或 splash。正确判据 = `GetWindowThreadProcessId == pid` **且** `IsWindowVisible == true` **且** 标题匹配 `*压缩设置*`；还要 `SetWindowPos(..., HWND_TOPMOST, 0,0,0,0, 0x43)` 才能压在 IDE 之上。
+- **无头测试里 `FluentTheme` 必须挂 `Application.Current.Styles`**（挂 `Window.Styles` 时控件没有模板，视觉树里连一个 Border 都找不到）；主题字典可挂 `Window.Resources.MergedDictionaries`。
+- **PowerShell 删 XAML 属性后残留 `'  />'`**，需 `[regex]::Replace($clean, '[ \t]{2,}(/?>)', ' $1')` 收敛。
+
+## 未做（明确留白）
+
+- 守卫 `inputbg`（禁止输入控件标签上逐控件设 `Background`/`BorderBrush` + 要求 `App.axaml` 保留四条透明样式）未落地。前置的死代码本轮已清完，下一轮可直接上。
+- 输入控件配色设置项 / 主题预设：明确不做（见计划 §8）。
 **2026-12-04（排期）** — issue #86 输入控件可编辑态并入 v0.5.10 作阶段首项，版本号升 0.5.10
 
 **Purpose**：用户指令「进度条窗口先这样吧，把输入控件可编辑态与禁用态视觉区分 `input-control-surface.md` 这个计划提到 0.5.10 里面」。此前该计划（2026-11-13 立项，来自 issue #86「可编辑输入框使用区别于禁用态的底色（全应用）」）挂在 A 档最末的「### 阶段（待定版本号）」独立小节 —— 当时 v0.5.7 还在进行中、版本号归属未定，所以刻意不编号。

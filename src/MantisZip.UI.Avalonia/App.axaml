@@ -74,8 +74,18 @@
          注：内层 Border 是 TextBox 的模板子级，不能反过来用 /template/ 选择器去改它
          （Avalonia 不支持双层 /template/ 穿透），只能在这里按名字排除。 -->
     <Style Selector="TextBox:not(:pointerover):not(:focus-within):not(:disabled):not(#PART_EditableTextBox) /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="{DynamicResource ThemeSurfaceBgBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource ThemeInputBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeInputBorderBrush}" />
+    </Style>
+    <!-- 悬停态：底色压暗一档，边框与常态同色（issue #86） -->
+    <Style Selector="TextBox:pointerover:not(:focus-within):not(:disabled):not(#PART_EditableTextBox) /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource ThemeInputHoverBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeInputBorderBrush}" />
+    </Style>
+    <!-- 禁用态：再压一档，仍与可用态可辨（issue #86） -->
+    <Style Selector="TextBox:disabled:not(#PART_EditableTextBox) /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource ThemeInputDisabledBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeInputBorderBrush}" />
     </Style>
     <Style Selector="TextBox:focus-within /template/ Border#PART_BorderElement">
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
@@ -252,6 +262,15 @@
     <Style Selector="ComboBox:focus-within">
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
     </Style>
+    <!-- 悬停 / 禁用态与 TextBox 共用输入态色（issue #86）：ComboBox 的 Background 走
+         TemplateBinding 到模板 Border，所以这里设的 Background 真生效，无需穿透模板。 -->
+    <Style Selector="ComboBox:pointerover:not(:disabled)">
+      <Setter Property="Background" Value="{DynamicResource ThemeInputHoverBgBrush}" />
+    </Style>
+    <Style Selector="ComboBox:disabled">
+      <Setter Property="Background" Value="{DynamicResource ThemeInputDisabledBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ThemeInputBorderBrush}" />
+    </Style>
     <Style Selector="ComboBoxItem">
       <Setter Property="Background" Value="{DynamicResource ThemeComboBoxBgBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimaryBrush}" />
@@ -379,6 +398,46 @@
     <!-- ScrollViewer -->
     <Style Selector="ScrollViewer">
       <Setter Property="Background" Value="{DynamicResource ThemeWindowBgBrush}" />
+    </Style>
+
+    <!-- 输入控件模板内的滚动宿主：上面那条全局 ScrollViewer 样式会命中输入控件模板里的
+         ScrollViewer（TextBox / NumericUpDown / AutoCompleteBox / MaskedTextBox / 密码框都有），
+         把它涂在 Border#PART_BorderElement 之上，盖住输入框自己的底色与边框 ——
+         表现为「可编辑/禁用/只读/悬停/焦点五态同色，输入框看不出边界」（issue #86）。
+         因此对输入控件内部的 ScrollViewer 强制透明，让 Border 的底色透出来。
+         注意：必须写在上面的全局 ScrollViewer 样式之后（Avalonia 无 CSS specificity，后者胜）。 -->
+    <Style Selector="TextBox /template/ ScrollViewer">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="NumericUpDown /template/ ScrollViewer">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="AutoCompleteBox /template/ ScrollViewer">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="MaskedTextBox /template/ ScrollViewer">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+    <!-- `.flush`：内联无边框输入框（只读状态行 / 地址栏编辑态 / 侧栏搜索框）。
+         这些控件本身就是「文字直接贴在容器上」的观感，修复后会被刷成白块，
+         故显式压回透明。必须定义在上面所有输入框样式之后（后者胜）。 -->
+    <Style Selector="TextBox.flush /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="TextBox.flush /template/ ScrollViewer">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- AutoCompleteBox（地址栏 EditBox）模板里内嵌一个 TextBox，类选择器穿不进第二层模板，
+         故按「AutoCompleteBox.flush 模板内的 TextBox」整样子压平。 -->
+    <Style Selector="AutoCompleteBox.flush /template/ TextBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="AutoCompleteBox.flush /template/ ScrollViewer">
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="ScrollBar Thumb">
       <Setter Property="CornerRadius" Value="{DynamicResource BorderRadius}" />

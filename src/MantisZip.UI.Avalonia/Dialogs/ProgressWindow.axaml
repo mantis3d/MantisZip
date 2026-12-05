@@ -476,8 +476,6 @@
                   IsEnabled="{Binding IsConflictPolicyEnabled}"
                   Height="{DynamicResource ControlHeightLg}"
                   VerticalAlignment="Center"
-                  Background="{DynamicResource ThemeSurfaceBgBrush}"
-                  BorderBrush="{DynamicResource ThemeBorderBrush}"
                   ToolTip.Tip="{Binding ConflictPolicyTip}"/>
       </StackPanel>
     </WrapPanel>
@@ -1480,13 +1478,13 @@
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{DynamicResource SpacingXxs}">
         <!-- 状态行文本框：只读可选中，文案随暂停/恢复/完成变化（原 Row 3 TextBlock 下移并升级） -->
         <TextBox x:Name="StatusLineBox"
+                 Classes="flush"
                  Text="{Binding StatusMessage}"
                  IsReadOnly="True"
                  TextWrapping="Wrap"
                  FontSize="20"
                  FontWeight="SemiBold"
                  Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                 Background="Transparent"
                  BorderThickness="0"
                  Padding="0"
                  VerticalAlignment="Center"
@@ -1522,12 +1520,12 @@
       <StackPanel Spacing="0">
         <!-- 红段：整包异常 + 逐条目失败（既有 HasErrors 驱动） -->
         <TextBox x:Name="ErrorSummaryRedBox"
+                 Classes="flush"
                  Text="{Binding ErrorSummaryText}"
                  IsReadOnly="True"
                  TextWrapping="Wrap"
                  FontSize="12"
                  Foreground="{DynamicResource ThemeStatusErrorBrush}"
-                 Background="Transparent"
                  BorderThickness="0"
                  Padding="0,0,0,2"
                  IsVisible="{Binding HasErrors}"
@@ -1536,12 +1534,12 @@
                  ToolTip.Tip="{Binding ErrorSummaryTooltip}" />
         <!-- 黄段：压缩端带原因跳过（不触发 HasErrors，D4） -->
         <TextBox x:Name="ErrorSummaryYellowBox"
+                 Classes="flush"
                  Text="{Binding SkippedSummaryText}"
                  IsReadOnly="True"
                  TextWrapping="Wrap"
                  FontSize="12"
                  Foreground="{DynamicResource ThemeStatusWarningBrush}"
-                 Background="Transparent"
                  BorderThickness="0"
                  Padding="0,0,0,2"
                  IsVisible="{Binding HasSkippedEntries}"
@@ -1626,9 +1624,7 @@
                  GotFocus="CountdownBox_GotFocus"
                  LostFocus="CountdownBox_LostFocus"
                  KeyDown="CountdownBox_KeyDown"
-                 Background="{DynamicResource ThemeSurfaceBgBrush}"
-                 Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                 BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                 Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
         <!-- 静态后缀「秒后自动关闭」（数字由上方 TextBox 承载，故本 key 不含 {0}） -->
         <TextBlock Text="{Binding LocalizedStrings[Progress_AutoCloseSuffix]}"
                    VerticalAlignment="Center"

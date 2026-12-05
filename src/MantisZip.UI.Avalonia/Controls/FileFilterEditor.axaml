@@ -29,9 +29,7 @@
                       Margin="0,0,6,0"
                       DisplayMemberBinding="{Binding DisplayName}"
                       SelectionChanged="PresetCombo_SelectionChanged"
-                      Background="{DynamicResource ThemeSurfaceBgBrush}"
                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                      BorderBrush="{DynamicResource ThemeBorderBrush}"
                       MinHeight="26" />
             <!-- 保存预设按钮：将当前过滤条件保存为新预设 -->
             <Button x:Name="SavePresetBtn" Grid.Column="1"
@@ -100,9 +98,7 @@
             <TextBox x:Name="CustomExtTextBox" Grid.Column="1"
                      TextChanged="CustomExtTextBox_TextChanged"
                      MinHeight="22"
-                     Background="{DynamicResource ThemeSurfaceBgBrush}"
-                     Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                     BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                     Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
           </Grid>
         </StackPanel>
       </Border>
@@ -119,9 +115,7 @@
           <TextBox x:Name="NamePatternBox"
                    TextChanged="NamePatternBox_TextChanged"
                    MinHeight="22"
-                   Background="{DynamicResource ThemeSurfaceBgBrush}"
-                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                   BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                   Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
           <!-- 文件名模式提示文本 -->
           <TextBlock x:Name="NamePatternHint"
                      FontSize="11"
@@ -145,17 +139,13 @@
             <TextBox x:Name="MinSizeBox" Grid.Column="1"
                      Width="100" MinHeight="22"
                      TextChanged="SizeBox_TextChanged"
-                     Background="{DynamicResource ThemeSurfaceBgBrush}"
-                     Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                     BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                     Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
             <!-- 大小单位下拉框：B/KB/MB/GB -->
             <ComboBox x:Name="SizeUnitCombo" Grid.Column="2"
                       Margin="6,0,0,0"
                       MinHeight="22" Width="80"
                       SelectionChanged="SizeUnitCombo_SelectionChanged"
-                      Background="{DynamicResource ThemeSurfaceBgBrush}"
-                      Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                      BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                      Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
             <TextBlock Grid.Column="3" x:Name="MaxSizeLabel"
                        VerticalAlignment="Center" Margin="12,0,6,0"
                        Foreground="{DynamicResource ThemeTextSecondaryBrush}" />
@@ -163,9 +153,7 @@
             <TextBox x:Name="MaxSizeBox" Grid.Column="4"
                      Width="100" MinHeight="22"
                      TextChanged="SizeBox_TextChanged"
-                     Background="{DynamicResource ThemeSurfaceBgBrush}"
-                     Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                     BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                     Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
           </Grid>
         </StackPanel>
       </Border>

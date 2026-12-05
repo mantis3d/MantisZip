@@ -363,9 +363,9 @@
         </StackPanel>
         <!-- 状态栏错误文本：用只读 TextBox 以便鼠标选中 + Ctrl+C 复制 -->
         <TextBox Grid.Column="3"
+                 Classes="flush"
                  Text="{Binding StatusMessage}"
                  IsReadOnly="True"
-                 Background="Transparent"
                  Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                  BorderThickness="0"
                  Padding="0"

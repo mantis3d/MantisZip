@@ -12,9 +12,7 @@
       <!-- 规则名称标签 + 输入框（占位文本走 XAML 静态资源，见 code-behind 注入） -->
       <TextBlock Text="{Binding NameLabelText}" />
       <TextBox x:Name="RuleNameTextBox"
-               Background="{DynamicResource ThemeSurfaceBgBrush}"
-               Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-               BorderBrush="{DynamicResource ThemeBorderBrush}" />
+               Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
       <!-- 压缩级别标签 + 下拉选择框 -->
       <TextBlock Text="{Binding LevelLabelText}" />
       <ComboBox x:Name="LevelComboBox" Width="200" />

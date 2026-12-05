@@ -412,9 +412,7 @@
                x:Name="FileNameBox"
                MinHeight="{DynamicResource ControlHeightSm}"
                TextChanged="FileNameBox_TextChanged"
-               Background="{DynamicResource ThemeSurfaceBgBrush}"
-               Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-               BorderBrush="{DynamicResource ThemeBorderBrush}" />
+               Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
       <!-- 文件类型标签 -->
       <TextBlock Grid.Column="2"
                  Text="{Binding FileTypeLabel}"
@@ -426,9 +424,7 @@
                 MinWidth="110"
                 MinHeight="{DynamicResource ControlHeightSm}"
                 SelectionChanged="FileTypeSelector_SelectionChanged"
-                Background="{DynamicResource ThemeSurfaceBgBrush}"
-                Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
     </Grid>
 
     <!-- ═══════ Row 3: 参数区（通用参数宿主 · 无参数时整体隐藏，规则 6） ═══════ -->

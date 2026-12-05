@@ -164,6 +164,12 @@ When releasing a new version, update the version string in ALL of these location
   protected override Type StyleKeyOverride => typeof(Button);
   ```
   （2026-11-12 实测：`Controls/PlaceholderInsertButton.cs` 漏写时 `clicks=0`，补上后正常。参照 `ProgressPauseGate` 之外的自定义控件统一照此办理）
+- **输入控件（`TextBox` / `NumericUpDown` / `ComboBox` / `AutoCompleteBox` / `MaskedTextBox`）的背景与边框由主题键独占，禁止逐控件设 `Background` / `BorderBrush`**（issue #86，2026-12-05）：
+  - 颜色一律来自 `ThemeInputBgBrush` / `ThemeInputBorderBrush` / `ThemeInputHoverBgBrush` / `ThemeInputDisabledBgBrush`（成对进 `ThemeLight.axaml` + `ThemeDark.axaml`），四态样式集中在 `App.axaml` 里 `TextBox ... /template/ Border#PART_BorderElement` 那几条
+  - 标签上写 `Background="{DynamicResource ThemeSurfaceBgBrush}"` 这类**看着无害、实际是本地值压住样式**——它让主题改不动输入框，而且不报错、不警告。2026-12-05 一次性清掉了 19 个文件 116 处这种死代码
+  - 需要「无底无框」的内联框（只读状态行、地址栏编辑态、侧栏搜索框、预览正文）→ 挂 `Classes="flush"`，**不要**手写 `Background="Transparent"` + `BorderThickness="0"`
+  - 为什么需要穿透模板：`App.axaml` 的全局 `Style Selector="ScrollViewer"` 会命中输入控件模板内部的 `ScrollViewer#PART_ScrollViewer`，把 `Border#PART_BorderElement` 整个盖住；所以另有四条 `<控件> /template/ ScrollViewer { Background=Transparent }`，**必须写在全局 ScrollViewer 样式之后**（Avalonia 无 CSS specificity，后者胜）
+  - 回归：`tests/MantisZip.UI.Avalonia.Tests/InputControlContrastTests.cs`（两主题四键存在 + 三档 WCAG 阈值 + 四条源码绊线）；肉眼回归入口是「UI 测试窗」的 Block C2 状态矩阵
 
 ### 规则 5：紧凑度模式资源键名约定
 

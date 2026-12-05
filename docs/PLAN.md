@@ -3,7 +3,7 @@
 > 未来待开发功能规划。已实现的功能见 [docs/PROGRESS.md](PROGRESS.md)，技术架构见 [docs/ARCHITECTURE.md](ARCHITECTURE.md)，每项计划的完整设计见 `.omo/plans/`。
 
 **项目状态**: 🟢 开发中  
-**最后更新**: 2026-12-04  
+**最后更新**: 2026-12-05  
 **当前版本**: 0.5.10
 
 
@@ -156,7 +156,7 @@
 
 | 功能 | 设计文档 | 难度 | 工时 | 说明 |
 |---|---|:--:|:--:|---|
-| **输入控件可编辑态与禁用态视觉区分**（issue #86，阶段首项） | [input-control-surface.md](.omo/plans/未开始/input-control-surface.md) | 🟡中 | 6-9h | 根因是 `App.axaml:353` 的全局 `Style Selector="ScrollViewer"` 命中输入控件模板内部那个 ScrollViewer，盖住了 `Border#PART_BorderElement`（`App.axaml:67-70` 那条本该设底色的样式因此从上线起就没生效过）⇒ 实测「可编辑 / 禁用 / 只读 / 悬停 / 焦点」**五态同一像素值**（浅 `#F5F5F5`、深 `#1E1E1E`）。修法：一条 `TextBox /template/ ScrollViewer { Background=Transparent }` 同时修好 TextBox / NumericUpDown / AutoCompleteBox / MaskedTextBox / 密码框 + 新增 4 个输入态主题键 + 浅色阶梯整体压暗一档（窗 `#F5F5F5→#EFEFEF`、卡 `#FFFFFF→#F7F7F7`），使「输入 vs 卡片」从 1.00 提到 1.07、边框对比度达 WCAG 3:1。顺带处理 9 处内联无边框只读框（新增 `Classes="flush"`） |
+| ✅ 输入控件可编辑态与禁用态视觉区分（issue #86，阶段首项） | [input-control-surface.md](.omo/plans/进行中/input-control-surface.md) | 🟡中 | 6-9h | 根因是 `App.axaml:353` 的全局 `Style Selector="ScrollViewer"` 命中输入控件模板内部那个 ScrollViewer，盖住了 `Border#PART_BorderElement`（`App.axaml:67-70` 那条本该设底色的样式因此从上线起就没生效过）⇒ 实测「可编辑 / 禁用 / 只读 / 悬停 / 焦点」**五态同一像素值**（浅 `#F5F5F5`、深 `#1E1E1E`）。修法：一条 `TextBox /template/ ScrollViewer { Background=Transparent }` 同时修好 TextBox / NumericUpDown / AutoCompleteBox / MaskedTextBox / 密码框 + 新增 4 个输入态主题键 + 浅色阶梯整体压暗一档（窗 `#F5F5F5→#EFEFEF`、卡 `#FFFFFF→#F7F7F7`），使「输入 vs 卡片」从 1.00 提到 1.07、边框对比度达 WCAG 3:1。顺带处理 9 处内联无边框只读框（新增 `Classes="flush"`）。**2026-12-05 已完成**（主体）：新增 4 个输入态主题键 + 浅色阶梯压暗一档（输入 vs 卡 1.07、边框 vs 卡 3.14）、四条 `/template/ ScrollViewer` 透明样式穿透模板、`.flush` 挂 9 处、`UiTestWindow` 5×4 状态矩阵、`InputControlContrastTests` 8 例；**并清掉 19 个文件 116 处显式 `Background`/`BorderBrush`**——它们是第一版修复后真机仍显示 `#F7F7F7` 的真凶（本地值压住样式）。**剩余**：守卫 `inputbg` 与其余死代码复核归下一批 |
 | 样式守卫 `inputbg`（规则 4）+ 死代码清理 | 同上 §6.2 | 🟢低 | 2-4h | 守卫：`App.axaml` 必须留有「ScrollViewer 透明 + disabled 底色」两条（被误删即失败）+ 输入控件标签上禁止逐控件设 `Background`/`BorderBrush`（豁免表双向核对）。前置：全仓 62 处显式 `Background` 里 TextBox 37 / NumericUpDown 7 是**实测无效的死代码**，须先删或进豁免表，否则守卫一上线就红 |
 | **CLI 无人值守健壮性**（挂死修复 + 真实退出码） | [cli-unattended-robustness.md](.omo/plans/未开始/cli-unattended-robustness.md) | 🟡中 | **8-12h** | 🔥 **2026-11-22 新增，P0**。实测：`--extract-here` 遇「损坏包 / 截断包 / 加密包无密码 / 同名冲突」四种情形**永久挂死**（>12s 强杀）；40 处 `AppShutdown.Request` 零处传非零码 ⇒ 成功与失败脚本侧无法区分。修法：新增 `CliHostPolicy`（无人值守标记，全仓现无）+ `CliExitCode`（0/1/2/3），冲突 `ask`→静默改名、缺密码快速失败、错误窗 10s 兜底关闭、五条 CLI 执行链返回值改 `int`。**不动工程结构**（不拆独立 exe），也不修输出重定向（`WinExe` 固有） |
 | 拖拽直接解压 · 收尾（主从式多投放区 + 一层冲突预览） | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 🔴高 | **22-30h** | **2026-11-27 改设计**：覆盖层 = 一个主区域（目标目录 + 预览树）+ 一条参数条带；鼠标在主区域用设置默认参数、在某格则主区域立即按该格重算。硬编码三格「保留完整路径 / 扁平解压 / 始终加根」+ 分隔线 + 第四格「打开解压窗口…」（松手不解压，弹解压设置窗）。冲突只判一层（顶层项不存在 ⇒ 整条路径不存在，可证明；不需要 IO 预算与未知态），落点变化时枚举一次目录、各格内存查表。长宽比 ≥1.75 条带在底部、否则右侧；三档降级（常规 ≤8 行 / 紧凑 3 行 / 极小只剩两格）。**硬约束**：拖拽期间 UI 线程被 OLE `DoDragDrop` 阻塞（`Services/CustomOleDragDrop.cs:387`），行模型必须拖拽前算好 |
