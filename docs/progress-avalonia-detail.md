@@ -6,6 +6,23 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-05（守卫）** — 新增 `inputbg` 守卫：输入控件的底色与边框必须由主题键独占（规则 4）
+
+**Purpose**：issue #86 的修复靠三条约定撑着——① 输入控件不许写本地 `Background` / `BorderBrush`；② `App.axaml` 里那四条 `/template/ ScrollViewer` 透明样式与 `.flush` 压平样式必须还在；③ 必须排在全局 `ScrollViewer` 样式之后。三条都**坏得没有症状**：构建通过、测试通过、不报错、不警告，只有肉眼能看出「输入框又和背景同色了」。故按规则 23「守卫只增有事故的」补一条门禁。
+
+**两道检查**（`scripts/verify-repo.ps1` 的 `Test-GuardInputBackground`）：
+
+- **正向**：`App.axaml` 必须仍有 7 个选择器字符串——`TextBox` / `NumericUpDown` / `AutoCompleteBox` / `MaskedTextBox` 四条 `/template/ ScrollViewer`（`Background=Transparent`）、`TextBox.flush /template/ Border#PART_BorderElement`、`TextBox:disabled:not(#PART_EditableTextBox) /template/ Border#PART_BorderElement`、非热态 `TextBox:not(:pointerover):not(:focus-within):not(:disabled):not(#PART_EditableTextBox) /template/ Border#PART_BorderElement`。删掉任一条即失败（参照 `formatidentity` ②的「单一入口还在」写法）。
+- **反向**：扫 `src/MantisZip.UI.Avalonia` 全部 `.axaml`，`<TextBox|NumericUpDown|ComboBox|AutoCompleteBox|MaskedTextBox>` 标签上出现 `Background=` / `BorderBrush=` 即失败，报 `文件:行`。豁免表 `$INPUTBG_FILE_EXEMPT` 当前为空、每项须带原因并双向核对。
+
+**红绿验证**（两个方向都实测，验证后立即 `git checkout --` 还原）：
+
+- 反向：向 `Views/UiTestWindow.axaml` 的 `<TextBox Width="180" …>` 注入 `Background="{DynamicResource ThemeSurfaceBgBrush}"` → 守卫报 `UiTestWindow.axaml:96 <TextBox> 写了本地 Background`（同前缀三处同时命中）。
+- 正向：把 `App.axaml` 的 `<Style Selector="MaskedTextBox /template/ ScrollViewer">` 改名成不匹配的 → 守卫报 `App.axaml 缺样式 'MaskedTextBox /template/ ScrollViewer'（MaskedTextBox）`。
+
+**文档同步**：`AGENTS.md` 维护脚本表的守卫清单补「输入控件底色归主题（规则 4）」、「十三条守卫」→「十四条」；`docs/MAINTENANCE.md` §4 标题改十四条、表格在 `agentsdoc` 前插入 `inputbg` 行、覆盖边界补一条（文本级局限：样式写在错误位置查不出——顺序错了守卫仍绿；`.cs` 里 `SetValue` 查不出；写在外层容器绕过）。`-Task check` 14 项全过。
+
+**踩坑**：`write` 工具生成的 `.ps1` 里用双引号写正则 `"[^<>]|\"[^\"]*\""` 会 `ParserError: 数组索引表达式缺失或无效`（PowerShell 把 `\"` 当转义后引号配对错乱）⇒ 正则一律写成单引号字面量。
 **2026-12-05** — 输入控件可编辑态与禁用态视觉可辨（issue #86，v0.5.10 阶段首项）
 
 **Purpose**：issue #86「可编辑输入框使用区别于禁用态的底色（全应用）」。用户报「颜色接近」，实测是**像素完全相同**：全应用 TextBox 在「可编辑 / 禁用 / 只读 / 悬停 / 焦点」五态都是浅 `#F5F5F5`、深 `#1E1E1E`。已在 v0.5.10 阶段内排最前（纯样式改动、不碰引擎与拖拽代码）。

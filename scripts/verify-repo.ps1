@@ -933,6 +933,11 @@ $RE_RESOURCES_INDEXER = [regex]::new('Resources\["([^"]+)"\]')
 # 运行时拼接注入的键（如 Resources[k + "Thk"]）：后缀 → 前缀必须能在 .cs 里找到字面量
 $RESOURCE_KEY_COMPOSED_SUFFIX = @('Thk')
 
+# 规则 4：输入控件标签（含属性串）—— 用来查「本地 Background / BorderBrush 压住主题样式」
+$RE_INPUT_ELEMENT = [regex]::new('<(?<tag>TextBox|NumericUpDown|ComboBox|AutoCompleteBox|MaskedTextBox)\b(?<attrs>(?:[^<>]|"[^"]*")*)>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+# 输入控件上允许写本地 Background / BorderBrush 的文件 → 原因（双向核对：修掉就删行）
+$INPUTBG_FILE_EXEMPT = [ordered]@{}
+
 # 规则 26：文本文件里的控制字符 / 空文件（PowerShell 转义吞掉反引号、WriteAllText 被清空）
 # 只扫 .md：反引号在 Markdown 里才是行内代码标记，被吞掉才会产生「文字少了一块」的用户可见损坏；
 # .cs 里反引号本就非法，.ps1 里它是合法转义符（扫了必然误报）。
@@ -1850,6 +1855,86 @@ function Test-GuardResourceKeys {
         })
 }
 
+# 规则 4：输入控件的底色/边框必须由主题键独占（issue #86）
+# 事故（2026-12-05）：全仓 19 个文件 116 处给 TextBox / ComboBox 等写了本地
+#   Background="{DynamicResource ThemeSurfaceBgBrush}"。本地值优先级高于 Style，
+#   于是主题里新增的 ThemeInput*Brush / 态样式全部压不动它 —— 浅色主题下「可编辑」
+#   与「禁用」背景同是 #FFFFFF（五态同像素），用户看不出哪个框能输入。
+#   坏法没有任何症状：构建通过、测试通过、不报错、不警告，只有肉眼可见。
+# 两查：
+#   ① 正向：App.axaml 里那几条「让底色透出来」的样式必须还在（删掉就退回五态同色）；
+#   ② 反向：src/ 下 .axaml 的输入控件标签上不许出现 Background= / BorderBrush=。
+function Test-GuardInputBackground {
+    param([string]$RepoRoot)
+
+    $issues = [System.Collections.Generic.List[string]]::new()
+    $appXaml = Join-Path $RepoRoot 'src/MantisZip.UI.Avalonia/App.axaml'
+    if (-not (Test-Path -LiteralPath $appXaml)) {
+        $issues.Add('读不到 src/MantisZip.UI.Avalonia/App.axaml')
+        return New-GuardResult -Id 'inputbg' -Title '输入控件底色归主题（规则 4）' -Ok $false -Issues $issues -Details ([ordered]@{})
+    }
+
+    # ① 正向：四道「输入控件模板内 ScrollViewer 透明」+ 禁用态边框 + .flush 压平，缺任一即失败。
+    #    必须按控件名逐条查：全局 ScrollViewer 样式会把模板内的滚动宿主涂在 Border 之上，
+    #    少了任一条就有一类输入控件退回「看不出边界」。
+    $appText = [System.IO.File]::ReadAllText($appXaml)
+    $requiredStyles = [ordered]@{
+        'TextBox /template/ ScrollViewer'         = 'TextBox'
+        'NumericUpDown /template/ ScrollViewer'   = 'NumericUpDown'
+        'AutoCompleteBox /template/ ScrollViewer' = 'AutoCompleteBox'
+        'MaskedTextBox /template/ ScrollViewer'   = 'MaskedTextBox'
+        'TextBox.flush /template/ Border#PART_BorderElement' = 'flush（无底无框内联框）'
+    }
+    foreach ($selector in $requiredStyles.Keys) {
+        $pattern = 'Selector\s*=\s*"' + [regex]::Escape($selector) + '"'
+        if ($appText -notmatch $pattern) {
+            $issues.Add("App.axaml 缺样式 '$selector'（$($requiredStyles[$selector])）—— 全局 ScrollViewer 样式会盖住输入框底色与边框，退回五态同色（issue #86）")
+        }
+    }
+    foreach ($stateSelector in @(
+            'TextBox:disabled:not(#PART_EditableTextBox) /template/ Border#PART_BorderElement'
+            'TextBox:not(:pointerover):not(:focus-within):not(:disabled):not(#PART_EditableTextBox) /template/ Border#PART_BorderElement'
+        )) {
+        if ($appText -notmatch ('Selector\s*=\s*"' + [regex]::Escape($stateSelector) + '"')) {
+            $issues.Add("App.axaml 缺输入态样式 '$stateSelector'（可编辑 / 禁用态的底色与边框来源）")
+        }
+    }
+
+    # ② 反向：输入控件标签上写死的 Background / BorderBrush 一律违规。
+    $uiRoot = Join-Path $RepoRoot $GUARD_UI_DIR
+    $scanned = 0
+    $offenders = 0
+    if (-not (Test-Path -LiteralPath $uiRoot)) {
+        $issues.Add("读不到 UI 目录：$GUARD_UI_DIR")
+    }
+    else {
+        $xamlFiles = Get-ChildItem -LiteralPath $uiRoot -Recurse -Filter *.axaml -File |
+            Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' }
+        foreach ($file in $xamlFiles) {
+            $relative = [System.IO.Path]::GetRelativePath($RepoRoot, $file.FullName).Replace('\', '/')
+            if ($INPUTBG_FILE_EXEMPT.Contains($relative)) { continue }
+            $text = [System.IO.File]::ReadAllText($file.FullName)
+            $scanned++
+            foreach ($match in $RE_INPUT_ELEMENT.Matches($text)) {
+                $attrs = $match.Groups['attrs'].Value
+                $bad = @()
+                if ($attrs -match '\bBackground\s*=') { $bad += 'Background' }
+                if ($attrs -match '\bBorderBrush\s*=') { $bad += 'BorderBrush' }
+                if ($bad.Count -eq 0) { continue }
+                $offenders++
+                $line = Get-LineNumber -Text $text -Index $match.Index
+                $issues.Add("$relative`:$line <$($match.Groups['tag'].Value)> 写了本地 $($bad -join ' / ') —— 本地值压过样式，主题改不动输入框且不报错；删掉它由 ThemeInput*Brush 接管（无底无框的内联框改用 Classes='flush'）")
+            }
+        }
+    }
+
+    return New-GuardResult -Id 'inputbg' -Title '输入控件底色归主题（规则 4）' -Ok ($issues.Count -eq 0) -Issues $issues -Details ([ordered]@{
+            xamlFiles   = $scanned
+            offenders   = $offenders
+            exemptFiles = $INPUTBG_FILE_EXEMPT.Count
+        })
+}
+
 function ConvertFrom-ChineseNumeral {
     param([string]$Text)
 
@@ -2020,6 +2105,7 @@ function Test-Guards {
     $guards.Add((Test-GuardFormatIdentity -RepoRoot $RepoRoot))
     $guards.Add((Test-GuardButtonStyle -RepoRoot $RepoRoot))
     $guards.Add((Test-GuardResourceKeys -RepoRoot $RepoRoot))
+    $guards.Add((Test-GuardInputBackground -RepoRoot $RepoRoot))
 
     # CI 的 run 步数（文档里写死「共 N 步」时用它核对）
     $ciStepCount = 0
