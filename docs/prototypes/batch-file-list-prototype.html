@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>批处理文件列表原型 – 状态列详细信息</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:"Segoe UI",Roboto,sans-serif;background:#1a1a2e;color:#eaeaea;padding:40px;min-height:100vh;}
+h1{text-align:center;color:#6bd46b;margin-bottom:8px;}
+.subtitle{text-align:center;color:#888;margin-bottom:20px;font-size:14px;}
+.proto{background:#2d2d44;border:1px solid #3d3d5c;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,.3);padding:20px;max-width:900px;margin:auto;}
+.window-header{background:#3d3d5c;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;}
+.window-title{font-weight:600;font-size:14px;}
+.scenario-bar{margin:12px 0;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;}
+.scenario-btn{padding:5px 12px;border:1px solid #3d3d5c;background:#2d2d44;color:#888;cursor:pointer;border-radius:4px;transition:background .2s;}
+.scenario-btn.active{background:#6bd46b;color:#1a1a2e;border-color:#6bd46b;}
+.scenario-btn:hover:not(.active){background:#4a4a6a;color:#eaeaea;}
+.batch-list{margin-bottom:12px;}
+.batch-item{display:flex;align-items:center;padding:8px 12px;background:#3d3d5c;border-radius:6px;margin-bottom:4px;font-size:13px;min-height:38px;}
+.batch-item.completed{opacity:0.7;}
+.batch-item.active{background:#4a4a6a;border-left:3px solid #6bd46b;}
+.batch-item.failed{background:rgba(255,107,107,0.14);border-left:3px solid #ff6b6b;}
+.batch-item.failed .batch-icon{color:#ff6b6b;}
+.batch-icon{margin-right:8px;flex-shrink:0;}
+.batch-name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:8px;min-width:0;}
+.batch-status-cell{display:flex;align-items:center;gap:8px;flex-shrink:0;white-space:nowrap;}
+.batch-progress{color:#6bd46b;font-weight:500;font-variant-numeric:tabular-nums;}
+.batch-status-detail{font-size:12px;color:#888;white-space:nowrap;}
+.batch-error{color:#ff6b6b;font-size:11px;white-space:nowrap;}
+.status-row{background:#252540;border-bottom:1px solid #3d3d5c;padding:8px 16px;display:flex;align-items:center;gap:8px;}
+.status-text{flex:1;font-size:14px;font-weight:600;color:#9ecbff;user-select:text;cursor:text;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.copy-btn{width:26px;height:22px;border:1px solid #3d3d5c;background:#3d3d5c;color:#888;border-radius:4px;cursor:pointer;font-size:12px;line-height:1;transition:background .15s;}
+.copy-btn:hover{background:#4a4a6a;color:#eaeaea;}
+.copy-btn.copied{background:#6bd46b;border-color:#6bd46b;color:#1a1a2e;}
+.error-summary{display:flex;align-items:center;gap:8px;padding:8px 16px;background:#252540;border-bottom:1px solid #3d3d5c;font-size:12px;color:#ff6b6b;line-height:1.5;}
+.error-summary-text{flex:1;user-select:text;cursor:text;word-break:break-all;}
+.button-row{display:flex;align-items:center;gap:8px;padding:10px 16px;background:#2d2d44;}
+.btn{padding:7px 16px;border:1px solid #3d3d5c;background:#3d3d5c;color:#eaeaea;border-radius:6px;cursor:pointer;font-size:13px;transition:all 0.2s;}
+.btn:hover{background:#4a4a6a;}
+.btn.primary{background:#6bd46b;color:#1a1a2e;border-color:#6bd46b;}
+.btn.primary:hover{background:#58c058;}
+.spacer{flex:1;}
+.keep-open{font-size:14px;padding:7px 12px;}
+.toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%)translateY(20px);background:#3d3d5c;border:1px solid #6bd46b;color:#6bd46b;padding:8px 18px;border-radius:20px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:2000;}
+.toast.show{opacity:1;transform:translateX(-50%)translateY(0);}
+.hidden{display:none!important;}
+</style>
+</head>
+<body>
+<h1>批处理文件列表原型 – 状态列详细信息</h1>
+<p class="subtitle">点击上方场景按钮切换，观察每行状态列的详细信息（大小、压缩比、速度等）</p>
+
+<div class="proto">
+  <div class="window-header">
+    <span class="window-title" id="windowTitle">正在解压…</span>
+    <div class="scenario-bar">
+      <button class="scenario-btn active" data-scenario="running">① 解压中</button>
+      <button class="scenario-btn" data-scenario="paused">② 已暂停</button>
+      <button class="scenario-btn" data-scenario="done">③ 完成（无错误）</button>
+      <button class="scenario-btn" data-scenario="failed">④ 完成（有错误）</button>
+    </div>
+  </div>
+
+  <!-- 批处理文件列表 -->
+  <div class="batch-list" id="batchList"></div>
+
+  <!-- 状态行（整体状态） -->
+  <div class="status-row">
+    <div class="status-text" id="statusText" title="可选中复制">正在解压</div>
+    <button class="copy-btn" id="statusCopyBtn" title="复制状态文本">⧉</button>
+  </div>
+
+  <!-- 错误摘要 -->
+  <div class="error-summary hidden" id="errorSummary">
+    <div class="error-summary-text" id="errorSummaryText" title="可选中复制">video-04.mp4 解压失败，原因是没有写入权限</div>
+    <button class="copy-btn" id="errorCopyBtn" title="复制错误摘要">⧉</button>
+  </div>
+
+  <!-- 按钮行 -->
+  <div class="button-row">
+    <button class="btn keep-open" title="保持打开">📌</button>
+    <div class="spacer"></div>
+    <button class="btn" id="pauseBtn">⏸ 暂停</button>
+    <button class="btn primary" id="cancelBtn">取消</button>
+  </div>
+</div>
+
+<!-- 复制 toast -->
+<div class="toast" id="toast">已复制到剪贴板</div>
+
+<script>
+/* 场景数据：每行包含详细状态信息 */
+const scenarios = {
+  running: {
+    title: '正在解压...',
+    status: '正在解压 · 总计 2.34 GB · 已处理 1.05 GB (45%) · 12.5 MB/s · 剩余 00:01:28',
+    error: null,
+    rows: [
+      {icon:'✅', name:'archive-a.zip', status:'已完成', detail:'132.64 MB (92%)', active:true},
+      {icon:'✅', name:'archive-b.7z', status:'已完成', detail:'245.12 MB (87%)', active:true},
+      {icon:'⏳', name:'archive-c.zip', status:'解压中', detail:'67.3% · 89.4 MB/s · 剩余 00:00:12', active:true},
+      {icon:'○', name:'archive-d.rar', status:'等待中', detail:'—'},
+      {icon:'○', name:'archive-e.tar.gz', status:'等待中', detail:'—'}
+    ]
+  },
+  paused: {
+    title: '已暂停',
+    status: '已暂停 · 总计 2.34 GB · 已处理 1.05 GB (45%) · 暂停于 00:01:12',
+    error: null,
+    rows: [
+      {icon:'✅', name:'archive-a.zip', status:'已完成', detail:'132.64 MB (92%)', active:true},
+      {icon:'✅', name:'archive-b.7z', status:'已完成', detail:'245.12 MB (87%)', active:true},
+      {icon:'⏸', name:'archive-c.zip', status:'已暂停', detail:'67.3% · 89.4 MB/s', active:true},
+      {icon:'○', name:'archive-d.rar', status:'等待中', detail:'—'},
+      {icon:'○', name:'archive-e.tar.gz', status:'等待中', detail:'—'}
+    ]
+  },
+  done: {
+    title: '解压完成',
+    status: '解压完成 · 5 个文件 · 总计 2.34 GB · 用时 00:02:40 · 平均 14.8 MB/s',
+    error: null,
+    rows: [
+      {icon:'✅', name:'archive-a.zip', status:'已完成', detail:'132.64 MB (92%)', active:true},
+      {icon:'✅', name:'archive-b.7z', status:'已完成', detail:'245.12 MB (87%)', active:true},
+      {icon:'✅', name:'archive-c.zip', status:'已完成', detail:'567.89 MB (78%)', active:true},
+      {icon:'✅', name:'archive-d.rar', status:'已完成', detail:'1.02 GB (65%)', active:true},
+      {icon:'✅', name:'archive-e.tar.gz', status:'已完成', detail:'456.78 MB (81%)', active:true}
+    ]
+  },
+  failed: {
+    title: '解压完成（有错误）',
+    status: '解压完成（4 成功 · 1 失败） · 总计 2.34 GB · 用时 00:02:41',
+    error: 'archive-d.rar：video-04.mp4 解压失败，原因是没有写入权限',
+    rows: [
+      {icon:'✅', name:'archive-a.zip', status:'已完成', detail:'132.64 MB (92%)', active:true},
+      {icon:'✅', name:'archive-b.7z', status:'已完成', detail:'245.12 MB (87%)', active:true},
+      {icon:'✅', name:'archive-c.zip', status:'已完成', detail:'567.89 MB (78%)', active:true},
+      {icon:'❌', name:'archive-d.rar', status:'失败', detail:'没有写入权限', failed:true},
+      {icon:'✅', name:'archive-e.tar.gz', status:'已完成', detail:'456.78 MB (81%)', active:true}
+    ]
+  }
+};
+
+let current = 'running';
+
+/* 复制 & toast */
+const toast = document.getElementById('toast');
+function showToast(msg){ toast.textContent = msg; toast.classList.add('show'); clearTimeout(toast._timer); toast._timer = setTimeout(()=>toast.classList.remove('show'),1600); }
+function copyFrom(btn, txt){
+  navigator.clipboard.writeText(txt).catch(()=>{ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); });
+  btn.textContent='✓'; btn.classList.add('copied');
+  showToast('已复制到剪贴板');
+  setTimeout(()=>{ btn.textContent='⧉'; btn.classList.remove('copied'); },1200);
+}
+
+/* 场景切换 */
+function render(key){
+  const s = scenarios[key];
+  current = key;
+  document.getElementById('windowTitle').textContent = s.title;
+  document.getElementById('statusText').textContent = s.status;
+  document.getElementById('errorSummaryText').textContent = s.error||'';
+  document.getElementById('errorSummary').classList.toggle('hidden', !s.error);
+  // 批处理列表
+  document.getElementById('batchList').innerHTML = s.rows.map(r=> {
+    const cls = r.failed?'failed':r.active?'active':r.status==='已完成'?'completed':'';
+    const statusHtml = r.failed
+      ? `<span class="batch-error">${r.detail}</span>`
+      : `<span class="batch-progress">${r.status}</span><span class="batch-status-detail">${r.detail}</span>`;
+    return `<div class="batch-item ${cls}"><span class="batch-icon">${r.icon}</span><span class="batch-name">${r.name}</span><div class="batch-status-cell">${statusHtml}</div></div>`;
+  }).join('');
+  // 复制按钮绑定
+  document.getElementById('statusCopyBtn').onclick = e=>copyFrom(e.currentTarget, document.getElementById('statusText').textContent);
+  document.getElementById('errorCopyBtn').onclick = e=>copyFrom(e.currentTarget, document.getElementById('errorSummaryText').textContent);
+}
+
+/* 场景按钮切换 */
+document.querySelectorAll('.scenario-btn[data-scenario]').forEach(btn=>{
+  btn.addEventListener('click',()=>render(btn.dataset.scenario));
+});
+
+/* 初始化 */
+render('running');
+</script>
+</body>
+</html>

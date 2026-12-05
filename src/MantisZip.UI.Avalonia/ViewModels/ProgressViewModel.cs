@@ -2310,6 +2310,72 @@ public partial class ProgressViewModel : ObservableObject
             row.TotalFiles = p.TotalFiles;
             row.ProcessedFiles = p.ProcessedFiles;
         }
+
+        // 更新详细状态信息（用于批处理列表第 4 列显示）
+        if (p.FileTotalBytes > 0) row.FileTotalBytes = p.FileTotalBytes;
+        if (p.BatchProcessedBytes > 0) row.BatchProcessedBytes = p.BatchProcessedBytes;
+        if (p.BatchTotalBytes > 0) row.BatchTotalBytes = p.BatchTotalBytes;
+        if (p.CompressionRatio.HasValue) row.CompressionRatio = p.CompressionRatio;
+        if (p.BatchPercentComplete.HasValue) row.BatchPercentComplete = p.BatchPercentComplete;
+        if (p.FilePercentComplete.HasValue) row.FilePercentComplete = p.FilePercentComplete;
+
+        // 计算并更新详细状态文本
+        row.StatusDetailText = BuildBatchStatusDetailText(row, p);
+    }
+
+    /// <summary>构建批处理行的详细状态文本（主状态旁显示的详细信息）。</summary>
+    private string BuildBatchStatusDetailText(BatchItem row, ArchiveProgress p)
+    {
+        var status = row.Status;
+
+        if (status == BatchItemStatus.Completed)
+        {
+            // 已完成：显示总大小 + 压缩比（如 "132.64 MB (92%)"）
+            var sizeText = row.FileTotalBytes > 0 ? FormatUtil.FormatSize(row.FileTotalBytes) : "—";
+            if (row.CompressionRatio.HasValue)
+            {
+                return $"{sizeText} ({row.CompressionRatio.Value:0.#}%)";
+            }
+            return sizeText;
+        }
+        else if (status == BatchItemStatus.InProgress)
+        {
+            // 进行中：显示进度 + 速度 + 剩余时间（如 "67.3% · 89.4 MB/s · 剩余 00:00:12"）
+            var parts = new List<string>();
+
+            // 进度百分比
+            var percent = p.BatchPercentComplete ?? p.PercentComplete;
+            if (percent > 0)
+                parts.Add($"{percent:0.#}%");
+
+            // 速度（从 EMA 速度追踪器获取）
+            var speed = _speedTracker.CurrentSpeedBytesPerSec;
+            if (speed > 0)
+                parts.Add($"{FormatUtil.FormatSize((long)speed)}/s");
+
+            // 剩余时间（基于当前档案的已处理/总字节计算 ETA）
+            var processedInArchive = _speedTracker.ProcessedInArchive(p.BatchProcessedBytes > 0 ? p.BatchProcessedBytes : p.ProcessedFiles);
+            var totalInArchive = p.BatchTotalBytes > 0 ? p.BatchTotalBytes : p.FileTotalBytes;
+            var eta = _speedTracker.ComputeEtaSeconds(processedInArchive, totalInArchive);
+            if (eta.HasValue && eta.Value > 0)
+                parts.Add($"剩余 {ProgressDisplayCalculator.FormatDuration(TimeSpan.FromSeconds(eta.Value))}");
+
+            return parts.Count > 0 ? string.Join(" · ", parts) : "—";
+        }
+        else if (status == BatchItemStatus.Failed)
+        {
+            // 失败：显示错误信息（由 ErrorMessage 单独绑定，这里返回空或简略文本）
+            return "—";
+        }
+        else if (status == BatchItemStatus.Skipped)
+        {
+            // 跳过
+            return "—";
+        }
+        else // Pending
+        {
+            return "—";
+        }
     }
 
     /// <summary>并行批次行 upsert（BatchIndex 0-based → Index=BatchIndex+1；补洞创建，Percent/DetailText 消费批级字段）。</summary>

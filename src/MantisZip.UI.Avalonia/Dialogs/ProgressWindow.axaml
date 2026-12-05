@@ -27,6 +27,8 @@
     <converters:BrushResourceConverter x:Key="BrushResource"/>
     <!-- 状态图标资源键 → Geometry（状态行左侧图标，随 StatusKind 变化） -->
     <converters:GeometryResourceConverter x:Key="GeometryResource"/>
+    <!-- 批处理状态枚举 → 本地化文本（Pending/InProgress/Completed/Skipped/Failed） -->
+    <converters:BatchStatusToTextConverter x:Key="BatchStatusToTextConverter"/>
     <!-- 比例 × 容器宽度 → 像素宽（详细面板「批次当前文件名」底纹；MultiBinding 双输入转换器）。
          此前该键只在 MainWindow.axaml 局部定义，ProgressWindow 作用域内引用不到 →
          详细面板首次渲染批次行时解析失败，UI 线程卡死（补齐本窗口作用域）。 -->
@@ -233,25 +235,19 @@
                           Foreground="{Binding StatusBrushName, Converter={StaticResource BrushResource}}"
                           Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
 
-                <!-- 第 2 列: 文件名 + 完成摘要（进度背景色随进度/状态变化） -->
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Name}"
-                             TextTrimming="CharacterEllipsis"
-                             Foreground="{DynamicResource ThemeTextPrimaryBrush}">
-                    <TextBlock.Background>
-                      <MultiBinding Converter="{StaticResource ProgressStatusBackgroundConverter}">
-                        <Binding Path="Progress"/>
-                        <Binding Path="Status"/>
-                      </MultiBinding>
-                    </TextBlock.Background>
-                  </TextBlock>
-                  <!-- 完成摘要（如 "已处理 12 跳过 1"；非终态为空自动隐藏） -->
-                  <TextBlock Text="{Binding SummaryText}"
-                             IsVisible="{Binding SummaryText, Converter={StaticResource StringNotEmpty}}"
-                             FontSize="11"
-                             TextTrimming="CharacterEllipsis"
-                             Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                </StackPanel>
+                <!-- 第 2 列: 文件名（进度背景色随进度/状态变化） -->
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Name}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource ThemeTextPrimaryBrush}">
+                  <TextBlock.Background>
+                    <MultiBinding Converter="{StaticResource ProgressStatusBackgroundConverter}">
+                      <Binding Path="Progress"/>
+                      <Binding Path="Status"/>
+                    </MultiBinding>
+                  </TextBlock.Background>
+                </TextBlock>
 
                 <!-- 第 3 列：密码徽标（🔄 匹配中 / 🔑●●●● 已匹配 + Flyout 查看/复制；无密码包不出现） -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
@@ -365,28 +361,73 @@
                   </Button>
                 </StackPanel>
 
-                <!-- 第 4 列：失败/非失败互斥双态——失败行显红色错误消息（替代百分比），
-                     非失败行显进度百分比；两者 IsVisible 互斥（原型 .batch-error :121-130）。
-                     MaxWidth 300 对应原型 max-width:60%（Avalonia 无百分比 MaxWidth），
-                     超长以省略号截断，靠右对齐保证各行右边缘一致。 -->
-                <TextBlock Grid.Column="3"
-                           Text="{Binding ErrorMessage}"
-                           IsVisible="{Binding IsFailed}"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"
-                           MaxWidth="300"
-                           Foreground="{DynamicResource ThemeStatusErrorBrush}"
-                           FontSize="11"
-                           Padding="0,0,6,0"/>
-                <TextBlock Grid.Column="3"
-                           Text="{Binding Progress, StringFormat=\{0:F0\}%}"
-                           IsVisible="{Binding !IsFailed}"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                           FontSize="11"
-                           Padding="0,0,6,0"/>
+                <!-- 第 4 列：状态文本 + 进度百分比(非终态) + 详细信息 + 完成摘要（单行）。
+                     失败行：红色"失败" + 错误消息；非失败行：状态文本(已完成/解压中/等待中/已暂停/已跳过) + 百分比(运行中) + StatusDetailText + SummaryText。
+                     规则 7：行高固定走 ControlHeightMd，详细信息单行 NoWrap + MaxHeight 截断。 -->
+                <StackPanel Grid.Column="3"
+                            IsVisible="{Binding !IsFailed}"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Spacing="6">
+                    <!-- 状态文本：本地化（已完成/解压中/等待中/已暂停/已跳过） -->
+                    <TextBlock Text="{Binding Status, Converter={StaticResource BatchStatusToTextConverter}}"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                               FontSize="11"
+                               Padding="0,0,6,0"/>
+                    <!-- 主状态：进度百分比（非终态显示） -->
+                    <TextBlock Text="{Binding Progress, StringFormat=\{0:F0\}%}"
+                               IsVisible="{Binding Status, Converter={StaticResource BatchStatusToTextConverter}, ConverterParameter=ShowProgress}"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                               FontSize="11"
+                               FontFeatures="+tnum"
+                               Padding="0,0,6,0"/>
+                    <!-- 详细状态信息：大小/压缩比/速度/剩余时间等 -->
+                    <TextBlock Text="{Binding StatusDetailText}"
+                               IsVisible="{Binding StatusDetailText, Converter={StaticResource StringNotEmpty}}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap"
+                               MaxWidth="220"
+                               MaxHeight="{DynamicResource ControlHeightMd}"
+                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                               FontSize="11"
+                               Padding="0,0,6,0"/>
+                    <!-- 完成摘要（如 "已处理 12 跳过 1"；仅终态非空） -->
+                    <TextBlock Text="{Binding SummaryText}"
+                               IsVisible="{Binding SummaryText, Converter={StaticResource StringNotEmpty}}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap"
+                               MaxWidth="220"
+                               MaxHeight="{DynamicResource ControlHeightMd}"
+                               Foreground="{DynamicResource ThemeTextSecondaryBrush}"
+                               FontSize="11"
+                               Padding="0,0,6,0"/>
+                </StackPanel>
+                <!-- 失败行：红色"失败" + 错误消息 -->
+                <StackPanel Grid.Column="3"
+                            IsVisible="{Binding IsFailed}"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Spacing="6">
+                    <TextBlock Text="{Binding Status, Converter={StaticResource BatchStatusToTextConverter}}"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeStatusErrorBrush}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Padding="0,0,6,0"/>
+                    <TextBlock Text="{Binding ErrorMessage}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               MaxWidth="300"
+                               Foreground="{DynamicResource ThemeStatusErrorBrush}"
+                               FontSize="11"
+                               Padding="0,0,6,0"/>
+                </StackPanel>
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
