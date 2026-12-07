@@ -3,7 +3,7 @@
 > 未来待开发功能规划。已实现的功能见 [docs/PROGRESS.md](PROGRESS.md)，技术架构见 [docs/ARCHITECTURE.md](ARCHITECTURE.md)，每项计划的完整设计见 `.omo/plans/`。
 
 **项目状态**: 🟢 开发中  
-**最后更新**: 2026-12-03  
+**最后更新**: 2026-12-07  
 **当前版本**: 0.5.9
 
 
@@ -240,6 +240,7 @@
 | 元数据显示位置可选（侧边面板 / 正文区） | [metadata-display-location.md](.omo/plans/未开始/metadata-display-location.md) | 🟢低 | 6-8h | 📋 2026-10-31 用户讨论后定案、待启动。exe 预览正文区只有条目名标题、大片空白，信息全在右侧面板；按类型加「显示位置」，选正文区时「程序信息」搬到正文区竖排渲染、面板只留「文件信息」。**只对没有其它正文内容的格式开放**（当前仅 `pe`），默认侧边面板、老配置不动 |
 | 解压时同时解开内层压缩包（递归嵌套解压） | [nested-archive-extract.md](.omo/plans/未开始/nested-archive-extract.md) | 🟡中 | 16-22h | 📋 2026-11-05 用户逐项定稿、待排期。内层包解到同名子目录（原包保留）、递归可配深度默认 3（1-10）、只认 `.zip/.7z/.rar/.tar/.gz/.tgz/.tar.gz` 白名单（不做魔数，避开 Office/EPUB）、密码走外层→密码库→弹一次窗、冲突沿用本次策略（`ask` 也弹）、失败跳过并汇总、**5 处入口全覆盖**（对话框 / 三条原地解压 / 拖拽 / CLI）、深度 + 500 包 / 100GB 双硬上限。新增独立 `NestedExtractRunner` + Core 策略/扫描器，不改引擎契约
 | Winget 发布 | [winget-publishing.md](.omo/plans/未开始/winget-publishing.md) | 🟢低 | 1-2h | 发布到 Windows Package Manager 社区仓库；首次手动提交后 CI 自动化。公开用户的分发入口，1-2h 的性价比极高。**2026-11-26 从历史恢复**：2026-11 那次「A 档改为按版本阶段交付」的重排（`ef833898`）把它从表里丢了，计划文件本身完好（0/6） |
+| 内容视图信息区多列化（槽位网格 + 逐槽位开关） | [content-info-grid-layout.md](.omo/plans/未开始/content-info-grid-layout.md) | 🟡中 | 9-12h | 📋 2026-12-07 用户逐项拍板、待排期。**呈现层基础设施**：Content 右侧信息区从「纵向四行」改 `UniformGrid` 槽位网格（横向自适应 1–3 列），实测行高 155px → **144px（−7%）**，容量 4 → 6 项（三列三行可放 8），因为行高被 128px 缩略图托底、不再由文字驱动。开关从 8 个 bool **直接换成**「每槽位一个开关」（`TileInfoSlots` / `ContentInfoSlots` 两个 `List<string>` + 一次性迁移）。顺带抽 `CardInfoSlot` 控件，把重复 4 遍的「76px 标签列 + 双数据条」与那段崩溃告警注释收成一处。**Tile 布局本轮不动**（用户拍板：卡片 128+16 无横向空间）。为 #90 / card-metadata / 像素尺寸 / 音频时长等后续字段腾位置，**建议先于 #90 落地** |
 | 条目信息列：按格式自动隐藏不可用列 | [format-aware-column-visibility.md](.omo/plans/未开始/format-aware-column-visibility.md) | 🟡中 | 6-8h | 📋 2026-12-03 用户逐项定案、待排期。**基础设施型**：把 `window.json` 里「用户偏好」与「生效值」拆开（现在 `ColumnStateDto.Visible` 一个 bool 兼任两者，直接自动隐藏会在关窗时污染用户偏好），加视图菜单开关（默认开），不支持的列从列头右键菜单**消失**（不置灰）。判定**按格式不按条目**（同包混合加密条目必须逐条显示，那是 #90 的价值）。`.7z`/`.tar`/`.gz` 隐藏「压缩后大小」「压缩率」，Tar/GZip/ISO 隐藏「加密方式」「压缩方法」。卡片行同步跟随。**建议先于 #90 落地**，之后每加一列都受益 |
 | 条目列显示加密方式 / 压缩方法与常用条目信息（issue #90） | [archive-encryption-method-column.md](.omo/plans/未开始/archive-encryption-method-column.md) | 🟡中 | 17-22h | 📋 2026-11-27 用户选「完整」方案、2026-12-03 追加三项后待排期。详情新增**五列**「加密方式」「压缩方法」「CRC32」「条目注释」「文件名编码」（默认隐藏）+ Tile/Content 卡片各两行（仅加密方式/压缩方法，默认关）。**信息是条目级的**（已实测同包可并存 AES-256 / ZipCrypto / 明文）。ZIP 自解析中央目录 `flags` bit0 + extra `0x9901` 取 AES-128/192/256（SharpCompress 拿不到强度）；7z/RAR 用 `ArchiveFileInfo.Method`，7z AES 恒 256、RAR 按包版本推（RAR4→AES-128、RAR5→AES-256）。CRC32/条目注释/文件名编码**复用同一次中央目录解析**零额外 IO（注释现在被 `ZipBinaryRewriter.cs:246` 丢弃、编码可由 `CdEntry.Flags` bit11 判定）。Tar/GZip/ISO 留空；加密文件头的包保持既有「列不出条目」行为 |
 | 工具栏图标禁用态（按钮变灰时图标一起变淡） | [toolbar-icon-disabled-state.md](.omo/plans/进行中/toolbar-icon-disabled-state.md) | 🟢低 | 1-2h | 📋 2026-12-03 主体已随 `beta` 落地（`App.axaml` 的 `Button:disabled PathIcon` / `ToggleButton:disabled PathIcon`，Opacity 0.38）。issue #82 第 2 条。**为什么用 Opacity 不用 Foreground**：全仓 256 个 `PathIcon` 里有 226 个内联了 Foreground（LocalValue 压过 Style setter），且 `icon-theme-infra` 的彩色描线图标会被统一前景色涂平。剩：实机 GUI 验收 + 图标包落地后回归

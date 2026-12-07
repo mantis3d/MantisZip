@@ -5,6 +5,16 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-07** — 计划立项：内容视图信息区多列化（槽位网格 + 逐槽位开关）
+
+- **用户指令**（原文）：「我刚想到一个问题，如果增加信息列，文件列表的"内容视图"就会因为信息列太多而导致每个条目占用空间太高，你看看，然后跟我讨论。」→ 实测讨论后拍板「按D推进，我本来就有计划让内容视图显示更多的数据，比如图片的像素尺寸或者音频的时长，所以改成双列甚至是三列是必须要做的。」再答「1，先不改。2，直接换成"每个槽位一个开关"。」
+- **实测数据（本次关键取证）**：临时 `[AvaloniaFact]` 真实物化 Content `ItemTemplate` 泵布局读 `Bounds.Height` —— Content 单行 **155px**（= Padding 8×2 + 信息块 139px），信息块 139 = 名称 19 + 4×`ControlHeightSm`(26) + 3×`SpacingXxs`(4)；缩略图只有 128px ⇒ **行高由文字驱动，不是图片**。硬加 #90 两行 → 199 + 16 = **215px（+39%）**。改 2–3 列后信息块 75px → 行高 **144px（−7%）**、容量 4 → 6；即使三列三行（8 槽位）105px 仍 ≤ 128px，行高不动。Tile 默认两行时 275px，加两行 335px（+22%）。
+- **在四个方案中做的取舍**：A 加密状态做名称行尾小锁徽标（零增长但要改状态机、且压缩方法仍无处放）；B 卡片一行并联「AES-256 · Deflate」（+19%，需改行机制支持「一行两项」）；C 保持 #90 原样（默认关，开了就 215px）；D 信息区改多列网格（−7% 且容量翻倍，但要动 15 处联动 + 假列头 + 三个回归测试）。用户选 D，理由明示为「本来就计划显示更多数据」——即 D 的价值不在消化 #90 两行，而在腾出后续字段（像素尺寸 / 音频时长）的位置。
+- **为什么不并入 #90**：`#90` 是「数据从哪来」（62KB，含 Core 自解析 ZIP 中央目录、五列联动、实测语料），本计划是「容器怎么排」；并入会让 #90 从 17–22h 涨到 23–31h，并让 `card-metadata-head-window` / `format-aware-column-visibility` 被迫依赖 #90 的「卡片那半部分」。⇒ 新立 [`.omo/plans/未开始/content-info-grid-layout.md`](../.omo/plans/未开始/content-info-grid-layout.md)（约 280 行，8 项实现清单，估 9–12h），`docs/PLAN.md` B 档追加一行并置于 `format-aware` 与 `#90` 两行之前（建议先落地）。
+- **方案要点**：① 抽 `Controls/CardInfoSlot` 控件（7 个 StyledProperty：`LabelText` / `ValueText` / `Ratio` / `FileBarBrush` / `DirBarBrush` / `UseDirBarBrush` / `ShowBar`），把重复 4 遍（#90 后会变成 6 遍）的「76px 标签列 + 双数据条 + 值」与那段崩溃告警注释收成一处 —— `ColumnDefinition.Width` 不得绑 `DynamicResource` 的 2026-11-07 崩溃坑位因此只剩一个。② 信息区改 `UniformGrid Columns="{DynamicResource ContentInfoColumns}"`，列数由 **ItemsControl（单实例）** 的 `SizeChanged` 按 `clamp(floor((宽 − 缩略图 − 内边距 − 间距) / 190), 1, 3)` 算并写入 view 级资源（不在每项里算，避免万级条目滚动卡顿）。选 `UniformGrid` 而非 `WrapPanel` 的依据是 `Dialogs/ProgressWindow.axaml:830-834` 已反编译确认「跳过 `IsVisible=false` 的子项、不占列位」——正是「关槽位即回流」需要的语义。③ 设置模型 8 个 bool → `TileInfoSlots` / `ContentInfoSlots` 两个 `List<string>`（有序 id `size` / `compressedSize` / `ratio` / `date`；#90 追加 `encryption` / `compressionMethod`），旧 bool 降级为 `bool?` + `[JsonIgnore(WhenWritingNull)]` 的 `Legacy*` 过渡属性，由 `AppSettings.ApplyMigrations` 一次性迁移后置 `null`（下一版连属性一起删）；**资源键名 `ThumbnailContentRow*Visible` 不变** ⇒ Tile 侧 XAML 一行都不用改。④ 假列头容器 `StackPanel` → `WrapPanel`（#90 加到 6 单元后窄窗不被裁），单元顺序/`Tag`/`Tapped`/箭头 `x:Name` 全部不动 ⇒ 排序三态与箭头状态机零改动。
+- **本轮明确不做**：Tile 平铺布局多列化（用户「1，先不改」）；按格式隐藏槽位（归 `format-aware`）；槽位拖拽重排；新字段数据层本身（归 #90 / `card-metadata`）；假列头与正文列真正对齐。
+- **交付**：新增计划文档（含 8 项实现清单、9 类自动化验收、8 条手动验收、7 条风险对策、5 条待确认）；`docs/PLAN.md` 更新「最后更新」+ B 档一行。**未改任何产品代码**。验证：`-Task check` 全绿（版本 0.5.9 六处 / 三语 1584 key / 13 项守卫）；两份改动文件 `bom=False` / `loneLF=0` / `loneCR=0` / 无控制字符 / 结尾 CRLF。
+
 **2026-12-03** — 计划立项：条目信息列（加密方式 #90 / 按格式自动隐藏不可用列）
 
 - **用户指令**（原文）：「我注意到很多信息是针对不同格式的，那么是不是要加上『不可用的信息列自动隐藏』功能比较好？」，随后逐项拍板「1视图菜单。2默认开。3不出现。」
