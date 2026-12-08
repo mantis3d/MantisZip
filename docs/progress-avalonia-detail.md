@@ -5,6 +5,16 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-08** — 计划立项：拖出给第三方文件管理器（标准虚拟文件 + Ctrl 切换执行方，v0.5.10）
+
+- **用户指令**（原文）：「那个你看没用就删掉吧，然后是更新计划还是怎样？」→ 删掉一次性探针脚本 `scripts/probe-dragdrop.ps1`（从未入库），并按拍板的「固定 Ctrl」「写计划 + 插阶段 + 级联重编号一次提交」推进。
+- **取证方式**：临时探针直调 `DoDragDrop`，逐个模式测「落点最终 `dwEffect` + 实际落盘个数 + 内容校验」。四个会原样复发的坑全部记进计划 §1.4：①`tymed` 是位掩码（Explorer Drop 阶段传 `tymed=13`），按 `== TYMED_HGLOBAL` 判断会把内容请求回 `DV_E_FORMATETC` ⇒「文件收下了但内容空」；②`dwAspect` 同样是位掩码（目标常传 `3`）；③`FileContents` 用自定义 `IStream` 时被读成全 0（长度对、内容全 0，极易误判成功）；④`IStream` vtable 索引 `Read=3`/`Write=4`，写成 4 时「校验」实际在覆盖数据。
+- **修饰键实测**（同一虚拟文件、同一落点）：不按 `COPY(1)`、**Ctrl `COPY(1)` 可用**、Shift `MOVE(2)`（语义是移动，不采用）、**Alt `NONE(0)` 不可用** —— Alt+拖拽被占用为「创建快捷方式」，需要真实路径，Explorer 在 Alt 下**完全不请求** `FileGroupDescriptorW` / `FileContents`（Drop 阶段只问 `cf=50087/49574/50094/49573` 这些内部 Shell 格式）。
+- **区域判定**：Explorer（`CabinetWClass` / `DirectUIHWND`）与 Total Commander（`TTOTAL_CMD` / `LCLListBox`）内部都只采到 **1 个区域** ⇒ 蓝区只能整窗一层淡底，画不出「文件区边界」；`dwEffect` 在两者上都可驱动（既见 `NONE(0)` 也见非 0），故蓝区的触发条件是「我们的决策 == 交给目标」**且** `dwEffect != NONE`，不能只看后者（Explorer 悬停时也报 `COPY`）。
+- **方案要点**：①Core 新增「解码进调用方 Stream」（`ArchiveEntryExtractor` 现只有 memory / head / head-tail 三档）；②`ArchiveVirtualFiles` 负责快照 → 描述符 → 格式枚举 → `GetData` 分发，表示能力在交付前就判掉（格式只 ZIP/7z、路径无非法段且 <260、加密条目需会话内已有密码、目录展开非空）；③≤64 MB 走 `TYMED_HGLOBAL`，更大走 `TYMED_ISTREAM`；④`CustomDataObject` 的 `EnumFormatEtc` 扩成三条并按 `Available` 裁剪；⑤设置项只决定「认不出落点窗口时怎么办」，Explorer 等认得的窗口**永远默认我们自己解压**、Ctrl 临时反过来。
+- **为什么单独一阶段**：用户拍板不与 v0.5.9 的 Task 7 一次做完 —— 两个方向（拖出给第三方 vs 我们自己解压的覆层）混在一个阶段会互相拖累验收；但本阶段仍排在 v0.5.9 之后，因为蓝区复用 Task 7 的覆层形态。
+- **交付**：`docs/PLAN.md` 插入 v0.5.10 阶段（约 33-51h，四项功能行 + 验收口径 + 明确不做），原三段顺延为 v0.5.11 / v0.5.12 / v0.5.13，9 处交叉引用同步，VirtualFileDataObject 归档行的废弃理由改写；新增计划文档 `drag-out-virtual-files.md`（398 行）；`docs/PROGRESS.md` 12 月里程碑一条。**未改任何产品代码、未动版本号**。验证：`-Task check` ok=True（版本 0.5.9 六处 / 三语 1584 key / 13 项守卫）；三份文档 `bom=False` / `loneLF=0` / `loneCR=0` / 无控制字符 / 结尾 CRLF。
+
 **2026-12-07** — 计划立项：内容视图信息区多列化（槽位网格 + 逐槽位开关）
 
 - **用户指令**（原文）：「我刚想到一个问题，如果增加信息列，文件列表的"内容视图"就会因为信息列太多而导致每个条目占用空间太高，你看看，然后跟我讨论。」→ 实测讨论后拍板「按D推进，我本来就有计划让内容视图显示更多的数据，比如图片的像素尺寸或者音频的时长，所以改成双列甚至是三列是必须要做的。」再答「1，先不改。2，直接换成"每个槽位一个开关"。」
