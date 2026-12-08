@@ -6,6 +6,26 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-08（守卫 + ComboBox 状态色）** — ComboBox 悬停 / 按下 / 禁用态改用输入态主题色（issue #86 收尾）
+
+**Purpose**：#86 主修复后 TextBox / NumericUpDown / AutoCompleteBox / MaskedTextBox 四类已可辨，但 ComboBox 停用后仍与它们不同色 —— 悬停态浅色实测 `#CCCCCC`、深色 `#333333`，禁用态底 `#666666` / `#999999`，都是 Fluent 12 内置值（半透明黑 / 33% 遮罩），与自定义的 `ThemeInputHoverBg`（`#EDEDED` / `#383838`）、`ThemeInputDisabledBg`（`#E0E0E0` / `#3E3E3E`）完全脱节。
+
+**根因**：控件级样式压不过模板。Fluent 12 的 `ComboBox.xaml` 在 `:pointerover` / `:pressed` / `:disabled` / `:focus-visible` / `:error` 五条状态样式里，**直接给模板 `Border x:Name="Background"` 赋 `Background` / `BorderBrush`**，绕过 `TemplateBinding`。`App.axaml:265-273` 原有那对 `ComboBox:pointerover:not(:disabled)` / `ComboBox:disabled` 样式（连同上面那句「ComboBox 的 Background 走 TemplateBinding 到模板 Border，所以这里设的 Background 真生效」的注释）**从写下的那天起就没有生效过**——零症状：不报错、不警告、构建与测试全绿。
+
+**修法**：
+
+- `ThemeLight.axaml` / `ThemeDark.axaml` 的 ComboBox 覆写段各补六个键：`ComboBoxBackgroundPointerOver`、`ComboBoxBorderBrushPointerOver`、`ComboBoxBackgroundPressed`、`ComboBoxBorderBrushPressed`、`ComboBoxBackgroundDisabled`、`ComboBoxBorderBrushDisabled`（外加 `ComboBoxForegroundDisabled`），取值复用 `ThemeInputHoverBg` / `ThemeInputDisabledBg` / `ThemeInputBorder` / `ThemeTextSecondary` —— 两类输入控件共用一组语义色，主题调色时一起动。
+- `App.axaml` 删掉那两条失效 Setter，把注释改写成「为什么控件级样式一定无效 + 正确入口是哪六个键」，避免下一个人再写一遍。
+- 取证方式：向候选键逐个注入绿色哨兵并**重新截图**（第一版探针忘了重新截图，得出「全部无命中」的假结论），确认 hover 只吃 `ComboBoxBackgroundPointerOver` + `ComboBoxBorderBrushPointerOver`、disabled 只吃 `ComboBoxBackgroundDisabled` + `ComboBoxBorderBrushDisabled`；focus 态由 `App.axaml` 自己的 `ComboBox:focus-within` 管，与这批键无关。
+
+**回归**：新增 `tests/MantisZip.UI.Avalonia.Tests/ComboBoxStateSurfaceTests.cs` 5 例 —— ① `App.axaml` 不得再出现控件级 `ComboBox:pointerover` / `:disabled` / `:pressed` 样式；② 两份主题字典各定义六个键且非透明；③ 两主题 × 常态 / 悬停 / 禁用三态渲染像素，期望值从主题键现取（不写死十六进制）。红绿验证：`git stash` 掉两份主题字典后 4 例转红（报「悬停态底色实测 `#CCCCCC`，期望 `#EDEDED`」），恢复后 5/5 绿；全量 ui-tests 1202 例通过。
+
+**守卫扩展**（`inputbg`，规则 4）：反向加一条「`App.axaml` 不得出现控件级 `ComboBox:pointerover` / `:pressed` / `:disabled` 样式」，正向加一条「两份主题字典必须有那六个键」。红绿验证：把失效样式注回 `App.axaml` → 立刻报「App.axaml 出现控件级样式 'ComboBox:pointerover' —— Fluent 12 的 ComboBox 模板状态样式会整条盖掉它（静默失效）」；还原后 14 项全绿。
+
+**踩坑**：无头用例里若把 `App.axaml` 的 `<FluentTheme />` 一并搬到 `Window.Styles`，FluentTheme 作为 `IResourceProvider` 会在**窗口作用域**被查到，比 Application 级主题字典更近，于是「键明明加了却测出旧色」——第一版测试就这样假红了两次。正确做法是搬 App 样式时**跳过 `FluentTheme`**（它属于 Application 级，由用例开头统一补一份）。
+
+**文档同步**：`AGENTS.md` 规则 4 输入控件小节补「ComboBox 状态色只能写进主题字典」与回归入口；`docs/MAINTENANCE.md` §4 `inputbg` 行补 ①b 双向检查与 2026-12-08 事故、覆盖边界补「只查键名在不在，解析期遮蔽由渲染测试兜」。
+
 **2026-12-05（守卫）** — 新增 `inputbg` 守卫：输入控件的底色与边框必须由主题键独占（规则 4）
 
 **Purpose**：issue #86 的修复靠三条约定撑着——① 输入控件不许写本地 `Background` / `BorderBrush`；② `App.axaml` 里那四条 `/template/ ScrollViewer` 透明样式与 `.flush` 压平样式必须还在；③ 必须排在全局 `ScrollViewer` 样式之后。三条都**坏得没有症状**：构建通过、测试通过、不报错、不警告，只有肉眼能看出「输入框又和背景同色了」。故按规则 23「守卫只增有事故的」补一条门禁。

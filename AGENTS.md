@@ -170,6 +170,8 @@ When releasing a new version, update the version string in ALL of these location
   - 需要「无底无框」的内联框（只读状态行、地址栏编辑态、侧栏搜索框、预览正文）→ 挂 `Classes="flush"`，**不要**手写 `Background="Transparent"` + `BorderThickness="0"`
   - 为什么需要穿透模板：`App.axaml` 的全局 `Style Selector="ScrollViewer"` 会命中输入控件模板内部的 `ScrollViewer#PART_ScrollViewer`，把 `Border#PART_BorderElement` 整个盖住；所以另有四条 `<控件> /template/ ScrollViewer { Background=Transparent }`，**必须写在全局 ScrollViewer 样式之后**（Avalonia 无 CSS specificity，后者胜）
   - 回归：`tests/MantisZip.UI.Avalonia.Tests/InputControlContrastTests.cs`（两主题四键存在 + 三档 WCAG 阈值 + 四条源码绊线）；肉眼回归入口是「UI 测试窗」的 Block C2 状态矩阵
+  - **ComboBox 的状态色只能写进主题字典**（issue #86 补丁，2026-12-08）：`ComboBox:pointerover` / `:pressed` / `:disabled` 这类**控件级 Style 一律无效**——Fluent 12 的 ComboBox 模板在状态样式里直接给模板 `Border#Background` 赋 `Background` / `BorderBrush`，绕过 `TemplateBinding`，控件级样式必被盖掉，且不报错不警告。正确入口是六个资源键：`ComboBoxBackgroundPointerOver` / `ComboBoxBorderBrushPointerOver` / `ComboBoxBackgroundPressed` / `ComboBoxBorderBrushPressed` / `ComboBoxBackgroundDisabled` / `ComboBoxBorderBrushDisabled`（`ThemeLight.axaml` + `ThemeDark.axaml` 成对定义，取值复用 `ThemeInputHoverBg` / `ThemeInputDisabledBg` / `ThemeInputBorder`）。`inputbg` 守卫两头都查（App.axaml 不许出现控件级状态样式 + 两份字典必须有六键）
+  - 回归：`tests/MantisZip.UI.Avalonia.Tests/ComboBoxStateSurfaceTests.cs`（两主题 × 常态/悬停/禁用三态渲染像素，值取自主题键本身）；无头宿主里**别把 `FluentTheme` 挂到 Window.Styles**，它会以更近的作用域压过主题字典，测出「键加了却没生效」的假红
 
 ### 规则 5：紧凑度模式资源键名约定
 

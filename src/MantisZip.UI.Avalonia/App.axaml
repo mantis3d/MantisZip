@@ -262,15 +262,15 @@
     <Style Selector="ComboBox:focus-within">
       <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
     </Style>
-    <!-- 悬停 / 禁用态与 TextBox 共用输入态色（issue #86）：ComboBox 的 Background 走
-         TemplateBinding 到模板 Border，所以这里设的 Background 真生效，无需穿透模板。 -->
-    <Style Selector="ComboBox:pointerover:not(:disabled)">
-      <Setter Property="Background" Value="{DynamicResource ThemeInputHoverBgBrush}" />
-    </Style>
-    <Style Selector="ComboBox:disabled">
-      <Setter Property="Background" Value="{DynamicResource ThemeInputDisabledBgBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ThemeInputBorderBrush}" />
-    </Style>
+    <!-- ⚠ 悬停 / 按下 / 禁用态的底色与边框**不能**在这里设（issue #86，2026-12-08 实测更正）：
+         Fluent 12 的 ComboBox 模板在 :pointerover / :pressed / :disabled 状态样式里直接给模板
+         Border#Background 赋 Background / BorderBrush，绕过 TemplateBinding，所以控件级 Style
+         永远输给模板内那几条。曾经这里有一对 `ComboBox:pointerover` / `ComboBox:disabled`
+         样式（注释还写着「设的 Background 真生效」），实测两态像素纹丝不动 —— 静默失效。
+         正确入口是主题字典里的资源键：ComboBoxBackgroundPointerOver / ComboBoxBorderBrushPointerOver
+         / ComboBoxBackgroundPressed / ComboBoxBorderBrushPressed / ComboBoxBackgroundDisabled /
+         ComboBoxBorderBrushDisabled（ThemeLight.axaml + ThemeDark.axaml 成对定义，取值复用
+         ThemeInputHoverBg / ThemeInputDisabledBg / ThemeInputBorder）。 -->
     <Style Selector="ComboBoxItem">
       <Setter Property="Background" Value="{DynamicResource ThemeComboBoxBgBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimaryBrush}" />

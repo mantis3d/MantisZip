@@ -161,6 +161,19 @@
   <SolidColorBrush x:Key="ComboBoxItemForeground" Color="{StaticResource ThemeTextPrimary}" />
   <SolidColorBrush x:Key="ComboBoxItemForegroundPointerOver" Color="{StaticResource ThemeTextPrimary}" />
   <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="{StaticResource ThemeTextPrimary}" />
+  <!-- ComboBox 悬停 / 按下 / 禁用态的底色与边框（issue #86 补丁，2026-12-08）。
+       ⚠ 这几条必须定义在主题字典里，在 App.axaml 给 ComboBox 设 Background 是无效的：
+       Fluent 12 的 ComboBox 模板在 :pointerover / :pressed / :disabled 三条状态样式里
+       直接给模板 Border#Background 赋 Background / BorderBrush，绕过 TemplateBinding，
+       控件级样式永远压不过模板内的状态赋值（曾经的 ComboBox:pointerover / :disabled
+       两条 Style 就是这样静默失效的）。取值与 TextBox 的输入态保持同一组，深浅主题共用语义。 -->
+  <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="{StaticResource ThemeInputHoverBg}" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="{StaticResource ThemeInputBorder}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="{StaticResource ThemeInputHoverBg}" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="{StaticResource ThemeInputBorder}" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="{StaticResource ThemeInputDisabledBg}" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="{StaticResource ThemeInputBorder}" />
+  <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="{StaticResource ThemeTextSecondary}" />
   <!-- CheckBox -->
   <SolidColorBrush x:Key="CheckBoxForegroundUnchecked" Color="{StaticResource ThemeTextPrimary}" />
   <SolidColorBrush x:Key="CheckBoxForegroundChecked" Color="{StaticResource ThemeTextPrimary}" />

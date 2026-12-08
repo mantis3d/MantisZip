@@ -1900,6 +1900,37 @@ function Test-GuardInputBackground {
         }
     }
 
+    # ①b ComboBox 的状态色只能走主题字典（2026-12-08 事故）：Fluent 12 的 ComboBox 模板在
+    #    :pointerover / :pressed / :disabled 里直接给 Border#Background 赋 Background / BorderBrush，
+    #    绕过 TemplateBinding —— 控件级 Style 一定被盖掉，且不报错不警告。所以这里两头都查：
+    #    反向禁止 App.axaml 再出现控件级状态样式，正向要求两份主题字典都定义那六个键。
+    foreach ($comboSelector in @('ComboBox:pointerover', 'ComboBox:disabled', 'ComboBox:pressed')) {
+        if ($appText -match ('Selector\s*=\s*"' + [regex]::Escape($comboSelector) + '(:|\s*")')) {
+            $issues.Add("App.axaml 出现控件级样式 '$comboSelector' —— Fluent 12 的 ComboBox 模板状态样式会整条盖掉它（静默失效）；状态色请写进主题字典的 ComboBoxBackground* / ComboBoxBorderBrush* 键（issue #86）")
+        }
+    }
+    $comboStateKeys = @(
+        'ComboBoxBackgroundPointerOver'
+        'ComboBoxBorderBrushPointerOver'
+        'ComboBoxBackgroundPressed'
+        'ComboBoxBorderBrushPressed'
+        'ComboBoxBackgroundDisabled'
+        'ComboBoxBorderBrushDisabled'
+    )
+    foreach ($themeFile in @('ThemeLight.axaml', 'ThemeDark.axaml')) {
+        $themePath = Join-Path $RepoRoot "src/MantisZip.UI.Avalonia/Themes/$themeFile"
+        if (-not (Test-Path -LiteralPath $themePath)) {
+            $issues.Add("读不到 src/MantisZip.UI.Avalonia/Themes/$themeFile")
+            continue
+        }
+        $themeText = [System.IO.File]::ReadAllText($themePath)
+        foreach ($key in $comboStateKeys) {
+            if ($themeText -notmatch ('x:Key\s*=\s*"' + [regex]::Escape($key) + '"')) {
+                $issues.Add("$themeFile 缺主题键 '$key' —— ComboBox 的悬停 / 按下 / 禁用态会退回 Fluent 内置值，与同屏 TextBox 的输入态色对不上（issue #86）")
+            }
+        }
+    }
+
     # ② 反向：输入控件标签上写死的 Background / BorderBrush 一律违规。
     $uiRoot = Join-Path $RepoRoot $GUARD_UI_DIR
     $scanned = 0
