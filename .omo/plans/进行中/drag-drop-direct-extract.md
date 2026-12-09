@@ -1027,6 +1027,10 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 | 7.6 | i18n 7 个新 key 三语 | 三份 `Localization/strings.*.json` |
 | 7.7 | 逻辑测试 + 结构绊线 | 🆕 `tests/MantisZip.UI.Avalonia.Tests/DragConflictPreviewTests.cs` 等 |
 
+> **🔗 与 v0.5.10「拖出给第三方」的串行关系**（2026-12-09 定稿）：Task 7 是那个阶段的**硬前置**，两者不能并行也不能换序 —— 争的是同一处代码的同一个决定。三条争用点（同一渲染路径 `OverlayRender`、同一松手契约 `ExecuteAfterDropAsync`、同一可见性语义）与**开工判据四条**见 [drag-out-virtual-files.md](../未开始/drag-out-virtual-files.md) §4.5.4。
+>
+> **对 Task 7 的两处提醒**：① 7.2 的逐行渲染器是那个阶段蓝区分支的**宿主**，改完就是公共基础设施，别在 7.2 里为「整段单色」留兼容路径；② 7.4 的「认不出落点 ⇒ 覆层仍在 + 『打开解压窗口…』唯一可选格 + 不许静默丢弃」是**被写死的语义**，后续任何「认不出就藏覆层」的写法都是回退。
+
 **不再需要的**（旧计划里的，全部作废）：
 
 - ❌ 新建 `Services/DragOverlayWindow.cs`（已被 `OverlayController` 取代）
