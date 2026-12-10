@@ -4937,6 +4937,16 @@ partial void OnStatsTotalSizeValueChanged(string value) =>
   - **红绿验证**：把修复临时回退成 `ReadDataStart(fs, 0)` 后重跑，①③ 准确转红、② 仍绿，恢复后 21 例全绿；② 在修复前后都绿——这个「没变红」本身就是证据：缺陷只在校验路径，解压路径从未受影响。
   - **验证**：`-Task build -Target core` 0 警告；`-Task test -Target tests` 通过（23.9s，2 条存量警告）；`--filter FullyQualifiedName~ZipWinZipAesTests` 21 例全过。
 
+#### v0.5.9 (2026-12-10) 修复：损坏的 AES 压缩包被报成「密码错误」（issue #98 同片代码）
+
+  - **起因**：修 issue #98 时顺手看到 `VerifyAesPassword` 末尾的 `catch (InvalidFormatException) { return false; }` ——「读不到 verifier」和「密码不对」在返回值上是同一个 `false`，于是**包坏了也会被报成密码错**。用户于是对着一个永远打不开的包反复重输密码。
+  - **为什么 AES 这一条能安全区分，而 7z 不能**：WinZip AES 条目带 2 字节 verifier，密码对不对是**确定性**判定——读到了 verifier，匹配与否就是结论；读不到（本地头签名缺失 / `0x9901` 扩展字段非法 / 密文长度算不出来），只能是包结构坏了。两者不重叠。7z 与 ZipCrypto 则相反：AES-CBC 下错密码本身就表现为 `data error`，与真损坏同信号，**分不出来**，那部分维持原样并留在 `docs/KNOWN_ISSUES.md` 的 KI-016。
+  - **改法**：`ZipEntryAccess` 新增三态 `enum AesPasswordCheck { Match, Mismatch, ArchiveDamaged }` 与 `CheckAesPassword`；`VerifyAesPassword` 保留为 `CheckAesPassword(...) == Match` 的薄壳（既有 8 处调用方零改动、语义不变）。`PasswordService.QuickVerifyPasswordEx` 先做三态判定，命中 `ArchiveDamaged` 直接返回 `CorruptedOrInvalid`，不再落到「bool 为 false ⇒ 密码错」的死路。
+  - **为什么只改 `QuickVerifyPasswordEx` 而不动 `QuickVerifyPassword`**：后者返回 `bool`，调用方（Phase B 会话密码复核等）只需要「这个密码能不能用」，损坏包最终仍会在后续加载里以真实错误暴露；要改它就得改签名并波及 8 处调用点，收益不抵风险。`QuickVerifyPasswordEx` 才是**面向用户报文案**的那一层，修在这里恰好覆盖全部 12 处「损坏 / 密码错」分支。
+  - **回归测试**：Core 层 `CheckAesPassword_CorruptLocalHeader_ReturnsArchiveDamaged`（SharpZipLib 造包后抹掉加密条目的 LFH 签名，断言正确密码与错密码**都**是 `ArchiveDamaged`）；UI 层 `QuickVerifyPasswordEx_CorruptAesLocalHeader_ReturnsCorruptedOrInvalid`（同样手法走公开入口，断言 `CorruptedOrInvalid`）。两条都先断言完好包是 `Match`/`Mismatch` 再做破坏，避免把「恒返回损坏」当成修好。
+  - **红绿验证**：把三态折回 `Mismatch` 后，Core 用例准确转红（`Expected: ArchiveDamaged / Actual: Mismatch`）；把 `QuickVerifyPasswordEx` 的三态分支摘掉后，UI 用例转红（`Expected: CorruptedOrInvalid / Actual: WrongPassword`）。恢复后两个套件全绿。
+  - **验证**：`-Task build -Target core` 与 `-Target avalonia` 均 0 警告；`-Task test -Target tests`、`-Target ui-tests` 全量通过；`-Task check`、`-Task guards`、`-Task i18n` 全绿。
+
 #### v0.5.9 (2026-12-03) 构建：`*.lscache` 停止入库，清掉误提交两年的 IDE 缓存
 
   - **起因**：`git status` 里长期挂着两个「改了但没人想提交」的文件——`src/MantisZip.Core/MantisZip.Core.csproj.lscache` 与 `tests/MantisZip.Tests/MantisZip.Tests.csproj.lscache`。用户问「这些文件有用吗」，核对后发现它们不是本项目产物，而是 **C# Dev Kit 的语言服务缓存**，文件头自己写着「It is not intended for manual editing. It can safely be deleted and will be regenerated automatically」。

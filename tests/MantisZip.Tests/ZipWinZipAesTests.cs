@@ -213,6 +213,78 @@ public class ZipWinZipAesTests
     }
 
     /// <summary>
+    /// 损坏包不能被报成「密码错误」（AES 三态判定的核心）。
+    /// <para>
+    /// 做法：把加密条目的本地头签名（<c>PK\x03\x04</c>）抹掉 → <c>ReadDataStart</c> 抛
+    /// <see cref="InvalidFormatException"/> → 旧实现 <c>catch { return false; }</c> 把它归成
+    /// 「密码不对」，用户对着一个坏包反复重输密码永远打不开。三态版必须报
+    /// <see cref="ZipEntryAccess.AesPasswordCheck.ArchiveDamaged"/>。
+    /// </para>
+    /// <para>
+    /// 注意断言里同时钉「正确密码」：损坏与密码无关，换任何密码都该是 ArchiveDamaged；
+    /// 若哪天有人把 ArchiveDamaged 又折回 Mismatch，这个用例两面都会红。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void CheckAesPassword_CorruptLocalHeader_ReturnsArchiveDamaged()
+    {
+        const string password = "offset-test";
+        const string entryName = "folder/sample.txt";
+        var path = Path.Combine(Path.GetTempPath(), $"MantisZip-AesCorrupt-{Guid.NewGuid():N}.zip");
+        try
+        {
+            // 先造一个正常的「目录条目 + AES 文件条目」包
+            using (var zip = new ZipOutputStream(File.Create(path)) { UseZip64 = UseZip64.Off })
+            {
+                zip.PutNextEntry(new ZipEntry("folder/") { Size = 0 });
+                zip.CloseEntry();
+                zip.Password = password;
+                zip.PutNextEntry(new ZipEntry(entryName) { AESKeySize = 256 });
+                zip.Write("test\n"u8);
+            }
+
+            // 基线：完好时必须是 Match / Mismatch，绝不能是 ArchiveDamaged
+            Assert.Equal(
+                ZipEntryAccess.AesPasswordCheck.Match,
+                ZipEntryAccess.CheckAesPassword(path, entryName, password));
+            Assert.Equal(
+                ZipEntryAccess.AesPasswordCheck.Mismatch,
+                ZipEntryAccess.CheckAesPassword(path, entryName, "offset-tesX"));
+
+            // 破坏第 2 个 LFH 签名（= 加密文件条目自己的本地头），不动中央目录
+            var bytes = File.ReadAllBytes(path);
+            int firstLfh = IndexOfLfh(bytes, startIndex: 0);
+            int secondLfh = IndexOfLfh(bytes, startIndex: firstLfh + 4);
+            Assert.True(secondLfh > firstLfh, "语料里应当有两个本地头签名");
+            bytes[secondLfh] = (byte)'X';
+            File.WriteAllBytes(path, bytes);
+
+            // 关键断言：正确密码 + 错密码都必须是「包损坏」，不是「密码错」
+            Assert.Equal(
+                ZipEntryAccess.AesPasswordCheck.ArchiveDamaged,
+                ZipEntryAccess.CheckAesPassword(path, entryName, password));
+            Assert.Equal(
+                ZipEntryAccess.AesPasswordCheck.ArchiveDamaged,
+                ZipEntryAccess.CheckAesPassword(path, entryName, "offset-tesX"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>找第 <paramref name="startIndex"/> 个 <c>PK\x03\x04</c> 的起始下标（找不到返回 -1）。</summary>
+    private static int IndexOfLfh(byte[] bytes, int startIndex)
+    {
+        for (int i = startIndex; i + 4 <= bytes.Length; i++)
+        {
+            if (bytes[i] == 0x50 && bytes[i + 1] == 0x4B && bytes[i + 2] == 0x03 && bytes[i + 3] == 0x04)
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>
     /// 错密码必须落成 SharpCompress 的「bad password」语义，
     /// 否则 UI 的密码启发式（<c>PasswordService.IsPasswordError</c> 找 "password"）认不出来，
     /// 会把「密码错」误报成「压缩包损坏」。

@@ -283,14 +283,42 @@ internal static class ZipEntryAccess
     }
 
     /// <summary>
+    /// AES 密码校验的三态结果。密码校验层要据此区分「密码不对」与「包坏了」——
+    /// 两者都表现为「这个密码打不开」，但给用户的文案与后续动作完全不同。
+    /// </summary>
+    internal enum AesPasswordCheck
+    {
+        /// <summary>该密码（任一候选编码）匹配 2 字节 verifier。</summary>
+        Match,
+
+        /// <summary>verifier 读到了但全部候选都不匹配 —— 确定是密码不对。</summary>
+        Mismatch,
+
+        /// <summary>读不到 verifier（本地头缺失 / 0x9901 非法 / 密文长度算不出）—— 包结构坏了。</summary>
+        ArchiveDamaged,
+    }
+
+    /// <summary>
     /// 直接用密码校验 AES 条目的 2 字节 verifier —— 不读正文、不解压，最快路径。
-    /// 返回 true = 该密码（任一候选编码）匹配；false = 全部候选都不匹配。
+    /// 返回 true = 该密码（任一候选编码）匹配；false = 不匹配**或**包已损坏（无法区分，用
+    /// <see cref="CheckAesPassword"/> 取三态）。
     /// </summary>
     internal static bool VerifyAesPassword(string archivePath, string entryName, string password)
+        => CheckAesPassword(archivePath, entryName, password) == AesPasswordCheck.Match;
+
+    /// <summary>
+    /// 三态版密码校验：区分「密码不对」与「包结构损坏」。
+    /// <para>
+    /// 为什么必须区分：AES 条目的 verifier 是确定性的 —— 读到了就一定判得准，
+    /// 读不到说明包本身坏了。旧实现把「读不到」也归成 false（= 密码错），
+    /// 于是损坏包被报成「密码错误」，用户反复重输密码永远打不开。
+    /// </para>
+    /// </summary>
+    internal static AesPasswordCheck CheckAesPassword(string archivePath, string entryName, string password)
     {
         var info = FindAesEntry(archivePath, entryName);
         if (info is null)
-            return false;
+            return AesPasswordCheck.Mismatch;   // 该名字不是 AES 条目：无从校验，按不匹配交回调用方
 
         try
         {
@@ -302,14 +330,15 @@ internal static class ZipEntryAccess
             long dataStart = ReadDataStart(fs, info.Value.LocalHeaderOffset);
             var layout = ReadAesDataLayout(fs, dataStart, info.Value);
             if (layout is null)
-                return false;
+                return AesPasswordCheck.ArchiveDamaged;
 
             var matches = DiscoverPasswordBytes(layout.Value.Salt, layout.Value.StoredVerifier, layout.Value.KeyLength, password);
-            return matches.Count > 0;
+            return matches.Count > 0 ? AesPasswordCheck.Match : AesPasswordCheck.Mismatch;
         }
         catch (InvalidFormatException)
         {
-            return false;
+            // 本地头签名缺失等结构性问题 —— 不是密码的锅
+            return AesPasswordCheck.ArchiveDamaged;
         }
     }
 

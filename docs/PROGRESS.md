@@ -407,6 +407,7 @@
 按版本分组，每组按日期从新到旧排列。
 
 #### v0.5.9
+- **12-10** — 损坏的 AES 压缩包不再被报成「密码错误」（Core + Avalonia，issue #98 同片代码）：`ZipEntryAccess.VerifyAesPassword` 的 `catch (InvalidFormatException) return false` 把「读不到 verifier」与「密码不对」折成同一个结果，损坏包于是让用户对着一个永远打不开的包反复重输密码。新增三态 `AesPasswordCheck { Match, Mismatch, ArchiveDamaged }` 与 `CheckAesPassword`（`VerifyAesPassword` 退化为薄壳，既有 8 处调用方零改动），`PasswordService.QuickVerifyPasswordEx` 先做三态判定，`ArchiveDamaged` 直接返回 `CorruptedOrInvalid`。AES 的 2 字节 verifier 是确定性判定，能与「读不到」干净分开；7z / ZipCrypto 的 `data error` 两种含义重叠、分不出来，维持原样并留在 KI-016。新增 2 例回归（Core + UI 各一，均先断言完好包再破坏 LFH 签名），红绿验证双向确认。验证：两个 build 0 警告、`tests` 与 `ui-tests` 全量通过、`check` / `guards` / `i18n` 全绿
 - **12-10** — WinZip AES 密码校验按条目本地头偏移定位数据区（Core，issue #98）：`ZipEntryAccess.VerifyAesPassword` 走 `OpenArchiveFile` 时写死 `ReadDataStart(fs, 0)`，即「永远从包的第 0 字节所在条目的数据区读 salt/verifier」。ZIP 规范允许在首个加密条目之前放未加密的目录条目（7-Zip 收目录时会写 `folder/`），此时加密条目的 `LocalHeaderOffset` 不是 0，被读到的 salt 其实是下一个 LFH 的签名 `50 4B 03 04`、verifier 恒 `0000` ⇒ **正确密码恒判错**。用户表现最能误导人：包能打开、条目能列、双击解压也出得来（`OpenAesReadStream` 一直用的是条目偏移），只有校验环节说密码错。改为传 `info.Value.LocalHeaderOffset` 并删除只为 offset 0 服务的 `OpenArchiveFile`（全仓唯一调用者），`ReadDataStart` 的 XML 注释补警告。新增 `tests/corpus/winzip-aes/aes-after-folder.zip`（7-Zip 26.02 产物，349 B，密码 `offset-test`）与 3 例回归（真语料校验 / 真语料解压 / SharpZipLib 现场造包），红绿验证：回退修复后两条「校验」用例准确转红、「解压」用例前后皆绿（证明缺陷只在校验路径）。验证：`-Task build -Target core` 0 警告、`-Task test -Target tests` 通过（21 例 AES 用例全绿）
 
 #### v0.5.8

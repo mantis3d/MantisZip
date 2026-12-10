@@ -27,6 +27,8 @@ MantisZip-0.5.9-Setup-WebSetup.exe requires internet during installation. Mantis
 - **Disabled toolbar icons now fade with their labels** — with no archive open the button labels dimmed while the icons stayed at full colour; both now fade together.
 - **加密包缺密码或密码错误时提示更稳定** — 以前偶发把一句底层解压错误直接抛给用户，现在统一提示「密码错误」。
 - **A missing or wrong password on an encrypted archive reports consistently** — a low-level decompression error occasionally surfaced instead; it now always says the password is wrong.
+- **AES 加密包的密码校验不再误判** — 压缩包第一个条目是文件夹时，之前的版本会始终提示密码错误；损坏的包现在提示「压缩包损坏」而不是反复要求重输密码。
+- **Password checks on AES archives are no longer wrong** — archives whose first entry is a folder used to always report a wrong password, and damaged archives now say the archive is damaged instead of asking for the password again.
 
 ## v0.5.8
 
