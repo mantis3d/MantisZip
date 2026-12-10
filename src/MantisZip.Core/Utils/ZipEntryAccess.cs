@@ -294,7 +294,12 @@ internal static class ZipEntryAccess
 
         try
         {
-            using var fs = OpenArchiveFile(archivePath, out long dataStart);
+            // 数据区起点必须按「这个条目自己的」LocalHeaderOffset 算（issue #98）：
+            // ZIP 允许在首个加密条目之前放未加密的目录条目，写死 offset 0 时
+            // 会把目录条目的数据区（或下一个 LFH 的字节）当成 salt + verifier，
+            // 于是正确密码恒被判错。OpenAesReadStream 早就用的是条目偏移，此处与之对齐。
+            using var fs = File.Open(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            long dataStart = ReadDataStart(fs, info.Value.LocalHeaderOffset);
             var layout = ReadAesDataLayout(fs, dataStart, info.Value);
             if (layout is null)
                 return false;
@@ -400,25 +405,13 @@ internal static class ZipEntryAccess
         return list;
     }
 
-    /// <summary>打开只读文件流并把 fileStream 定位到条目数据区。</summary>
-    private static FileStream OpenArchiveFile(string archivePath, out long dataStart)
-    {
-        var fs = File.Open(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        try
-        {
-            dataStart = ReadDataStart(fs, 0);
-            return fs;
-        }
-        catch
-        {
-            fs.Dispose();
-            throw;
-        }
-    }
-
     /// <summary>
     /// 读取本地文件头得到数据区起点：LFH(30) + nameLen + extraLen。
     /// <paramref name="localHeaderOffset"/> 为该条目在包内的本地头偏移。
+    /// <para>
+    /// 调用方必须传**当前条目自己的**偏移，不能用 0 代替 —— 第一个条目可能是未加密的目录条目
+    /// （7-Zip 收目录时就会写 `folder/`），此时 offset 0 指向的根本不是加密条目（issue #98）。
+    /// </para>
     /// </summary>
     private static long ReadDataStart(Stream stream, uint localHeaderOffset)
     {

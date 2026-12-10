@@ -4924,6 +4924,19 @@ partial void OnStatsTotalSizeValueChanged(string value) =>
 ## 共享层（Core / ShellExt / 构建）
 这些变更影响两项目共用代码，按时间从新到旧排列。
 
+#### v0.5.9 (2026-12-10) 修复：WinZip AES 密码校验写死 offset 0，首个加密条目在目录条目之后时正确密码被判错（issue #98）
+
+  - **起因**：issue #98 报告「加密 ZIP 输入正确密码仍提示密码错误」，报告者的包是 7-Zip 打的。复核他的包字节布局后确认与密码编码（#91）无关——那批缺陷已在 v0.5.8 修完，这里的包用的是纯 ASCII 密码。
+  - **根因**：`src/MantisZip.Core/Utils/ZipEntryAccess.cs` 的 `VerifyAesPassword` 调私有方法 `OpenArchiveFile(archivePath, out dataStart)`，后者内部写死 `ReadDataStart(fs, 0)`。ZIP 规范允许在首个加密条目之前放**未加密的目录条目**（7-Zip 收目录时会写 `folder/`，method=0、flags=0、compsize=0），此时加密条目的 `LocalHeaderOffset != 0`，从 offset 0 读出的「salt」其实是下一个 LFH 的签名 `50 4B 03 04`、verifier 读到 `0000` ⇒ PBKDF2 派生值与包里存的恒不相等，**正确密码 100% 被判错**。实测语料 `folder/sample.txt` 的真实数据区在 95，误读起点是 37，两处派生出的 verifier 分别是 `0e75`（匹配）与 `2bf3`（不匹配）。
+  - **为什么症状极其误导**：解压路径 `OpenAesReadStream` 一直用的是 `ReadDataStart(fs, info.LocalHeaderOffset)`，从来没有这个缺陷。所以用户看到的是「包能打开、条目列得出来、拖去 7-Zip 也能解，只有本应用说密码错」。这也是同一类包在「纯文件、无目录条目」时不复现的原因——那种包第一个条目就在 offset 0，恰好被写死的 0 蒙对。
+  - **影响面**：`VerifyAesPassword` 经 `QuickVerifyPassword` / `QuickVerifyPasswordEx` 扇出到 7 处 UI 与 CLI 调用点（打开包时的 Phase B 校验、会话缓存密码复核、解压窗手动解锁、`PasswordRetryLoop`、CLI `ResolveCliPassword`）——**任一路径遇到这种包都判错**，不是只在打开时错一次。修复后同时覆盖这 7 处，无需改调用方。
+  - **改法**：`VerifyAesPassword` 内改为 `using var fs = File.Open(...); long dataStart = ReadDataStart(fs, info.Value.LocalHeaderOffset);`，删除 `OpenArchiveFile`（全仓唯一调用者就是它，`grep OpenArchiveFile` 归零）；`ReadDataStart` 的 XML 注释补一段 `<para>` 明确「调用方必须传当前条目自己的偏移，不能用 0 代替，因为第一个条目可能是未加密的目录条目」，让下一个人改代码时先看到这条约束。
+  - **为什么顺手删而不保留重载**：`OpenArchiveFile` 的签名把「打开文件」和「定位到 offset 0」绑死，只要它还在，下一次复用就会复制同一个 bug。删掉后 `ReadDataStart` 成为唯一入口且必须显式传偏移，编译器替你记住这条契约。
+  - **语料**：新增 `tests/corpus/winzip-aes/aes-after-folder.zip`（349 B，7-Zip 26.02 用 `7z a -tzip -mem=AES256 -poffset-test aes-after-folder.zip folder` 生成，SHA-256 `9a8642…4791`），布局 = LFH@0 `folder/`（Store、未加密、数据区 37）+ LFH@37 `folder/sample.txt`（AES-256/Deflate、数据区 95），只有一条真实文件。**必须传目录才能造出这个形状**：`7z a ... folder/sample.txt` 只写 1 个条目在 offset 0，MantisZip 自己的压缩路径（只收集文件路径、不写目录条目）同样造不出来，所以这个缺陷一直活到用户从外面拿包进来。README 里记了生成命令、字节布局表与「换 7-Zip 版本需重新核对偏移」的警告。
+  - **回归测试**（`tests/MantisZip.Tests/ZipWinZipAesTests.cs` 新增 3 例）：① `VerifyAesPassword_FirstAesEntryAfterDirectory_ReturnsTrue` 用真实 7-Zip 语料，同时断言错密码仍为 `false`（防「恒返回 true」式假修复）② `OpenReadStream_FirstAesEntryAfterDirectory_DecryptsContent` 解出 `test\n`，把「解压路径本来就对」钉住，避免将来有人把两处逻辑合并成一处又搞错 ③ `VerifyAesPassword_AesEntryAfterDirectory_ReturnsTrue` 用 SharpZipLib 现场造包（先写 `folder/` 再写 AES 条目），做不依赖外部工具的等价覆盖。
+  - **红绿验证**：把修复临时回退成 `ReadDataStart(fs, 0)` 后重跑，①③ 准确转红、② 仍绿，恢复后 21 例全绿；② 在修复前后都绿——这个「没变红」本身就是证据：缺陷只在校验路径，解压路径从未受影响。
+  - **验证**：`-Task build -Target core` 0 警告；`-Task test -Target tests` 通过（23.9s，2 条存量警告）；`--filter FullyQualifiedName~ZipWinZipAesTests` 21 例全过。
+
 #### v0.5.9 (2026-12-03) 构建：`*.lscache` 停止入库，清掉误提交两年的 IDE 缓存
 
   - **起因**：`git status` 里长期挂着两个「改了但没人想提交」的文件——`src/MantisZip.Core/MantisZip.Core.csproj.lscache` 与 `tests/MantisZip.Tests/MantisZip.Tests.csproj.lscache`。用户问「这些文件有用吗」，核对后发现它们不是本项目产物，而是 **C# Dev Kit 的语言服务缓存**，文件头自己写着「It is not intended for manual editing. It can safely be deleted and will be regenerated automatically」。

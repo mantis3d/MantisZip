@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using ICSharpCode.SharpZipLib.Zip;
 using MantisZip.Core.Utils;
 using SharpCompress.Common;
 using SharpCompress.Readers;
@@ -132,6 +133,83 @@ public class ZipWinZipAesTests
         var path = Fixture("aes-gbk.zip");
         Assert.False(ZipEntryAccess.VerifyAesPassword(path, EntryName, "测试A124"));
         Assert.False(ZipEntryAccess.VerifyAesPassword(path, EntryName, "password"));
+    }
+
+    // ── 首个加密条目不在 offset 0（issue #98）────────────────────
+
+    /// <summary>
+    /// issue #98：ZIP 允许在首个加密条目之前放**未加密的目录条目**（7-Zip 收目录时就这么写）。
+    /// 此时加密条目的 <c>LocalHeaderOffset</c> != 0，校验路径若固定按 offset 0 读数据区，
+    /// 会把目录条目的数据区（或下一个 LFH 的字节）当成 salt + verifier，正确密码恒被判错。
+    /// <para>
+    /// 语料 <c>aes-after-folder.zip</c> 由 7-Zip 26.02 生成：`folder/`（method=0，未加密，
+    /// 占 offset 0..37）+ `folder/sample.txt`（WinZip AES-256，LFH@37，数据区@95），密码 <c>offset-test</c>。
+    /// 用真实外部工具产物而不是只靠 SharpZipLib 自造，避免"库和库自洽、真机包翻车"。
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void VerifyAesPassword_FirstAesEntryAfterDirectory_ReturnsTrue()
+    {
+        const string password = "offset-test";
+        const string entryName = "folder/sample.txt";
+        var path = Fixture("aes-after-folder.zip");
+
+        Assert.Equal(entryName, ZipEntryAccess.FindAnyAesEntryName(path));
+        Assert.True(ZipEntryAccess.VerifyAesPassword(path, entryName, password));
+
+        // 修复前必挂的对照：错密码必须仍是 false（防止"恒返回 true"式的假修复）
+        Assert.False(ZipEntryAccess.VerifyAesPassword(path, entryName, "offset-tesX"));
+    }
+
+    /// <summary>
+    /// 同一缺陷的引擎侧表现：密码正确时完整性检测与正文解压都必须通过。
+    /// 校验（verifier）与解压（<c>OpenAesReadStream</c>）走的偏移逻辑不同，
+    /// 只有两条都覆盖，"密码正确却解不出"才算真的修好。
+    /// </summary>
+    [Fact]
+    public void OpenReadStream_FirstAesEntryAfterDirectory_DecryptsContent()
+    {
+        const string password = "offset-test";
+        var path = Fixture("aes-after-folder.zip");
+
+        var (package, archive, entry) = OpenEntry(path, password);
+        using (package)
+        using (archive)
+        {
+            using var stream = ZipEntryAccess.OpenReadStream(path, entry, password);
+            Assert.Equal("test\n", ReadAll(stream));
+        }
+    }
+
+    /// <summary>
+    /// 与 7-Zip 语料等价的**自造**包：先写未加密目录条目，再写 AES-256 文件。
+    /// 用来钉住"只要条目偏移非 0 就成立"，不依赖外部工具的产物细节。
+    /// </summary>
+    [Fact]
+    public void VerifyAesPassword_AesEntryAfterDirectory_ReturnsTrue()
+    {
+        const string password = "offset-test";
+        const string entryName = "folder/sample.txt";
+        var path = Path.Combine(Path.GetTempPath(), $"MantisZip-AesOffset-{Guid.NewGuid():N}.zip");
+        try
+        {
+            using (var zip = new ZipOutputStream(File.Create(path)) { UseZip64 = UseZip64.Off })
+            {
+                zip.PutNextEntry(new ZipEntry("folder/") { Size = 0 });
+                zip.CloseEntry();
+                zip.Password = password;
+                zip.PutNextEntry(new ZipEntry(entryName) { AESKeySize = 256 });
+                zip.Write("test\n"u8);
+            }
+
+            Assert.Equal(entryName, ZipEntryAccess.FindAnyAesEntryName(path));
+            Assert.True(ZipEntryAccess.VerifyAesPassword(path, entryName, password));
+            Assert.False(ZipEntryAccess.VerifyAesPassword(path, entryName, "offset-tesX"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     /// <summary>

@@ -406,6 +406,9 @@
 
 按版本分组，每组按日期从新到旧排列。
 
+#### v0.5.9
+- **12-10** — WinZip AES 密码校验按条目本地头偏移定位数据区（Core，issue #98）：`ZipEntryAccess.VerifyAesPassword` 走 `OpenArchiveFile` 时写死 `ReadDataStart(fs, 0)`，即「永远从包的第 0 字节所在条目的数据区读 salt/verifier」。ZIP 规范允许在首个加密条目之前放未加密的目录条目（7-Zip 收目录时会写 `folder/`），此时加密条目的 `LocalHeaderOffset` 不是 0，被读到的 salt 其实是下一个 LFH 的签名 `50 4B 03 04`、verifier 恒 `0000` ⇒ **正确密码恒判错**。用户表现最能误导人：包能打开、条目能列、双击解压也出得来（`OpenAesReadStream` 一直用的是条目偏移），只有校验环节说密码错。改为传 `info.Value.LocalHeaderOffset` 并删除只为 offset 0 服务的 `OpenArchiveFile`（全仓唯一调用者），`ReadDataStart` 的 XML 注释补警告。新增 `tests/corpus/winzip-aes/aes-after-folder.zip`（7-Zip 26.02 产物，349 B，密码 `offset-test`）与 3 例回归（真语料校验 / 真语料解压 / SharpZipLib 现场造包），红绿验证：回退修复后两条「校验」用例准确转红、「解压」用例前后皆绿（证明缺陷只在校验路径）。验证：`-Task build -Target core` 0 警告、`-Task test -Target tests` 通过（21 例 AES 用例全绿）
+
 #### v0.5.8
 - **11-26** — WinZip AES 读取层自研（Core，issue #91）：SharpCompress 0.50.4 的 `WinzipAesEncryptionData` 把密码字节写死成 UTF-8 且无任何注入入口（`ArchiveEncoding.Password` 对 AES 分支无效，实测 GBK/UTF-8 都是同一个 `InvalidFormatException: bad password`），GBK 密码写出的包在 UTF-8 代码页机器上永远解不开。新增 `Utils/ZipWinZipAes.cs`（0x9901 解析 / PBKDF2-HMAC-SHA1 / AES-CTR / HMAC-SHA1 认证 / CRC32 流 / 密码候选枚举）与 `Utils/ZipEntryAccess.cs`（中央目录缓存 + 条目定位 + verifier 探测 + 解密流水线，对外只有 `OpenReadStream` 与 `WriteTo` 两个方法），10 处 ZIP 读取点全部改走统一入口；ZIP64 与非 Store/Deflate 安全回落旧路径。三个反直觉事实写进类注释：AES 条目中央目录 method 恒为 99（真方法在 0x9901 的 `ActualMethod`）、salt 在数据区起始而非扩展字段内、AES-CTR 计数器只有「128 位小端 + 块序号写 `counter[0..8]` + 从 1 起」一种写法能解对。新增 `tests/corpus/winzip-aes/` 双编码语料与 26 例回归（`ZipWinZipAesTests` 18 / `ZipEngineWinZipAesTests` 8）
 
