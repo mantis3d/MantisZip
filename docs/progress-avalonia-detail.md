@@ -6,6 +6,44 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-10** — 包内根目录「智能加根」的默认根名写着 `{parent}`、实际按压缩包文件名跑（出厂默认改了却没配套迁移）
+
+**Purpose**：用户报告设置页「默认根目录名」的提示写着默认 `{parent}`，但实测不是。本机 `%LOCALAPPDATA%\MantisZip\settings.json` 里是 `"CompressRootName": ""`、`"CompressRootMode": 2`（智能加根）。
+
+**根因（数据迁移缺失，不是渲染逻辑错）**
+
+`9453ce9d`（2026-11-30，随 v0.5.8 发布）把 `src/MantisZip.UI.Avalonia/Models/AppSettings.cs` 里 `CompressRootName` 的出厂值从 `""` 改成 `"{parent}"`，`src/MantisZip.UI.Avalonia/Resources/Defaults/settings.json` 同步改了。但读盘链路 `Load()` → `LoadCore()` → `TryReadSettings()` → `ApplyMigrations()` **只做反序列化，没有默认值迁移**：
+
+- 升级用户磁盘上遗留的 `""` 原样读到内存，`CompressSettingsViewModel.cs` 的 `WrapRoot = settings.CompressRootName;` 拿到的就是空串；
+- 执行期 `ArchiveRootPolicy.ResolveWrapName` 的空串分支 `if (string.IsNullOrEmpty(raw)) return GetWrapName(null, fallbackArchivePath);` 回落到「压缩包文件名去扩展名」；
+- 新默认只对 `CreateWithDefaults()`（全新安装）生效。当时的细节文档自己写了「本机已有的 `"CompressRootName": ""` 不会被覆盖，新默认只对全新安装生效」，等于默认接受了「文字说 A、实际按 B」。
+
+**修法（一次性按版本号迁移）**
+
+`AppSettings` 新增 `CompressRootNameDefaultsVersion`（0 = 0.5.8 之前写盘，1 = 已对齐），`ApplyMigrations` 里调 `MigrateCompressRootNameDefaults`：
+
+```csharp
+internal static void MigrateCompressRootNameDefaults(AppSettings settings)
+{
+    if (settings.CompressRootNameDefaultsVersion >= CurrentCompressRootNameDefaultsVersion)
+        return;
+
+    // 只补「空 / 纯空白」：用户填过任何内容（字面名或别的模板）都原样保留
+    if (string.IsNullOrWhiteSpace(settings.CompressRootName))
+        settings.CompressRootName = "{parent}";
+
+    settings.CompressRootNameDefaultsVersion = CurrentCompressRootNameDefaultsVersion;
+}
+```
+
+**为什么按版本号而不是「看到空串就补」**：「留空 = 用压缩包文件名」是既有合法语义（用户可主动清空）。仅凭 `""` 分不出「旧版遗留」与「用户刻意清空」，凭空串判断会让用户第二次启动时被改回 `{parent}`。版本号随值一起落盘，第二个版本起不再补。
+
+**配套**：出厂快照 `Resources/Defaults/settings.json` 加 `"CompressRootNameDefaultsVersion": 1`；三语 `Settings_Compress_RootName_Hint` 把「出厂默认 {parent}」改成「默认 {parent}」（迁移后旧机也真是 `{parent}`，措辞不再有「出厂 vs 实际」的落差）。
+
+**回归测试**：`tests/MantisZip.UI.Avalonia.Tests/AppSettingsResilienceTests.cs` 五例 —— 旧空串被补、缺键被补、自定义名保留、迁移后主动清空仍生效（断言重载后仍为 `""`）、`CompressRootNameDefaultsVersion = 1` 时幂等。后两例专门钉住「不能靠空串判断」。
+
+**注意**：`edit` 工具会抹掉 UTF-8 BOM，三份 `strings.*.json` 都是带 BOM 的，改完必须按字节核对（`efbbbf` + 全 CRLF）。
+
 **2026-12-04（补充）** — 进度窗完整档「总大小」卡在压缩全程不出现（派生属性漏通知）
 
 **Purpose**：用户用 `dotnet run` 实测截图，完整档压缩进行中（2%）只有 5 张卡 —— 压缩包 / 已处理 / 已压缩 / 仅存储 / 跳过，「📏 总大小」整张缺失；而同屏矮条已经出现新加的「共 483 个文件」，说明构建是新的、问题在代码。
