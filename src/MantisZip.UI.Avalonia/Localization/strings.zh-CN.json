@@ -1059,7 +1059,7 @@
     "Extract_RootMode_Hint_StripUnavailable": "该压缩包没有可剥的顶层目录（空包、只有目录条目，或条目散在顶层/多个目录），「智能去根」选项已隐藏。",
   "Settings_Compress_RootMode": "包内根目录",
   "Settings_Compress_RootName": "默认根目录名",
-  "Settings_Compress_RootName_Hint": "出厂默认 {parent}（单源取上级目录名，多选取公共父目录名）；留空则用压缩包文件名。可填占位符 {name} {parent} {date} {datetime} {archive}，非法的模板会在压缩设置窗里被拦下。",
+  "Settings_Compress_RootName_Hint": "默认 {parent}（单源取上级目录名，多选取公共父目录名）；留空则用压缩包文件名。可填占位符 {name} {parent} {date} {datetime} {archive}，非法的模板会在压缩设置窗里被拦下。",
   "Settings_Extract_RootMode": "压缩包顶层目录",
   "Settings_SmartExtract": "智能解压",
   "Settings_SmartExtract_Desc": "控制工具栏、右键菜单与双击关联里的「智能解压」如何决定落点：智能加根会在散装包外面补一层以压缩包命名的文件夹（单根包保持原样）；智能去根会去掉压缩包自带的唯一顶层文件夹，让内容直接落到压缩包所在目录。",

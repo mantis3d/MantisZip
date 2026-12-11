@@ -6,6 +6,8 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 **2026-12-11** — 文档：合并 `plans` 与 `beta` 到 `alpha`，阶段排期按 alpha 口径重编号
+- **beta 并入（4 笔产品代码）**：`5d7df222` 批处理文件列表单行显示；`91e1b6bd` WinZip AES 密码校验改用条目本地头偏移定位数据区（issue #98）；`dba8f0f0` 损坏的 AES 包不再被报成「密码错误」；`939a2998` 智能加根默认根名补一次性迁移。**合并时必须重新构建 + 跑测试**：四笔都基于 12-05 前后的基线，文本无冲突不代表语义无冲突（`ProgressWindow.axaml` / `ProgressViewModel.cs` / `AppSettings.cs` / `PasswordService.cs` 同期都在 alpha 上动过）。
+- **冲突总数 1 处**（`docs/PROGRESS.md`）：两边都在 12 月榜首插入同日条目。解法是 beta 的 `12-10` 放在「12-11 合并」之后、「12-08 拖出立项」之前。`ProgressWindow.axaml` 等源文件全部自动合并成功。
 
 - **背景**：`origin/plans` 自 2c37af7b 起有 7 笔纯文档提交（规则 19 允许），但两边对 v0.5.9 / v0.5.10 的划分已分叉 —— alpha（12-03 收窄）的 v0.5.9 = 进度窗底纹、v0.5.10 = 输入控件 + 拖拽收尾 + 碎片清仓；plans（12-08 插队）的 v0.5.9 = 拖拽收尾、v0.5.10 = 拖出给第三方。两份 `docs/PLAN.md` 无法直接并。
 - **用户拍板（三问三答）**：①排期**以 alpha 为准**、plans 的文档并进来重编号；②beta 的 4 笔修复**一起合**；③合并后 `plans` **快进追上 alpha**，分支保留但内容同步。
@@ -157,6 +159,44 @@
 **验证**：`-Task version` 六处一致（0.5.10）；`-Task check` 三项全绿；`docs/PLAN.md` 阶段标题层级正确（v0.5.5 … v0.5.13 共 10 个 `###`，无「待定版本号」残留小节）；三个文档 + 计划文件 `bom=False / loneLF=0 / loneCR=0 / ctrl=0`。
 
 ---
+
+**2026-12-10** — 包内根目录「智能加根」的默认根名写着 `{parent}`、实际按压缩包文件名跑（出厂默认改了却没配套迁移）
+
+**Purpose**：用户报告设置页「默认根目录名」的提示写着默认 `{parent}`，但实测不是。本机 `%LOCALAPPDATA%\MantisZip\settings.json` 里是 `"CompressRootName": ""`、`"CompressRootMode": 2`（智能加根）。
+
+**根因（数据迁移缺失，不是渲染逻辑错）**
+
+`9453ce9d`（2026-11-30，随 v0.5.8 发布）把 `src/MantisZip.UI.Avalonia/Models/AppSettings.cs` 里 `CompressRootName` 的出厂值从 `""` 改成 `"{parent}"`，`src/MantisZip.UI.Avalonia/Resources/Defaults/settings.json` 同步改了。但读盘链路 `Load()` → `LoadCore()` → `TryReadSettings()` → `ApplyMigrations()` **只做反序列化，没有默认值迁移**：
+
+- 升级用户磁盘上遗留的 `""` 原样读到内存，`CompressSettingsViewModel.cs` 的 `WrapRoot = settings.CompressRootName;` 拿到的就是空串；
+- 执行期 `ArchiveRootPolicy.ResolveWrapName` 的空串分支 `if (string.IsNullOrEmpty(raw)) return GetWrapName(null, fallbackArchivePath);` 回落到「压缩包文件名去扩展名」；
+- 新默认只对 `CreateWithDefaults()`（全新安装）生效。当时的细节文档自己写了「本机已有的 `"CompressRootName": ""` 不会被覆盖，新默认只对全新安装生效」，等于默认接受了「文字说 A、实际按 B」。
+
+**修法（一次性按版本号迁移）**
+
+`AppSettings` 新增 `CompressRootNameDefaultsVersion`（0 = 0.5.8 之前写盘，1 = 已对齐），`ApplyMigrations` 里调 `MigrateCompressRootNameDefaults`：
+
+```csharp
+internal static void MigrateCompressRootNameDefaults(AppSettings settings)
+{
+    if (settings.CompressRootNameDefaultsVersion >= CurrentCompressRootNameDefaultsVersion)
+        return;
+
+    // 只补「空 / 纯空白」：用户填过任何内容（字面名或别的模板）都原样保留
+    if (string.IsNullOrWhiteSpace(settings.CompressRootName))
+        settings.CompressRootName = "{parent}";
+
+    settings.CompressRootNameDefaultsVersion = CurrentCompressRootNameDefaultsVersion;
+}
+```
+
+**为什么按版本号而不是「看到空串就补」**：「留空 = 用压缩包文件名」是既有合法语义（用户可主动清空）。仅凭 `""` 分不出「旧版遗留」与「用户刻意清空」，凭空串判断会让用户第二次启动时被改回 `{parent}`。版本号随值一起落盘，第二个版本起不再补。
+
+**配套**：出厂快照 `Resources/Defaults/settings.json` 加 `"CompressRootNameDefaultsVersion": 1`；三语 `Settings_Compress_RootName_Hint` 把「出厂默认 {parent}」改成「默认 {parent}」（迁移后旧机也真是 `{parent}`，措辞不再有「出厂 vs 实际」的落差）。
+
+**回归测试**：`tests/MantisZip.UI.Avalonia.Tests/AppSettingsResilienceTests.cs` 五例 —— 旧空串被补、缺键被补、自定义名保留、迁移后主动清空仍生效（断言重载后仍为 `""`）、`CompressRootNameDefaultsVersion = 1` 时幂等。后两例专门钉住「不能靠空串判断」。
+
+**注意**：`edit` 工具会抹掉 UTF-8 BOM，三份 `strings.*.json` 都是带 BOM 的，改完必须按字节核对（`efbbbf` + 全 CRLF）。
 
 **2026-12-04（补充）** — 进度窗完整档「总大小」卡在压缩全程不出现（派生属性漏通知）
 
@@ -5075,6 +5115,29 @@ partial void OnStatsTotalSizeValueChanged(string value) =>
 
 ## 共享层（Core / ShellExt / 构建）
 这些变更影响两项目共用代码，按时间从新到旧排列。
+
+#### v0.5.9 (2026-12-10) 修复：WinZip AES 密码校验写死 offset 0，首个加密条目在目录条目之后时正确密码被判错（issue #98）
+
+  - **起因**：issue #98 报告「加密 ZIP 输入正确密码仍提示密码错误」，报告者的包是 7-Zip 打的。复核他的包字节布局后确认与密码编码（#91）无关——那批缺陷已在 v0.5.8 修完，这里的包用的是纯 ASCII 密码。
+  - **根因**：`src/MantisZip.Core/Utils/ZipEntryAccess.cs` 的 `VerifyAesPassword` 调私有方法 `OpenArchiveFile(archivePath, out dataStart)`，后者内部写死 `ReadDataStart(fs, 0)`。ZIP 规范允许在首个加密条目之前放**未加密的目录条目**（7-Zip 收目录时会写 `folder/`，method=0、flags=0、compsize=0），此时加密条目的 `LocalHeaderOffset != 0`，从 offset 0 读出的「salt」其实是下一个 LFH 的签名 `50 4B 03 04`、verifier 读到 `0000` ⇒ PBKDF2 派生值与包里存的恒不相等，**正确密码 100% 被判错**。实测语料 `folder/sample.txt` 的真实数据区在 95，误读起点是 37，两处派生出的 verifier 分别是 `0e75`（匹配）与 `2bf3`（不匹配）。
+  - **为什么症状极其误导**：解压路径 `OpenAesReadStream` 一直用的是 `ReadDataStart(fs, info.LocalHeaderOffset)`，从来没有这个缺陷。所以用户看到的是「包能打开、条目列得出来、拖去 7-Zip 也能解，只有本应用说密码错」。这也是同一类包在「纯文件、无目录条目」时不复现的原因——那种包第一个条目就在 offset 0，恰好被写死的 0 蒙对。
+  - **影响面**：`VerifyAesPassword` 经 `QuickVerifyPassword` / `QuickVerifyPasswordEx` 扇出到 7 处 UI 与 CLI 调用点（打开包时的 Phase B 校验、会话缓存密码复核、解压窗手动解锁、`PasswordRetryLoop`、CLI `ResolveCliPassword`）——**任一路径遇到这种包都判错**，不是只在打开时错一次。修复后同时覆盖这 7 处，无需改调用方。
+  - **改法**：`VerifyAesPassword` 内改为 `using var fs = File.Open(...); long dataStart = ReadDataStart(fs, info.Value.LocalHeaderOffset);`，删除 `OpenArchiveFile`（全仓唯一调用者就是它，`grep OpenArchiveFile` 归零）；`ReadDataStart` 的 XML 注释补一段 `<para>` 明确「调用方必须传当前条目自己的偏移，不能用 0 代替，因为第一个条目可能是未加密的目录条目」，让下一个人改代码时先看到这条约束。
+  - **为什么顺手删而不保留重载**：`OpenArchiveFile` 的签名把「打开文件」和「定位到 offset 0」绑死，只要它还在，下一次复用就会复制同一个 bug。删掉后 `ReadDataStart` 成为唯一入口且必须显式传偏移，编译器替你记住这条契约。
+  - **语料**：新增 `tests/corpus/winzip-aes/aes-after-folder.zip`（349 B，7-Zip 26.02 用 `7z a -tzip -mem=AES256 -poffset-test aes-after-folder.zip folder` 生成，SHA-256 `9a8642…4791`），布局 = LFH@0 `folder/`（Store、未加密、数据区 37）+ LFH@37 `folder/sample.txt`（AES-256/Deflate、数据区 95），只有一条真实文件。**必须传目录才能造出这个形状**：`7z a ... folder/sample.txt` 只写 1 个条目在 offset 0，MantisZip 自己的压缩路径（只收集文件路径、不写目录条目）同样造不出来，所以这个缺陷一直活到用户从外面拿包进来。README 里记了生成命令、字节布局表与「换 7-Zip 版本需重新核对偏移」的警告。
+  - **回归测试**（`tests/MantisZip.Tests/ZipWinZipAesTests.cs` 新增 3 例）：① `VerifyAesPassword_FirstAesEntryAfterDirectory_ReturnsTrue` 用真实 7-Zip 语料，同时断言错密码仍为 `false`（防「恒返回 true」式假修复）② `OpenReadStream_FirstAesEntryAfterDirectory_DecryptsContent` 解出 `test\n`，把「解压路径本来就对」钉住，避免将来有人把两处逻辑合并成一处又搞错 ③ `VerifyAesPassword_AesEntryAfterDirectory_ReturnsTrue` 用 SharpZipLib 现场造包（先写 `folder/` 再写 AES 条目），做不依赖外部工具的等价覆盖。
+  - **红绿验证**：把修复临时回退成 `ReadDataStart(fs, 0)` 后重跑，①③ 准确转红、② 仍绿，恢复后 21 例全绿；② 在修复前后都绿——这个「没变红」本身就是证据：缺陷只在校验路径，解压路径从未受影响。
+  - **验证**：`-Task build -Target core` 0 警告；`-Task test -Target tests` 通过（23.9s，2 条存量警告）；`--filter FullyQualifiedName~ZipWinZipAesTests` 21 例全过。
+
+#### v0.5.9 (2026-12-10) 修复：损坏的 AES 压缩包被报成「密码错误」（issue #98 同片代码）
+
+  - **起因**：修 issue #98 时顺手看到 `VerifyAesPassword` 末尾的 `catch (InvalidFormatException) { return false; }` ——「读不到 verifier」和「密码不对」在返回值上是同一个 `false`，于是**包坏了也会被报成密码错**。用户于是对着一个永远打不开的包反复重输密码。
+  - **为什么 AES 这一条能安全区分，而 7z 不能**：WinZip AES 条目带 2 字节 verifier，密码对不对是**确定性**判定——读到了 verifier，匹配与否就是结论；读不到（本地头签名缺失 / `0x9901` 扩展字段非法 / 密文长度算不出来），只能是包结构坏了。两者不重叠。7z 与 ZipCrypto 则相反：AES-CBC 下错密码本身就表现为 `data error`，与真损坏同信号，**分不出来**，那部分维持原样并留在 `docs/KNOWN_ISSUES.md` 的 KI-016。
+  - **改法**：`ZipEntryAccess` 新增三态 `enum AesPasswordCheck { Match, Mismatch, ArchiveDamaged }` 与 `CheckAesPassword`；`VerifyAesPassword` 保留为 `CheckAesPassword(...) == Match` 的薄壳（既有 8 处调用方零改动、语义不变）。`PasswordService.QuickVerifyPasswordEx` 先做三态判定，命中 `ArchiveDamaged` 直接返回 `CorruptedOrInvalid`，不再落到「bool 为 false ⇒ 密码错」的死路。
+  - **为什么只改 `QuickVerifyPasswordEx` 而不动 `QuickVerifyPassword`**：后者返回 `bool`，调用方（Phase B 会话密码复核等）只需要「这个密码能不能用」，损坏包最终仍会在后续加载里以真实错误暴露；要改它就得改签名并波及 8 处调用点，收益不抵风险。`QuickVerifyPasswordEx` 才是**面向用户报文案**的那一层，修在这里恰好覆盖全部 12 处「损坏 / 密码错」分支。
+  - **回归测试**：Core 层 `CheckAesPassword_CorruptLocalHeader_ReturnsArchiveDamaged`（SharpZipLib 造包后抹掉加密条目的 LFH 签名，断言正确密码与错密码**都**是 `ArchiveDamaged`）；UI 层 `QuickVerifyPasswordEx_CorruptAesLocalHeader_ReturnsCorruptedOrInvalid`（同样手法走公开入口，断言 `CorruptedOrInvalid`）。两条都先断言完好包是 `Match`/`Mismatch` 再做破坏，避免把「恒返回损坏」当成修好。
+  - **红绿验证**：把三态折回 `Mismatch` 后，Core 用例准确转红（`Expected: ArchiveDamaged / Actual: Mismatch`）；把 `QuickVerifyPasswordEx` 的三态分支摘掉后，UI 用例转红（`Expected: CorruptedOrInvalid / Actual: WrongPassword`）。恢复后两个套件全绿。
+  - **验证**：`-Task build -Target core` 与 `-Target avalonia` 均 0 警告；`-Task test -Target tests`、`-Target ui-tests` 全量通过；`-Task check`、`-Task guards`、`-Task i18n` 全绿。
 
 #### v0.5.9 (2026-12-03) 构建：`*.lscache` 停止入库，清掉误提交两年的 IDE 缓存
 

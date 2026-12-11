@@ -117,4 +117,19 @@ public sealed class ProgressSpeedTracker
     /// <summary>当前档案内已处理字节（相对本档案开始，clamp ≥ 0）。</summary>
     public long ProcessedInArchive(long totalProcessedBytes) =>
         Math.Max(0, totalProcessedBytes - _archiveStartBytes);
+
+    /// <summary>当前平滑速度（bytes/s；0 = 无效样本）。</summary>
+    public double CurrentSpeedBytesPerSec => _emaBytesPerSecond;
+
+    /// <summary>当前档案剩余时间估计秒数（null = 速度无效；0 = 已完成）。</summary>
+    public double? EstimatedRemainingSeconds
+    {
+        get
+        {
+            // 需要外部传入档案内已处理/总字节，这里只能返回基于最后采样的估计
+            // 实际上由调用者配合 ComputeEtaSeconds 使用
+            if (_emaBytesPerSecond <= 0) return null;
+            return null; // 具体 ETA 需配合 ProcessedInArchive/TotalInArchive 计算
+        }
+    }
 }

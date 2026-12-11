@@ -1059,7 +1059,7 @@
     "Extract_RootMode_Hint_StripUnavailable": "此壓縮包沒有可剝的頂層目錄（空包、只有目錄項目，或項目散在頂層/多個目錄），「智慧去根」選項已隱藏。",
   "Settings_Compress_RootMode": "包內根目錄",
   "Settings_Compress_RootName": "預設根目錄名",
-  "Settings_Compress_RootName_Hint": "出廠預設 {parent}（單源取上層目錄名，多選取共同上層目錄名）；留空則用壓縮包檔名。可填佔位符 {name} {parent} {date} {datetime} {archive}，非法的模板會在壓縮設定窗裡被攔下。",
+  "Settings_Compress_RootName_Hint": "預設 {parent}（單源取上層目錄名，多選取共同上層目錄名）；留空則用壓縮包檔名。可填佔位符 {name} {parent} {date} {datetime} {archive}，非法的模板會在壓縮設定窗裡被攔下。",
   "Settings_Extract_RootMode": "壓縮包頂層目錄",
   "Settings_SmartExtract": "智慧解壓",
   "Settings_SmartExtract_Desc": "控制工具列、右鍵選單與雙擊關聯裡的「智慧解壓」如何決定落點：智慧加根會在散裝包外面補一層以壓縮包命名的資料夾（單根包保持原樣）；智慧去根會移除壓縮包自帶的唯一頂層資料夾，讓內容直接落到壓縮包所在目錄。",
