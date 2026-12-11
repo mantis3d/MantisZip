@@ -3,9 +3,8 @@
 > 未来待开发功能规划。已实现的功能见 [docs/PROGRESS.md](PROGRESS.md)，技术架构见 [docs/ARCHITECTURE.md](ARCHITECTURE.md)，每项计划的完整设计见 `.omo/plans/`。
 
 **项目状态**: 🟢 开发中  
-**最后更新**: 2026-12-05  
+**最后更新**: 2026-12-11  
 **当前版本**: 0.5.10
-
 
 ---
 
@@ -35,7 +34,6 @@
 - 当前策略是 **「面向公开用户 + 少而稳」**（2026-10-24 确认）：宁可少做，不做半成品；可感知的「丑/慢/点了没反应」优先于功能数量。
 - **已知但这次不修的问题不在这里**：进 [KNOWN_ISSUES.md](KNOWN_ISSUES.md)（规则 21）。本文件只装「要不要做」的决定；说得出方案与工时的才算计划，只是「知道它有问题、现在不动」的进登记簿。
 
-
 ---
 
 ## S 档 —— 本轮必做（✅ 已全部完成，2026-10-28）
@@ -47,7 +45,6 @@
 > S 档所有条目均已落地并归档（见上），本节不再保留待办表格。
 
 > 本轮验收口径（✅ 已达成）：公众能感知到的一件事——**安装完会自己知道有新版本**。（「压缩包内重命名」已于 2026-10-28 移回 A 档，与「暂存区」相邻做；图标归一化、意图-执行接缝于 2026-10-26、预览取数层内存优先于 2026-10-28 完成，随 v0.5.4 验证）
-
 
 ---
 
@@ -97,7 +94,7 @@
 
 ### 阶段 v0.5.7 —— 数据安全收尾与压缩文件名模板（约 20-26h，✅ 已完成）
 
-> **2026-11-11 调整**：v0.5.7 里的「Office 预览切片 3」后移，**并进 v0.5.12 新功能与债务**（与卡片元数据、AXAML 编译绑定同属预览/质量提升类，不挤占拖拽收尾的窗口）；空出的位置换成**压缩文件名模板**（8-10h）。理由：文件名模板直接消解「同日期同名的压缩包互相覆盖」这一日常痛点，且风险面小（Core 纯函数 + 命名收敛在 `CompressPathPlanner`，模板留空时行为逐字节不变）。
+> **2026-11-11 调整**：v0.5.7 里的「Office 预览切片 3」后移，**并进 v0.5.14 新功能与债务**（与卡片元数据、AXAML 编译绑定同属预览/质量提升类，不挤占拖拽收尾的窗口）；空出的位置换成**压缩文件名模板**（8-10h）。理由：文件名模板直接消解「同日期同名的压缩包互相覆盖」这一日常痛点，且风险面小（Core 纯函数 + 命名收敛在 `CompressPathPlanner`，模板留空时行为逐字节不变）。
 
 > **2026-11-04 重排**：原定「Office 预览切片 3 + 卡片元数据 + AXAML 编译绑定」整体后移。依据是判据第 3 条（削减「点了没反应」类失信 bug 优先于增加功能面）：KI-012 是**数据丢失级**——「解压到此处 / 同名目录 / 智能解压」三条路径完全不读冲突设置、恒静默覆盖；它的阻塞条件 `progress-window-conflict-policy` 已于 2026-11-01 定稿、无设计风险，没有理由继续挂在 B 档。卡片元数据（新计划）与编译绑定（只防未来错误）都不该抢在这个窗口前面。
 
@@ -132,7 +129,13 @@
 
 > **2026-12-04 补记**：v0.5.9 归档后，压缩端统计卡暴露出**口径错位**（压缩的产物是包、卡片却在数条目）—— 已另立 [compress-archive-outcome-cards.md](.omo/plans/已完成/compress-archive-outcome-cards.md) 并当日完成（6-8h）。本阶段条目数因此由 1 项变 2 项，工时不变（该计划不计入 v0.5.9 原估算）。
 
-> **2026-11-27 追加**：进度窗「完整」档改底纹进度条（[progress-stats-card-fill.md](.omo/plans/已完成/progress-stats-card-fill.md)）进入本阶段；原「进度条分段着色」**后推到 v0.5.10**（用户：「把 progress-bar-segments.md 这个计划往后推一个版本」）。底纹版在本阶段从 4-4.5h 扩到 **9.5-11.5h** —— 同时把状态面板从 7 行压到 3 行（视图切换两行合一行五档 / 9 张卡压进一行 / 段 2+百分比+时间合并成底部一行）。阶段总工时 29-42h → **约 35.5-49.5h**。
+> **2026-11-27 追加**：进度窗「完整」档改底纹进度条（[progress-stats-card-fill.md](.omo/plans/已完成/progress-stats-card-fill.md)）进入本阶段；原「进度条分段着色」**后推到 v0.5.12**（用户：「把 progress-bar-segments.md 这个计划往后推一个版本」）。底纹版在本阶段从 4-4.5h 扩到 **9.5-11.5h** —— 同时把状态面板从 7 行压到 3 行（视图切换两行合一行五档 / 9 张卡压进一行 / 段 2+百分比+时间合并成底部一行）。阶段总工时 29-42h → **约 35.5-49.5h**。
+
+> **2026-11-27 二次追加**：底纹计划又扩一件 —— **列表档的统计卡行改成「可点统计卡」做过滤**（用户：「列表模式的列表可以选择过滤，比如切换到只显示"出错"的文件」→ 讨论后确认过滤器与统计卡行功能重叠，合并成同一行）。五张卡：已完成 / 跳过 / 出错 / 已覆盖 / 全部，尺寸与完整档十张卡完全一致（切档不跳），点卡即过滤列表、再点回「全部」。数据侧只需补「已完成」的计数与字节（跳过 / 出错 / 已覆盖已有累加器）。底纹版工时由 9.5-11.5h 扩到 **17-20.5h**（底纹 4-4.5h + 紧凑化 5.5-7h + 列表档 6.5-8h）。阶段总工时 35.5-49.5h → **约 43-58.5h**。
+> **2026-11-28 三次追加**：「冲突时:」下拉从信息区首行搬到**视图切换行右端**（用户：「我看"文件冲突处理"那个自己占一行，有点儿浪费了，能不能合并到别的行？我个人觉得跟"视图切换"同一行」）—— 信息区再省一行，「状态面板 3 行」的目标在完整档实际变成「视图行（含冲突下拉）+ 卡片行 + 底部合并行」。布局必须 `ColumnDefinitions="*,Auto,*"` 等分三列（`Auto,*,Auto` 会让五档居中基准随右侧宽度漂，原型实测偏 60px）；500 宽实测一行放得下（402px / 可用 468px）。底纹版工时 17-20.5h → **17.5-21.5h**；阶段总工时 43-58.5h → **约 43.5-59.5h**。
+>
+> **2026-11-28 五次追加（按批次拆解，形态零变更）**：[progress-stats-card-fill.md](.omo/plans/已完成/progress-stats-card-fill.md) 的 18 个任务切成 **3 个可交付批次 + 1 次全量取证**，每个批次独立验证、独立提交、可独立回退 —— 批 1「完整档视觉改造」T10→T16→T5→T3→T1→T2（含临时隐藏总条）→T8a ≈ 10-12h；批 2「五档统一」T6→T14→T15→T7→T4→T8b ≈ 11-13h；批 3「列表过滤与窄窗」T11→T12→T13→T17→T18 ≈ 13-15h；收尾 T9 真机全量取证 2-3h。**码时不变（约 24-31h）**，按批次的实际工期 **36-43h**（多两次真机目视 + 两份文档 + 两个提交）。分批的结构性理由是**文件冲突**：18 个任务里 13 个要改 `ProgressWindow.axaml`（1441 行），其中 6 个挤在卡片区 `711-1002` 这 290 行；一次性做完时真机出问题无法定位是转换器、绑定还是模板抽取引入的。**subagent 并行只能覆盖 T1 + T8a + T18 三个新文件任务**（省约 3h = 总工时 10%），其余 14 个任务共享同一文件系统、并行会静默覆盖。阶段总工时口径：码时 **约 50-69h**，实际按 **约 62-81h** 报（其余计划按同样系数）。
+> **2026-11-28 四次追加（形态定稿）**：底纹从「完整档的装饰」升级为**这个窗口唯一的进度载体** —— 用户：「对于没有卡片的"标准"和"精简"等，也放卡片，把"已处理 742 总大小 41.76 MB"那些信息放到卡片里，也统一成底纹进度条」。连带四件事：①**轻量三档也放卡片行**（极简 3 张 = 进度/已用/剩余；标准 8 张 + 已处理/总数量/总大小/速度/并行；详细 9 张，并行换跳过/出错），百分比与时间从底部行搬进卡片，轻量档**底部合并行整条消失**；②**独立总进度条整块删除**（不再「完整档隐藏、其他档保留」）；③**完整档 13 张卡统一三行**（标题/数量/大小，分子=文件数、分母=大小），新增「压缩前」卡让 `#76` 退化为显示/隐藏；④**列表档 8 张混排一行**（5 可点 + 1px 竖线 + 3 只读：扫描/已压缩/仅存储），过滤卡不再孤零零一张行。窄窗（500）改为**卡片按可用宽平分**（每张约 54px，不折行）。底纹版工时 17.5-21.5h → **24-31h**；阶段总工时 43.5-59.5h → **约 50-69h**。
 
 | 功能 | 设计文档 | 难度 | 工时 | 说明 |
 |---|---|:--:|:--:|---|
@@ -166,13 +169,41 @@
 >
 > **明确不做**（输入控件部分）：输入控件配色的设置项或主题预设、`ThemeButtonBg`/`ThemeBorder`/强调色改动、「禁用态整块隐藏」改造、`App.axaml` 样式组织重构。
 
-### 阶段 v0.5.11 —— 网页类内容预览：HTML 兄弟资源 / MHT / CHM（约 15-24h）
+### 阶段 v0.5.11 —— 拖出给第三方文件管理器：标准虚拟文件 + 悬停切换区（约 41-64h）
+
+> **2026-12-08 插队立项**：来自 [issue #97](https://github.com/mantis3d/MantisZip/issues/97)（OneCommander 双栏收不到拖出的文件）。判据第 3 条命中——「拖过去松手 → 光标变禁止 → 什么都不发生」是点了没反应级的失信 bug，而根因在同日探针实测中确证：今天的 `IDataObject` 只提供一条**私有字符串格式**（压缩包路径），Explorer / 桌面能收是因为它们看到私有格式后由**我们自己的覆盖层**拦截、由我们自己解压；认标准虚拟文件格式的第三方管理器于是什么都不做。
+>
+> **实测取证（2026-12-08，本机 Win10 22H2）**：只给纯虚拟文件（无 `CF_HDROP`）→ Explorer 与 Total Commander 都 `COPY(1)`，3 个文件字节一致；只给今天的私有格式 → 两者都 `NONE(0)`、0 个。修饰键（同一虚拟文件、同一落点）：不按 = `COPY(1)`、Ctrl = `COPY(1)` 可用、Shift = `MOVE(2)`（语义是移动，不采用）、**Alt = `NONE(0)` 不可用** —— Alt+拖拽被 Windows 占用为「创建快捷方式」，Explorer 在 Alt 下**根本不请求** `FileGroupDescriptorW` / `FileContents`。
+>
+> **2026-12-09 切换方式改判**：修饰键方案（Ctrl / 空格 / Tab / Alt / 右键 / 中键 / Fn）逐条排查后**全部排除**，改为 **悬停切换区**：拖拽中光标移回主窗口，覆层出两个矩形（`由 MantisZip 解压` / `交给目标程序`），滑进哪个停 150ms 就切到哪个，滑出去继续拖。默认仍是**我们自己解压**（与今天完全一致），不回去就感受不到变化。决定性理由：悬停区是唯一同时做到「不依赖键盘焦点、不需新 P/Invoke、带可见反馈」的方案 —— 修饰键无「边沿」语义且 `QueryContinueDrag` 由鼠标移动驱动（鼠标静止时不回调），右键/中键与 OLE 取消语义冲突（`CustomOleDragDrop.cs:170-177` 正靠它们实现取消）。**已用三轮真机探针验证**（机制 / 绘制成本 / 定时器粒度，见设计文档 §1.5），其中一条推翻原假设：切换区**不能**挂整窗覆层（1440p 整窗 25ms/帧 vs 独立小窗 1ms/帧）。
+>
+> **2026-12-08 排期变更**：本阶段占 **v0.5.11**（用户拍板「单独一阶段，不与 v0.5.10 的 Task 7 一次做完」）；网页预览顺延 **v0.5.12**、压缩任务队列顺延 **v0.5.13**、新功能与债务顺延 **v0.5.14**。排在 v0.5.10 之后，因为蓝区依赖 v0.5.10 的 Task 7 先把覆层形态定下来（两者都改 `OverlayController` 与拖拽决策点，顺序反了要返工重画）。
+>
+> **2026-12-11 并入 alpha 后重编号**：alpha 侧已把 v0.5.9 收窄为「进度窗」（2026-12-01 完成）、v0.5.10 定为「输入控件 + 拖拽收尾 + 碎片清仓」。本阶段自 v0.5.10 **顺延为 v0.5.11**，其后网页预览 → v0.5.12、压缩任务队列 → v0.5.13、新功能与债务 → v0.5.14。阶段内容、工时、与 v0.5.10 拖拽收尾的串行关系均不变。
+>
+> **2026-12-09 串行理由定稿**：两个阶段**不能并行、也不能换序**，争的是同一处代码的同一个决定（不是排期）。三条硬争用点：①同一个渲染路径 —— `OverlayController.cs:315` `OverlayRender` 今天把整段文字一次性画两遍，Task 7 要改成逐行画 + 逐行设色，蓝区是加在这套行渲染器上的分支；②同一个松手契约 —— `DragDropService.cs:44-47` `ExecuteAfterDropAsync` 一边加「哪套参数」、一边改成收 `(releaseDirectory, releaseStatus)`，同时改等于塞两个互不相干的东西进去；③同一可见性语义 —— Task 8.4 写死「认不出落点覆层仍在、『打开解压窗口…』是唯一可选格、不许静默丢弃」，任何「认不出就藏覆层」的写法都与它相反。**开工判据**：`OverlayRender` 已逐行化 + 条带四格真机可用 + `ExecuteAfterDropAsync` 能收参数 + 中性态不静默丢弃四条都满足（§4.5.4）。**另一条约束**：悬停切换区只对「我们解压」生效，「交给目标」固定用设置默认结构（`ExtractPreserveFullPath` / `ExtractRootMode`）—— 描述符被接收端取走后即被缓存，之后再切结构会造成「路径与内容错配」或 `lindex` 越界（验收 #31/#32）。
+>
+> **⚠️ 开工前必须确认的一件事（规则 2）**：分支——本阶段改 `MantisZip.Core/Utils/ArchiveEntryExtractor.cs` 与 UI 拖拽链路，建议整体走 `alpha`（与 v0.5.10 同分支，避免跨 `beta`/`alpha`）。
+
+| 功能 | 设计文档 | 难度 | 工时 | 说明 |
+|---|---|:--:|:--:|---|
+| ① 标准虚拟文件格式（`FileGroupDescriptorW` + `FileContents`） | [drag-out-virtual-files.md](.omo/plans/未开始/drag-out-virtual-files.md) | 🔴高 | 15-23h | 同一个 `IDataObject` 额外提供文件组描述符与按 `lindex` 逐个供流的虚拟文件，目标程序把这次拖拽当成**真实文件拖拽**自己写盘，源端**不落临时文件**。Core 新增「解码进调用方 Stream」；≤64 MB 走 `TYMED_HGLOBAL`，更大走 `TYMED_ISTREAM`。**四个探针坑必须写成回归测试**：`tymed` / `dwAspect` 是位掩码（Explorer 传 `tymed=13` / `dwAspect=3`，按等号判断会回成「文件收下但内容空」）、自定义 `IStream` 易被读成全 0、`IStream` vtable 索引 `Read=3` / `Write=4`。**条目数按预算分档**（≤2000 全量、≤20000 限流 32、>20000 降级并写明原因），`FILEDESCRIPTORW` = 592 字节。先只 ZIP / 7z。清单 1-3 |
+| ② 悬停切换区（独立小窗） | 同上 §4.5.1 | 🔴高 | 6-9h | `DragModeZoneOverlay` 独立小分层窗 + 30ms 轮询；**首帧只记基线**（起拖点必然在区内，否则一按就误切换）、**进入边沿**、**150ms 停留阈值**、75ms 预告高亮；颜色与文案在拖拽开始时从主题 / 本地化**快照**（GDI 拿不到 `DynamicResource`）；DPI 只换算一次。常显、主窗口水平居中靠上；**起拖时预判格式并把「交给目标」置灰 + 写原因**（不阻止起拖，§4.5.3）。清单 12-13 |
+| ③ 覆盖层蓝区（目标自己执行） | 同上 §4.6 / §4.6.1 | 🟡中 | 5-7h | 整窗一层**淡蓝叠层**（`ThemeAccent` alpha **0.20**）+ 一行说明，与既有金 / 绿 / 红三色区分。**文字用主题前景色，不用白字**（叠层后白字仅约 1.2:1；实测浅色 15.04/4.96、深色 10.33/4.79 均过 AA）。**触发条件是「档位 == 交给目标」且 `dwEffect != NONE`**，不能只看 `dwEffect`（Explorer 悬停时也报 `COPY`，会误显示成蓝区）。拒收/降级走**覆层原因行 + 状态栏 10 秒复述**，不弹窗。清单 7 |
+| ④ 交付进度窗 + 设置项 + 三语文案 + 文档 | 同上 §4.4 / §4.7 | 🟡中 | 8-13h | 交付进度（区间并集计数、按需开窗、暂停/取消、**30 秒空闲回收且不报成功**）；设置项 `DragOutUnrecognizedTarget`（认不出落点：交给目标 / 回退到选择目录，默认交给目标）同一次提交内接线（规则 23）；三语文案含降级原因。清单 8-11 |
+| ⑤ 决策点接缝 + Ctrl 加速器 | 同上 §4.5 / §4.5.2 | 🟡中 | 7-12h | `CustomDropSource` 加 `sourceHandlesRelease` 回调、`EnumFormatEtc` 扩成三条并按 `Available` 裁剪、`GiveFeedback` 透 `dwEffect`；`ExecuteAfterDropAsync` 改收 `(releaseDirectory, releaseStatus)` 删掉内部二次检测；`_dragCancelled` / `_targetTookOver` 分离。Ctrl 语义定死为「临时覆盖」（`实际档位 = Ctrl按下 ? 交给目标 : 悬停档位`），从拖拽**进行中**的帧读 `grfKeyState & MK_CONTROL`（松手那帧只带 `0x0020`）。清单 4-6 |
+
+> **v0.5.11 验收口径**：ZIP 里选 3 个文件拖到 **OneCommander 右栏**与 **Total Commander** 都直接落入、不弹选择器、SHA-256 与源一致；拖到 Explorer / 桌面且**不动切换区**时与今天完全一致（我们自己解压、落点正确、**无蓝区**）；滑进「交给目标程序」停 150ms 后出蓝区、松手由 Explorer 自己写文件；**从文件列表起拖的第一帧不产生任何切换**；快速划过切换区不切换；150% / 200% 缩放下高亮区与光标严丝合缝；深色主题下切换区不是白块；认不出的窗口按设置项分别走「交给目标」与「解压设置窗」两条路；无密码的加密包**不出现写了一半的坏文件**（表示阶段就退回私有格式）；7z 固实包多选串行交付、暂停/恢复有效；拖拽途中 Esc 不落盘且不显示进度窗；目标收到数据后不再回来读时窗口 30 秒自行关闭且**不报成功**。
+>
+> **明确不做**：临时落盘再走 `CF_HDROP` 的退路、RAR / tar / gz 的虚拟文件（走「回退到选择目录」并给原因）、第三方程序的私有接口适配、虚拟文件的写入侧（我们是只读源）、改 v0.5.10 的主从式参数条带（那是「我们执行」那一半）、改整窗覆层的刷新率（它 1440p 上 25ms/帧是既有状况，本阶段不动）。
+
+### 阶段 v0.5.12 —— 网页类内容预览：HTML 兄弟资源 / MHT / CHM（约 15-24h）
 
 > **2026-11-12 插队立项**：来自 issue #79（`.HTM 及 .MHT 及 .CHM 预览`）。判据第 3 条命中——`HTML 预览丢图丢样式` 是**点了没反应级**的失信 bug（用户看到的是一张没有样式、没有截图的裸网页），而 `.mht` / `.chm` 两个格式的可行性已用样本实测确认（详见设计文档 §1.2–1.3）。
 >
-> **2026-11-27 排期变更**：本阶段从「（待定版本号）」升为 **v0.5.10**（用户指令）；原 v0.5.10 压缩任务队列顺延为 **v0.5.11**，原 v0.5.11 新功能与债务顺延为 **v0.5.12**。排在 v0.5.9（拖拽收尾）之后，因为 issue #79 的「丢图丢样式」是点了没反应级的失信 bug，而队列没有外部用户阻塞。
+> **2026-11-27 排期变更**：本阶段从「（待定版本号）」升为 **v0.5.10**（用户指令）；原 v0.5.10 压缩任务队列顺延为 **v0.5.11**，原 v0.5.11 新功能与债务顺延为 **v0.5.12**。排在 v0.5.10（拖拽收尾）之后，因为 issue #79 的「丢图丢样式」是点了没反应级的失信 bug，而队列没有外部用户阻塞。
 >
-> **2026-11-27 追加**：`progress-bar-segments.md`（进度条分段着色，3-4h）从 v0.5.9 **后推一个版本到本阶段**（用户指令）。阶段总工时 12-20h → **约 15-24h**。
+> **2026-11-27 追加**：`progress-bar-segments.md`（进度条分段着色，3-4h）从 v0.5.10 **后推一个版本到本阶段**（用户指令）。阶段总工时 12-20h → **约 15-24h**。
 >
 > **2026-12-03 顺移**：本阶段由 v0.5.10 顺移为 **v0.5.11**、压缩任务队列顺移为 **v0.5.12**、新功能与债务顺移为 **v0.5.13**（v0.5.9 收窄为「进度窗」后整段后推一位），各阶段内容与工时不变。
 >
@@ -183,13 +214,13 @@
 | ① HTML 兄弟资源打包（修「丢图丢样式」） | [html-mht-chm-preview.md](.omo/plans/未开始/html-mht-chm-preview.md) | 🟡中 | 6-9h | 新增 `PreviewAssetBundler`：用 HtmlAgilityPack 收集被引用的相对路径资源，经 `ExtractEntriesAsync` + `outputPathOverrides` **按原相对结构**解压到临时 bundle 目录，再**剥掉 `crossorigin` / `integrity`**后导航。两个根因缺一不可（只解单条目 + `crossorigin` 在 `file://` 下被 CORS 拒）。顺带修 `MaxTextPreviewBytes`(1MB) 误判闸门 → `MaxPreviewFileSize`。样本实测：12.6 MB 整包 → 只解被引用的 6.69 MB |
 | ② `.mht` / `.mhtml` 预览 | 同上 §3.2 | 🟢低 | 2-3h | 新增 `FileFormat.Mht` / `PreviewType.Mht`；落盘**保留 `.mht` 后缀**后 `file://` 直导航；**绝不注入 CSP meta**（会破坏 multipart 结构）。样本 9.5 MB 整页正常。天花板已登 **KI-023**（Chromium MHTML 限制，不承诺第三方旧 MHT） |
 | ③ `.chm` 当只读容器打开 | 同上 §3.3 | 🟡中 | 4-8h | `ArchiveFormat` 加 `Chm` + `SevenZipEngine.CanHandle` 认它（`CanAdd`/`CanDelete` 保持只认 SevenZip ⇒ 天然只读）；`ArchiveExtensionCatalog` 加一行自动带动设置页/关联/对话框筛选；`ITSF` 魔数 + `.chm` 扩展名；过滤 `#`/`$` 开头的系统条目。仓库自带 `7z.dll` 26.00 实测可读（296 条目 405 ms），零新依赖；7z.dll 不支持时给明确提示 |
-| 进度条分段着色 | [progress-bar-segments.md](.omo/plans/未开始/progress-bar-segments.md) | 🟡中 | 3-4h | **2026-11-27 从 v0.5.9 后推至此**（用户：「把 progress-bar-segments.md 这个计划往后推一个版本」）。按批处理项状态着色（红=失败 / 绿=成功 / 青=跳过 / 蓝=进行中），新建 `Controls/SegmentProgressBar.cs`，动态预算制缝隙 `gap = min(2px, 宽 × 0.15 / (N-1))`。**落点是独立总进度条**（`:1190-1195`），与上一阶段底纹版互不冲突（底纹只在「完整」档、分段条服务其他三档）；原依赖 `parallel-compress-plan-d` 的布局前提，D 仍在 B 档 ⇒ 先做「按当前布局着色」的兼容版 |
+| 进度条分段着色 | [progress-bar-segments.md](.omo/plans/未开始/progress-bar-segments.md) | 🟡中 | 3-4h | **2026-11-27 从 v0.5.10 后推至此**（用户：「把 progress-bar-segments.md 这个计划往后推一个版本」）。按批处理项状态着色（红=失败 / 绿=成功 / 青=跳过 / 蓝=进行中），新建 `Controls/SegmentProgressBar.cs`，动态预算制缝隙 `gap = min(2px, 宽 × 0.15 / (N-1))`。**落点是独立总进度条**（`:1190-1195`），与上一阶段底纹版互不冲突（底纹只在「完整」档、分段条服务其他三档）；原依赖 `parallel-compress-plan-d` 的布局前提，D 仍在 B 档 ⇒ 先做「按当前布局着色」的兼容版 |
 
-> **v0.5.11 验收口径**：压缩包里选中 `.htm` → 页面带样式、GIF 能看、徽章能显示；选中 `.mht` → 整页渲染；选中 `.chm` → 像压缩包一样打开、条目树干净、可整包解压、不能加/删条目；进度条按批处理项状态分段着色（成功绿 / 失败红 / 跳过青 / 进行中蓝），失败一批时能一眼看出哪些红了；以上遇到「7z.dll 不支持 / MHTML 白屏 / 段数过多缝隙消失」都只是**给出原因**，不崩、不静默。
+> **v0.5.12 验收口径**：压缩包里选中 `.htm` → 页面带样式、GIF 能看、徽章能显示；选中 `.mht` → 整页渲染；选中 `.chm` → 像压缩包一样打开、条目树干净、可整包解压、不能加/删条目；进度条按批处理项状态分段着色（成功绿 / 失败红 / 跳过青 / 进行中蓝），失败一批时能一眼看出哪些红了；以上遇到「7z.dll 不支持 / MHTML 白屏 / 段数过多缝隙消失」都只是**给出原因**，不崩、不静默。
 >
 > **明确不做**：CHM 阅读器（首页 + TOC 侧栏，D 档单独立项）、新增 HTML 安全开关（沿用现有 `AllowJavaScript` / `AllowExternalResources`）、`WebResourceRequested` 网络层拦截。
 
-### 阶段 v0.5.12 —— 压缩任务队列（P0–P2，约 18-26h，维持原计划）
+### 阶段 v0.5.13 —— 压缩任务队列（P0–P2，约 18-26h，维持原计划）
 
 > TeraCopy 式串行队列：多选/批量压缩不再并发弹多个进度窗，而是一条队列逐个跑；单任务失败不中断整批，失败行显示原因、可单独重试。
 > **只做单进程队列**（GUI 内触发）。跨进程并入同一队列（CLI / 资源管理器右键）属 P3，与「引擎移出 UI 线程」同批，留在 B 档。
@@ -200,11 +231,11 @@
 | P1 队列窗 | 同上 | 🟡中 | 8-12h | 常驻 `Views/JobQueueWindow.axaml` + `ViewModels/JobQueueViewModel.cs`：任务列表（输出名 / 源数量 / 状态 / 进度 / 取消）+ 底部「暂停全部 / 取消全部 / 清除已完成」。**新窗口必须一开始就 `x:CompileBindings="True"` + `x:DataType`**，并纳入 `-Task guards` 第 9 条 `compilebindings` |
 | P2 失败隔离与弹窗归属 | 同上 | 🟡中 | 6-8h | 失败行显示原因 +「重试」（复制 job 重新入队）；冲突 / 密码弹窗 owner 从 `ProgressWindow.CurrentVisible` 静态单例改为会话级引用 |
 
-> **v0.5.12 验收口径**：多选 3 个源压缩只出现**一条**队列、进度窗标题显示「第 N/M 个任务」；单任务失败时整批继续，队列窗对应行标红并给出原因、可单独重试；压缩入口点「确定」后立即返回，按钮不再等整轮跑完。进度紧就把 P2 裁成「只显示失败原因、不做重试」（约 4h，总 16-22h）。
+> **v0.5.13 验收口径**：多选 3 个源压缩只出现**一条**队列、进度窗标题显示「第 N/M 个任务」；单任务失败时整批继续，队列窗对应行标红并给出原因、可单独重试；压缩入口点「确定」后立即返回，按钮不再等整轮跑完。进度紧就把 P2 裁成「只显示失败原因、不做重试」（约 4h，总 16-22h）。
 
-### 阶段 v0.5.13 —— 新功能与债务（约 22-30h，滚动，未排具体日期）
+### 阶段 v0.5.14 —— 新功能与债务（约 22-30h，滚动，未排具体日期）
 
-> **2026-11-04 移入**：卡片元数据与 AXAML 编译绑定原先排在 v0.5.7，随「风险优先」重排整体后移。v0.5.12 的队列窗会强制开编译绑定，存量迁移可以慢慢来，不阻塞发布。**2026-11-11 追加**：Office 预览切片 3 也从 v0.5.7 后移进本阶段。
+> **2026-11-04 移入**：卡片元数据与 AXAML 编译绑定原先排在 v0.5.7，随「风险优先」重排整体后移。v0.5.13 的队列窗会强制开编译绑定，存量迁移可以慢慢来，不阻塞发布。**2026-11-11 追加**：Office 预览切片 3 也从 v0.5.7 后移进本阶段。
 
 | 功能 | 设计文档 | 难度 | 工时 | 说明 |
 |---|---|:--:|:--:|---|
@@ -212,22 +243,24 @@
 | 卡片元数据（全卡头部窗口 + 小文件整条兜底） | [card-metadata-head-window.md](.omo/plans/未开始/card-metadata-head-window.md) | 🟡中 | 12-16h | 平铺 / 内容布局里**所有**候选卡显示 2–3 行格式元数据（音频 / 视频 / 字体 / 可执行 / PDF / Office / BT 种子 / SQLite / ISO）；取数改成「读条目头部 256 KB → 解析」，小文件（≤2 MB）整条兜底、视频尾段（≤10 MB）补 moov；6 组开关在「设置 → 外观 → 缩略图」第 4 张卡片 |
 | AXAML 编译期绑定（渐进式开启 `x:CompileBindings`） | [axaml-compiled-bindings.md](.omo/plans/未开始/axaml-compiled-bindings.md) | 🟡中 | 10-14h | 2026-11-26 实测：`src/` 下 55 个 `.axaml`，**0 个**开 `x:CompileBindings="True"`（38 个文件显式写 `False`），13 个有 `x:DataType`；`compilebindings` 守卫**尚未建**（现有 12 条守卫里没有它）。渐进三批推进 + 新守卫（只约束新增与已迁移文件） |
 | 缩略图/图标缓存与列表惰性分批（v0.5.6 缩略图功能性能债） | [thumbnail-list-cache-virtualization.md](.omo/plans/未开始/thumbnail-list-cache-virtualization.md) | 🟢低 | Phase 1 **2-3天** | 2026-11-06 立项（`file-list-thumbnails` 实施记录里三条已知改进口子）：①缩略图缓存跨包/跨目录共享（构造参数已具备，切包丢缓存）②ICO 列表图标 LRU 缓存（筛选每敲一字重读最多 20 个 ico）③平铺/内容布局分批惰性铺条（每批 200、滚动到底追加），作为无虚拟化的缓解；Phase 2 真虚拟化面板（自写 VirtualizingPanel）留档，待 Phase 1 QA 后由用户单独决策，未明确决策不得开工。**暂缓**：被下条 UX 修复先做 |
-| 预览「显示内容」开关 | [preview-show-content-toggle.md](.omo/plans/未开始/preview-show-content-toggle.md) | 🟢低 | 2-3h | **v0.5.13 尾部缓冲**（进度紧就退回 B 档）：预览面板顶部加一个「显示内容」开关，让用户能在大文件预览卡顿时临时关掉内容区只看元数据 |
-| 提取日志与解压「后悔药」 | [extract-journal-undo.md](.omo/plans/未开始/extract-journal-undo.md) | 🟡中 | 3-4h | **v0.5.13 尾部缓冲**（进度紧就退回 B 档）：记录每次解压的落点与覆盖情况，支持事后按记录撤销一批刚解压出来的文件 |
+| 预览「显示内容」开关 | [preview-show-content-toggle.md](.omo/plans/未开始/preview-show-content-toggle.md) | 🟢低 | 2-3h | **v0.5.14 尾部缓冲**（进度紧就退回 B 档）：预览面板顶部加一个「显示内容」开关，让用户能在大文件预览卡顿时临时关掉内容区只看元数据 |
+| 提取日志与解压「后悔药」 | [extract-journal-undo.md](.omo/plans/未开始/extract-journal-undo.md) | 🟡中 | 3-4h | **v0.5.14 尾部缓冲**（进度紧就退回 B 档）：记录每次解压的落点与覆盖情况，支持事后按记录撤销一批刚解压出来的文件 |
 
-> 剩余 2 项（上两行）为 v0.5.13 尾部缓冲：进度紧就退回 B 档。原在此列的「压缩文件名模板」已于 2026-11-11 升入 v0.5.7。
+> 剩余 2 项（上两行）为 v0.5.14 尾部缓冲：进度紧就退回 B 档。原在此列的「压缩文件名模板」已于 2026-11-11 升入 v0.5.7。
+
+> **2026-12-04 并入 v0.5.10**：原「### 阶段（待定版本号）—— 输入控件可编辑态视觉区分」整节已并入「### 阶段 v0.5.10」作阶段首项（issue #86），原小节删除。
 
 ---
 
 ## B 档 —— 有价值，排队（不排期）
 
-> **2026-11-04 调整**：③冲突策略（含 KI-012 修复）因是数据丢失级失信 bug，升入 **v0.5.7**；④卡片元数据与 AXAML 编译绑定从 v0.5.7 后移到 **v0.5.13**。
+> **2026-11-04 调整**：③冲突策略（含 KI-012 修复）因是数据丢失级失信 bug，升入 **v0.5.7**；④卡片元数据与 AXAML 编译绑定从 v0.5.7 后移到 **v0.5.14**。
 > 
 > **2026-10-29 用户调研后调整**：①**降级进本档**：压缩包内重命名、编辑操作序列（暂存区）、自包含体积优化——前两项是引擎级改造（每天用得少、但复写整包的回归风险大），暂不占发布窗口；体积优化与现有依赖（SkiaSharp / ImageSharp / OpenXml / Sqlite / PdfPig / WebView）矛盾，收益被高估。②**升入 A 档**：文件列表缩略图、文件选择器内嵌、骨架态进度计数器（见上方各阶段表）。③接缝（规则 20）已完成，内嵌选择器不再需要等它。
 
 | 功能 | 设计文档 | 难度 | 工时 | 说明 |
 |---|---|:--:|:--:|---|
-| 压缩任务队列 · P3 跨进程 + P4 持久化 | [compress-job-queue.md](.omo/plans/未开始/compress-job-queue.md) | 🔴高 | 28-40h | 2026-10-30 拆分：P0–P2（单进程串行队列 + 队列窗 + 失败隔离）已排入 v0.5.12；本行只剩 P3（GUI 单实例互斥 + 队列管道协议 + 引擎移出 UI 线程，与「真暂停」同批）与 P4（队列持久化 / 拖拽重排 / 压缩后校验） |
+| 压缩任务队列 · P3 跨进程 + P4 持久化 | [compress-job-queue.md](.omo/plans/未开始/compress-job-queue.md) | 🔴高 | 28-40h | 2026-10-30 拆分：P0–P2（单进程串行队列 + 队列窗 + 失败隔离）已排入 v0.5.13；本行只剩 P3（GUI 单实例互斥 + 队列管道协议 + 引擎移出 UI 线程，与「真暂停」同批）与 P4（队列持久化 / 拖拽重排 / 压缩后校验） |
 | 压缩包内重命名条目（引擎级，零重压缩） | [archive-rename-entry.md](.omo/plans/未开始/archive-rename-entry.md) | 🟡中 | **8-10h** | 2026-10-28 从 S 档移回 A 档，2026-10-29 降 B 档。ZIP 走 copy-mode **只改名字字节、压缩数据原样搬运**，7z 走 `ModifyArchive` 就地删 + 单条追加，tar.gz 明确不支持。它是「暂存区」的地基，将来与暂存区**同批做** |
 | 压缩包编辑操作序列（暂存区 + 批量提交，含 P2/P3 增强） | [archive-edit-operation-sequence.md](.omo/plans/未开始/archive-edit-operation-sequence.md) | 🟡中 | P1 **12-16h**；P2/P3 **8-12h** | 删除/重命名先入内存队列，列表立刻反映（虚拟视图），点「应用」或关窗时**一次性**提交：ZIP 一次 `RewriteAsync`、7z 一次 `ModifyArchive` + 追加（现状每编辑一次就整包重写）。P2/P3 = 拖拽移动/移动到…、队列级 undo/redo、提交目标改为「另存为新包」。**硬依赖上面的重命名提供 rewriter rename 通道** |
 | 自包含体积优化（第一步） | [selfcontained-size-optimization.md](.omo/plans/未开始/selfcontained-size-optimization.md) | 🟡中 | 4-6h | 目标已改写：原「降至 20–25MB」与现有依赖矛盾，激进修剪会打穿预览。第一步只做测量基线 + 验证保守修剪可行性，目标区间 60–90MB。若确认只发 SelfContained 包，优先级上调 |
@@ -245,7 +278,6 @@
 | Winget 发布 | [winget-publishing.md](.omo/plans/未开始/winget-publishing.md) | 🟢低 | 1-2h | 发布到 Windows Package Manager 社区仓库；首次手动提交后 CI 自动化。公开用户的分发入口，1-2h 的性价比极高。**2026-11-26 从历史恢复**：2026-11 那次「A 档改为按版本阶段交付」的重排（`ef833898`）把它从表里丢了，计划文件本身完好（0/6） |
 | 工具栏图标禁用态（按钮变灰时图标一起变淡） | [toolbar-icon-disabled-state.md](.omo/plans/进行中/toolbar-icon-disabled-state.md) | 🟢低 | 1-2h | 📋 2026-12-03 主体已随 `beta` 落地（`App.axaml` 的 `Button:disabled PathIcon` / `ToggleButton:disabled PathIcon`，Opacity 0.38）。issue #82 第 2 条。**为什么用 Opacity 不用 Foreground**：全仓 256 个 `PathIcon` 里有 226 个内联了 Foreground（LocalValue 压过 Style setter），且 `icon-theme-infra` 的彩色描线图标会被统一前景色涂平。剩：实机 GUI 验收 + 图标包落地后回归
 
-
 ---
 
 ## 进行中 —— 3 条计划（1 条已排入 v0.5.10，2 条待排 / 已在做）
@@ -256,7 +288,7 @@
 | 功能 | 设计文档 | 已做 | 剩余 | 我的建议 |
 |---|---|---|---|---|
 | 拖拽直接解压 · 视觉层收尾 | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 主体 Task 1–6 ✅（自实现 OLE 拖拽 `CustomOleDragDrop` + `OverlayController` 三色覆盖层 + 落点检测 + 拖拽后统一走 `ExtractFlow`） | **Task 7 视觉层未实施**（`DragPreviewPopup.cs` 现实上不存在且方案已废弃 ⇒ 2026-11-27 改为「主从式多投放区」）+ Task 8 手工验收 | **已排入 v0.5.10（22-30h）**：唯一带「拖了没反应」风险的半成品，优先收尾 |
-| 压缩加速三开关 UI 收敛 + 魔数检测/自适应规则 | [adaptive-compress-ui-convergence.md](.omo/plans/进行中/adaptive-compress-ui-convergence.md) | Phase 1 ✅ / Phase 2 主体 ✅（Task 9-11；SSOT 统一到 `ZipEntryClassifier`、`AdaptiveRuleMatcher.ResolveLevel` 唯一决策入口、仅存储格式并入规则、MT 提示、CLI 开关） | Task 12 本机基准测试 UI、Task 13 组数定标 | **收尾**（1-2h）：不补就是文档里长期留个「P1 完成但没做完」，可搭 v0.5.10 碎片清仓 |
+| 压缩加速三开关 UI 收敛 + 魔数检测/自适应规则 | [adaptive-compress-ui-convergence.md](.omo/plans/进行中/adaptive-compress-ui-convergence.md) | Phase 1 ✅ / Phase 2 主体 ✅（Task 9-11；SSOT 统一到 `ZipEntryClassifier`、`AdaptiveRuleMatcher.ResolveLevel` 唯一决策入口、仅存储格式并入规则、MT 提示、CLI 开关） | Task 12 本机基准测试 UI、Task 13 组数定标 | **收尾**（1-2h）：不补就是文档里长期留个「P1 完成但没做完」，可搭 v0.5.9 碎片清仓 |
 | 新增压缩格式（BZip2/XZ/Zstd/Brotli + 7z.dll 只读） | [new-format-support.md](.omo/plans/进行中/new-format-support.md) | Core 侧 TAR 裸格式 / GZip 单文件压缩 + 文件关联已就绪 | UI 压缩格式下拉未放开；BZip2→XZ→Zstd→Brotli；7z.dll 只读格式 | **只做前半**：UI 下拉放开 + 7z.dll 只读解锁（读取做稳）；BZip2/XZ/Zstd **创建**无限期延后。待排（估 6-8h），不急 |
 
 ---
@@ -277,7 +309,6 @@
 | 扩展预览格式支持（剩余：LNK/DBF/EPUB/字幕/STL + 插件化） | [preview-extended-formats.md](.omo/plans/进行中/preview-extended-formats.md) | 3.5/6 阶段已落地 | 已有预览深度已超出用户预期；Magick.NET / LibVLC 插件化是成本黑洞 | 用户点名要 LNK/EPUB 等具体格式时，只做该格式的最小支持 |
 | 浮动/停靠预览面板（浮动独立窗 + 边缘吸附） | [floating-preview-panel.md](.omo/plans/进行中/floating-preview-panel.md) | 四位置停靠已落地 | 停靠已覆盖 90% 场景，浮动窗是「复杂大于收益」 | 有多屏用户明确要「预览浮到主窗之外」时 |
 | 文本/ZIP 注释回退编码策略 Phase 2（可配置回退代码页） | [text-fallback-encoding-policy.md](.omo/plans/进行中/text-fallback-encoding-policy.md) | Phase 1 已完成 | 现实现覆盖主场景（严格 UTF-8 → GB18030 → 宿主 ANSI） | 有真实用户报告注释乱码时再定 |
-
 
 ---
 
@@ -300,7 +331,7 @@ preview-memory-first（S，已完成 2026-10-28）── 取数层复用 ──�
 
 progress-window-conflict-policy（**v0.5.7**）── Phase 3 接线 ──▶ 修复 KI-012（三条原地解压路径恒静默覆盖）；rar-compression（B 档）的冲突体验同批受益
 
-parallel-compress-plan-d ── 布局前提 ──▶ progress-bar-segments（**已排 v0.5.11**；D 仍在 B 档 ⇒ 先做「按当前布局着色」的兼容版，D 落地后补分段）
+parallel-compress-plan-d ── 布局前提 ──▶ progress-bar-segments（**已排 v0.5.12**；D 仍在 B 档 ⇒ 先做「按当前布局着色」的兼容版，D 落地后补分段）
 filename-template（**v0.5.7 第二项**）── 命名收敛在 CompressPathPlanner ──▶ 预览树 / 三入口 / CLI 共用同一渲染结果（将来 archive-rename-entry 的「另存为」命名可复用）
 
 NuGet 升级（SharpCompress ≥0.49.0）── 联动 ──▶ selfcontained-size-optimization（B 档，TrimmerRootAssembly 需随升级更新）
@@ -312,14 +343,13 @@ NuGet 升级（SharpCompress ≥0.49.0）── 联动 ──▶ selfcontained-s
 - `rar-compression` 为软依赖，进度窗口增强会自动改善其体验。`archive-rename-entry` 已不再依赖进度窗口增强（2026-10-27 重写后只需一次 `RunWithProgress`）。
 - `archive-rename-entry` 与 `archive-edit-operation-sequence` 现同在 B 档：谁先被选中，就顺带把另一方一起排（同批引擎改造，分两次做等于返工两遍）。
 
-
 ---
 
 ## 已归档方案
 
 | 功能 | 设计文档 | 难度 | 工时 | 说明 | 废弃原因 |
 |---|---|:--:|:--:|---|---|
-| VirtualFileDataObject | [virtual-file-data-object.md](.omo/plans/已归档/virtual-file-data-object.md) | 🔴高 | 6-8h | COM 原生 IDataObject 替代 WPF OLE 桥 | 迁移 Avalonia 后不再依赖 WPF OLE 桥，VFDO 无存在必要 |
+| VirtualFileDataObject | [virtual-file-data-object.md](.omo/plans/已归档/virtual-file-data-object.md) | 🔴高 | 6-8h | COM 原生 IDataObject 替代 WPF OLE 桥 | 迁移 Avalonia 后不再依赖 WPF OLE 桥，「替代 WPF 桥」这个立项理由已消失。**2026-12-08 部分回归**：issue #97 需要的虚拟文件能力（`FileGroupDescriptorW` / `FileContents`）以新形态回到 A 档 v0.5.11 的 [drag-out-virtual-files.md](.omo/plans/未开始/drag-out-virtual-files.md) —— 那条只做拖出侧的虚拟文件，不引入 VFDO 的通用 COM 封装 |
 | 拖拽提取目标检测 | [drag-drop-marker-target.md](.omo/plans/已归档/drag-drop-marker-target.md) | 🟡中 | 1-3h | Marker 文件探测拖放目标目录 | 被 [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) 取代 |
 | 预览格式识别（旧方案） | [preview-format-detection.old.md](.omo/plans/已归档/preview-format-detection.old.md) | 🟡中 | — | 预览格式识别旧设计 | 已拆分为 [preview-extended-formats.md](.omo/plans/进行中/preview-extended-formats.md) + [preview-magic-detection.md](.omo/plans/已完成/preview-magic-detection.md) |
 | Office 内容预览（WPF 版） | [office-content-preview.md](.omo/plans/已归档/office-content-preview.md) | 🟡中 | — | WPF 版 Mammoth→HTML→WebView2 方案 | 被 [office-content-preview-avalonia.md](.omo/plans/已完成/office-content-preview-avalonia.md) 取代 |
@@ -331,7 +361,6 @@ NuGet 升级（SharpCompress ≥0.49.0）── 联动 ──▶ selfcontained-s
 | 冻结列 | [frozen-column.md](.omo/plans/已归档/frozen-column.md) | 🟢低 | 1-2h | DataGrid 左侧列冻结 | 2026-11-04 确认删除：仅窄窗口有意义，投入产出比过低 |
 | 可插拔预览模块体系 | [preview-modular-providers.md](.omo/plans/已归档/preview-modular-providers.md) | 🟡中 | 3-4h | ITableDataProvider 抽象 + provider 插件 | 2026-11-04 确认删除：接口零消费者（只有 SqliteDataReader 一个实现且 UI 直连 Microsoft.Data.Sqlite） |
 | 右键菜单目录结构预览 | [context-menu-tree-preview.md](.omo/plans/已归档/context-menu-tree-preview.md) | 🔴高 | 6-8h | COM 菜单里画文件树 | 2026-11-04 确认删除：高难度 / 低收益，且与跨平台方向冲突 |
-
 
 ---
 

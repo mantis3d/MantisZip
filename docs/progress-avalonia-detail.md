@@ -5,6 +5,48 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-11** — 文档：合并 `plans` 与 `beta` 到 `alpha`，阶段排期按 alpha 口径重编号
+
+- **背景**：`origin/plans` 自 2c37af7b 起有 7 笔纯文档提交（规则 19 允许），但两边对 v0.5.9 / v0.5.10 的划分已分叉 —— alpha（12-03 收窄）的 v0.5.9 = 进度窗底纹、v0.5.10 = 输入控件 + 拖拽收尾 + 碎片清仓；plans（12-08 插队）的 v0.5.9 = 拖拽收尾、v0.5.10 = 拖出给第三方。两份 `docs/PLAN.md` 无法直接并。
+- **用户拍板（三问三答）**：①排期**以 alpha 为准**、plans 的文档并进来重编号；②beta 的 4 笔修复**一起合**；③合并后 `plans` **快进追上 alpha**，分支保留但内容同步。
+- **重编号映射**：plans 的「拖出给第三方」v0.5.10 → **v0.5.11**；网页预览 v0.5.11 → **v0.5.12**；压缩任务队列 v0.5.12 → **v0.5.13**；新功能与债务 v0.5.13 → **v0.5.14**。alpha 的 v0.5.9 / v0.5.10 原样保留。
+- **`docs/PLAN.md` 4 处冲突的处理**：①文档头取「2026-12-11 / 0.5.10」；②v0.5.9/v0.5.10 边界补回 plans 独有的 4 个历史追加块（`二次/三次/四次/五次追加`），其中「后推到 v0.5.11」改 **v0.5.12**；③plans 的拖出阶段整段重编号后接在 v0.5.10 之后；④plans 的 `### 阶段（待定版本号）` 整节删除，改留一行「已并入 v0.5.10」记录。
+- **交叉引用同步 15 处**：`:100` Office 切片 3 → v0.5.14；`:135`/`:209`/`:220` 分段着色 → v0.5.12；拖出阶段的 `v0.5.9 Task 7` → v0.5.10（4 处）、`明确不做`里的参数条带 → v0.5.10；`:241` 队列窗 → v0.5.13；`:249`/`:250`/`:252` 尾部缓冲 → v0.5.14；`:261` B 档头部 → v0.5.14；`:267` P0–P2 → v0.5.13；`:340` 依赖链 → v0.5.12。
+- **「进行中」/「已归档」两张表**：`拖拽直接解压 · 视觉层收尾` 与 `压缩加速三开关 UI 收敛` 取 plans 版（措辞更新过、「已排入」改为 v0.5.10）；`VirtualFileDataObject` 归档行取 plans 版（含「2026-12-08 部分回归」说明，位置改为 v0.5.11）。
+- **`docs/PROGRESS.md`**：12-08 条目（拖出立项）置于 12 月最前，版本号与 9 处交叉引用按新编号改写；新增 12-11 合并里程碑。**`docs/progress-avalonia-detail.md`** 的 12-08 条目同步（标题 `v0.5.10` → `v0.5.11`，补一行「并入 alpha 后重编号」）。
+- **本地化/序列化**：零产品代码改动，`-Task check` ok=True（版本 0.5.10 六处 / 三语 1586 key / 14 项守卫）。
+
+**2026-12-08** — 计划立项：拖出给第三方文件管理器（标准虚拟文件 + 悬停切换区，v0.5.11）
+
+- **用户指令**（原文）：「那个你看没用就删掉吧，然后是更新计划还是怎样？」→ 删掉一次性探针脚本 `scripts/probe-dragdrop.ps1`（从未入库），并按拍板的「固定 Ctrl」「写计划 + 插阶段 + 级联重编号一次提交」推进。
+- **取证方式**：临时探针直调 `DoDragDrop`，逐个模式测「落点最终 `dwEffect` + 实际落盘个数 + 内容校验」。四个会原样复发的坑全部记进计划 §1.4：①`tymed` 是位掩码（Explorer Drop 阶段传 `tymed=13`），按 `== TYMED_HGLOBAL` 判断会把内容请求回 `DV_E_FORMATETC` ⇒「文件收下了但内容空」；②`dwAspect` 同样是位掩码（目标常传 `3`）；③`FileContents` 用自定义 `IStream` 时被读成全 0（长度对、内容全 0，极易误判成功）；④`IStream` vtable 索引 `Read=3`/`Write=4`，写成 4 时「校验」实际在覆盖数据。
+- **修饰键实测**（同一虚拟文件、同一落点）：不按 `COPY(1)`、**Ctrl `COPY(1)` 可用**、Shift `MOVE(2)`（语义是移动，不采用）、**Alt `NONE(0)` 不可用** —— Alt+拖拽被占用为「创建快捷方式」，需要真实路径，Explorer 在 Alt 下**完全不请求** `FileGroupDescriptorW` / `FileContents`（Drop 阶段只问 `cf=50087/49574/50094/49573` 这些内部 Shell 格式）。
+- **区域判定**：Explorer（`CabinetWClass` / `DirectUIHWND`）与 Total Commander（`TTOTAL_CMD` / `LCLListBox`）内部都只采到 **1 个区域** ⇒ 蓝区只能整窗一层淡底，画不出「文件区边界」；`dwEffect` 在两者上都可驱动（既见 `NONE(0)` 也见非 0），故蓝区的触发条件是「我们的决策 == 交给目标」**且** `dwEffect != NONE`，不能只看后者（Explorer 悬停时也报 `COPY`）。
+- **方案要点**：①Core 新增「解码进调用方 Stream」（`ArchiveEntryExtractor` 现只有 memory / head / head-tail 三档）；②`ArchiveVirtualFiles` 负责快照 → 描述符 → 格式枚举 → `GetData` 分发，表示能力在交付前就判掉（格式只 ZIP/7z、路径无非法段且 <260、加密条目需会话内已有密码、目录展开非空）；③≤64 MB 走 `TYMED_HGLOBAL`，更大走 `TYMED_ISTREAM`；④`CustomDataObject` 的 `EnumFormatEtc` 扩成三条并按 `Available` 裁剪；⑤设置项只决定「认不出落点窗口时怎么办」，Explorer 等认得的窗口**永远默认我们自己解压**、Ctrl 临时反过来。
+- **为什么单独一阶段**：用户拍板不与 v0.5.10 的 Task 7 一次做完 —— 两个方向（拖出给第三方 vs 我们自己解压的覆层）混在一个阶段会互相拖累验收；但本阶段仍排在 v0.5.10 之后，因为蓝区复用 Task 7 的覆层形态。
+- **交付**：`docs/PLAN.md` 插入新阶段（合并后编号为 v0.5.11，约 33-51h，四项功能行 + 验收口径 + 明确不做），原三段顺延为 v0.5.12 / v0.5.13 / v0.5.14，9 处交叉引用同步，VirtualFileDataObject 归档行的废弃理由改写；新增计划文档 `drag-out-virtual-files.md`（398 行）；`docs/PROGRESS.md` 12 月里程碑一条。**未改任何产品代码、未动版本号**。验证：`-Task check` ok=True（版本 0.5.9 六处 / 三语 1584 key / 13 项守卫）；三份文档 `bom=False` / `loneLF=0` / `loneCR=0` / 无控制字符 / 结尾 CRLF。
+- **2026-12-11 并入 alpha 后重编号**：alpha 侧把 v0.5.9 收窄为「进度窗」、v0.5.10 定为「输入控件 + 拖拽收尾 + 碎片清仓」，本阶段相应由 v0.5.10 顺延为 **v0.5.11**，其后网页预览 → v0.5.12、压缩任务队列 → v0.5.13、新功能与债务 → v0.5.14；计划文档 `drag-out-virtual-files.md` 内的阶段号引用（12 处 v0.5.9 → v0.5.10、3 处 v0.5.10 → v0.5.11）同步改写。
+
+**2026-12-07** — 计划立项：内容视图信息区多列化（槽位网格 + 逐槽位开关）
+
+- **用户指令**（原文）：「我刚想到一个问题，如果增加信息列，文件列表的"内容视图"就会因为信息列太多而导致每个条目占用空间太高，你看看，然后跟我讨论。」→ 实测讨论后拍板「按D推进，我本来就有计划让内容视图显示更多的数据，比如图片的像素尺寸或者音频的时长，所以改成双列甚至是三列是必须要做的。」再答「1，先不改。2，直接换成"每个槽位一个开关"。」
+- **实测数据（本次关键取证）**：临时 `[AvaloniaFact]` 真实物化 Content `ItemTemplate` 泵布局读 `Bounds.Height` —— Content 单行 **155px**（= Padding 8×2 + 信息块 139px），信息块 139 = 名称 19 + 4×`ControlHeightSm`(26) + 3×`SpacingXxs`(4)；缩略图只有 128px ⇒ **行高由文字驱动，不是图片**。硬加 #90 两行 → 199 + 16 = **215px（+39%）**。改 2–3 列后信息块 75px → 行高 **144px（−7%）**、容量 4 → 6；即使三列三行（8 槽位）105px 仍 ≤ 128px，行高不动。Tile 默认两行时 275px，加两行 335px（+22%）。
+- **在四个方案中做的取舍**：A 加密状态做名称行尾小锁徽标（零增长但要改状态机、且压缩方法仍无处放）；B 卡片一行并联「AES-256 · Deflate」（+19%，需改行机制支持「一行两项」）；C 保持 #90 原样（默认关，开了就 215px）；D 信息区改多列网格（−7% 且容量翻倍，但要动 15 处联动 + 假列头 + 三个回归测试）。用户选 D，理由明示为「本来就计划显示更多数据」——即 D 的价值不在消化 #90 两行，而在腾出后续字段（像素尺寸 / 音频时长）的位置。
+- **为什么不并入 #90**：`#90` 是「数据从哪来」（62KB，含 Core 自解析 ZIP 中央目录、五列联动、实测语料），本计划是「容器怎么排」；并入会让 #90 从 17–22h 涨到 23–31h，并让 `card-metadata-head-window` / `format-aware-column-visibility` 被迫依赖 #90 的「卡片那半部分」。⇒ 新立 [`.omo/plans/未开始/content-info-grid-layout.md`](../.omo/plans/未开始/content-info-grid-layout.md)（约 280 行，8 项实现清单，估 9–12h），`docs/PLAN.md` B 档追加一行并置于 `format-aware` 与 `#90` 两行之前（建议先落地）。
+- **方案要点**：① 抽 `Controls/CardInfoSlot` 控件（7 个 StyledProperty：`LabelText` / `ValueText` / `Ratio` / `FileBarBrush` / `DirBarBrush` / `UseDirBarBrush` / `ShowBar`），把重复 4 遍（#90 后会变成 6 遍）的「76px 标签列 + 双数据条 + 值」与那段崩溃告警注释收成一处 —— `ColumnDefinition.Width` 不得绑 `DynamicResource` 的 2026-11-07 崩溃坑位因此只剩一个。② 信息区改 `UniformGrid Columns="{DynamicResource ContentInfoColumns}"`，列数由 **ItemsControl（单实例）** 的 `SizeChanged` 按 `clamp(floor((宽 − 缩略图 − 内边距 − 间距) / 190), 1, 3)` 算并写入 view 级资源（不在每项里算，避免万级条目滚动卡顿）。选 `UniformGrid` 而非 `WrapPanel` 的依据是 `Dialogs/ProgressWindow.axaml:830-834` 已反编译确认「跳过 `IsVisible=false` 的子项、不占列位」——正是「关槽位即回流」需要的语义。③ 设置模型 8 个 bool → `TileInfoSlots` / `ContentInfoSlots` 两个 `List<string>`（有序 id `size` / `compressedSize` / `ratio` / `date`；#90 追加 `encryption` / `compressionMethod`），旧 bool 降级为 `bool?` + `[JsonIgnore(WhenWritingNull)]` 的 `Legacy*` 过渡属性，由 `AppSettings.ApplyMigrations` 一次性迁移后置 `null`（下一版连属性一起删）；**资源键名 `ThumbnailContentRow*Visible` 不变** ⇒ Tile 侧 XAML 一行都不用改。④ 假列头容器 `StackPanel` → `WrapPanel`（#90 加到 6 单元后窄窗不被裁），单元顺序/`Tag`/`Tapped`/箭头 `x:Name` 全部不动 ⇒ 排序三态与箭头状态机零改动。
+- **本轮明确不做**：Tile 平铺布局多列化（用户「1，先不改」）；按格式隐藏槽位（归 `format-aware`）；槽位拖拽重排；新字段数据层本身（归 #90 / `card-metadata`）；假列头与正文列真正对齐。
+- **交付**：新增计划文档（含 8 项实现清单、9 类自动化验收、8 条手动验收、7 条风险对策、5 条待确认）；`docs/PLAN.md` 更新「最后更新」+ B 档一行。**未改任何产品代码**。验证：`-Task check` 全绿（版本 0.5.9 六处 / 三语 1584 key / 13 项守卫）；两份改动文件 `bom=False` / `loneLF=0` / `loneCR=0` / 无控制字符 / 结尾 CRLF。
+
+**2026-12-03** — 计划立项：条目信息列（加密方式 #90 / 按格式自动隐藏不可用列）
+
+- **用户指令**（原文）：「我注意到很多信息是针对不同格式的，那么是不是要加上『不可用的信息列自动隐藏』功能比较好？」，随后逐项拍板「1视图菜单。2默认开。3不出现。」
+- **起因**：讨论 issue #90（[详情列显示加密方式](https://github.com/mantis3d/MantisZip/issues/90)）时发现不同条目信息对不同格式意义不同——加密方式只在 ZIP/7z/RAR 有值，压缩后大小只在 ZIP/ISO/`.tar` 有值；现状是所有列常驻，用户点开 `.tar` 会看到整列空白。
+- **关键设计点（这也是本计划的主要工时）**：`Views/MainWindow.axaml.cs:905-936` 的 `CaptureColumnStates()` 里 `Visible = col.IsVisible` **一个 bool 同时充当「用户偏好」与「当前生效值」**（`Models/WindowStateManager.cs:132` 的 `ColumnStateDto` 也只有 `ColumnId/Width/Visible/DisplayIndex`）。直接做自动隐藏会在关窗时把系统写的 `false` 落盘，用户「我在 zip 里手动关掉某列」的偏好就被格式切换永久污染。⇒ 方案定「偏好 / 生效值分离」：`ColumnStateDto` 加 `bool? UserVisible`（旧 JSON 用 `UserVisible ??= Visible` 回退），只有列头右键菜单的点击写偏好，格式切换只重算生效值。
+- **其他定案**：判定**按格式不按条目**（同包混合加密条目必须逐条显示，那正是 #90 的价值）；开关放**视图菜单**（与「数据条」同区，仓库惯例是「浏览时随时切的进视图菜单、设一次不动的进设置窗」）、默认**开**；不支持的列在列头菜单里**不出现**而非置灰；卡片行（Tile/Content 四行 × 2 布局）同步跟随。
+- **交付**：新增 [`.omo/plans/未开始/format-aware-column-visibility.md`](../.omo/plans/未开始/format-aware-column-visibility.md)（约 430 行，10 项实现清单，估 6–8h）；`docs/PLAN.md` B 档追加一行。**未改任何产品代码**。
+- **同时完成的前置计划**：同批整理 [`.omo/plans/未开始/archive-encryption-method-column.md`](../.omo/plans/未开始/archive-encryption-method-column.md)（issue #90 本体，2026-11-27 定稿）并在 `docs/PLAN.md` 补登一行。
+- **条目信息扩展三项已并入 #90（2026-12-03 定案）**：用户就「CRC32 / ZIP 条目注释 / ZIP 文件名编码」三问拍板「并进 #90 计划」、就「两份计划是否合并」拍板「保持两份」。三项与加密方式/压缩方法共用**同一次中央目录解析**（注释现在被 `ZipBinaryRewriter.cs:246` 的 `/* skip file comment */` 丢弃、文件名编码可由 `CdEntry.Flags` bit11 判定、`ArchiveItem.Crc32` 在 Core 两侧本就已填值只是 UI 零消费者），故拆开反而会导致 `ZipEntryMethodReader` 被两次改造。⇒ #90 计划从「2 列」扩为「5 列 + 2 卡片行」，工时 14–18h → **17–22h**；`docs/PLAN.md` 对应行同步。诊断型三列**只进详情列不进卡片**（卡片是「一眼扫过」场景，长注释会被省略号截断）。
+- **计划文档自查精修**：逐条核对 48 处 `文件:行` 引用，修正 2 处行号（`MainWindowViewModel.cs` 的 `[RelayCommand]` 在 `:2311`、方法体从 `:2312` 起；`ColumnStateDto` 是 `public sealed class` 而非私有嵌套类），并把三处方案细化——`ColumnAvailability` 拆成 `IsSupported` / `SupportsCompressedSize` / `SupportsEntryMethods` 三个具名方法（要求 `GetCompressedSizeAvailable` 收口成单一实现，否则加格式必然漂移）、列显隐偏好改动改走**事件回调**（`ArchiveContentView` 拿不到 `MainWindow` 私有状态，范式抄既有 `CardHeaderSortRequested`）、`ApplyColumnVisibility()` 从 VM 读开关与格式（`MainWindow` 全类不持有 `AppSettings`，`:1317` 注释明确「`AppSettings.Load()` 每次读磁盘，不在此调用」）。
 
 **2026-12-05（守卫）** — 新增 `inputbg` 守卫：输入控件的底色与边框必须由主题键独占（规则 4）
 
