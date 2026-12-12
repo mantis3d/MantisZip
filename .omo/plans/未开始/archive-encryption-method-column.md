@@ -1,6 +1,8 @@
 # 详情列与卡片显示加密方式 / 压缩方法与常用条目信息
 
 > **状态**: 📋 待实施 | **创建日期**: 2026-11-27 | **优先级**: P2（用户直报功能建议）
+> **排期**: **v0.5.13 第二项**（2026-12-12 用户拍板：原 v0.5.13「网页类内容预览」替换为本阶段，网页预览顺延 v0.5.15；v0.5.14 队列不动）
+> **排期说明**: 与 [format-aware-column-visibility.md](format-aware-column-visibility.md)（同版第一项，6-8h）同装一版。**本计划的五列必须登记进它的 `ColumnAvailability.IsSupported`**（本文 §5.8 末尾与 §9 第 5 条已写明），所以实施顺序是先做那份机制、再按本文加列；反过来做要返工一次。两份合计 23-30h。另一份关联计划 [content-info-grid-layout.md](content-info-grid-layout.md)（9-12h，本计划「卡片两行」的槽位化前置）按用户决定**留 B 档**，不占本阶段
 > **预估工时**: 约 17–22h（Core 6.5h + UI 8h + 测试 4h + 手动验收与文档 2.5h）
 > **分支**: 产品代码落 `alpha`；本文件与 `docs/PLAN.md` 的改动在 `plans`（规则 19）
 > **issue**: [#90 【功能建议】希望包内元素列能够支持显示加密方式](https://github.com/mantis3d/MantisZip/issues/90)

@@ -1,10 +1,12 @@
 # 详情列与卡片行的「按格式自动隐藏」/ Format-aware column visibility
 
 > **状态**: 📋 待实施 | **创建日期**: 2026-12-03 | **优先级**: P2（infrastructure，为后续所有新增列打底）
+> **排期**: **v0.5.13 第一项**（2026-12-12 用户拍板：原 v0.5.13「网页类内容预览」替换为本阶段，网页预览顺延 v0.5.15；v0.5.14 队列不动）
+> **排期理由**: 它是机制、[archive-encryption-method-column.md](archive-encryption-method-column.md)（同版第二项，17-22h）是它的第一个消费者 —— 后者新增的五列必须登记进本文的 `ColumnAvailability.IsSupported`，先做本文则 #90 顺带登记，反过来要返工一次。两份合计 23-30h，与相邻阶段体量相当
 > **预估工时**: 约 6–8h（Core 0h + UI 5.5h + 测试 1.5h + 手动验收 1h）
 > **分支**: 产品代码落 `alpha`；本文件与 `docs/PLAN.md` 的改动在 `plans`（规则 19）
 > **关联计划**: [archive-encryption-method-column.md](archive-encryption-method-column.md)（新增「加密方式」「压缩方法」两列是本特性的第一个受益者）
-> **前置**: 无（可独立实施；与 #90 无代码顺序依赖，只是同一批列）
+> **前置**: 无（可独立实施）；但**排期上先于 #90** —— 同一版本内先做本计划，`archive-encryption-method-column` 的五列才好顺带登记进 `ColumnAvailability.IsSupported`
 > **决策来源**: 2026-12-03 与用户讨论逐条拍板（见 §十一）
 
 ---
