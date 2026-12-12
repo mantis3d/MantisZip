@@ -302,7 +302,7 @@
 - **发现**：2026-12-04（进度窗并卡真机取证时，同一脚本连跑三次得到三种结果）
 - **现象**：862 宽列表档、5 个源目录各 6 个文件的批量压缩跑完，「全部」过滤卡显示 **3**（只 3 行）、**6**（6 行）或 **30**（30 行，滚动可见）三种值随机出现；「已完成」卡随之变成 3 / 6 / 30。
 - **证据**：`src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs` 的 `ListAllCountText => _entryItems.Count`；`ClearEntryItems()` 在 `SetCurrentBatchItem()` 切档时被调用（清空全部条目行），而播种走 `src/MantisZip.UI.Avalonia/Services/CompressFlow.cs` 的 `TrySeedEntryItemsInBackground`（后台 `Task`，一次性播全部 30 条）。**两者是两条独立的异步消息**：播种晚于最后一次切档 ⇒ 30 条全留；播种早于切档 ⇒ 被清到只剩当前档案的 6 条；清空发生在播种中途 ⇒ 剩 3 条。
-- **为什么现在不修**：列表档逐条目行在批处理下的语义本身没有定论（应该显示「当前档案的条目」还是「全部档案的条目」），这是产品决策不只是竞态；而且修法要么让播种按档案分片、要么取消切档清空，两者都会改到 presenter 与批处理行的时序，属于 v0.5.12 `compress-job-queue.md` 的范畴。
+- **为什么现在不修**：列表档逐条目行在批处理下的语义本身没有定论（应该显示「当前档案的条目」还是「全部档案的条目」），这是产品决策不只是竞态；而且修法要么让播种按档案分片、要么取消切档清空，两者都会改到 presenter 与批处理行的时序，属于 v0.5.14 `compress-job-queue.md` 的范畴。
 - **复评条件**：① `compress-job-queue.md` 开工时；② 有用户把「全部 N」当成「压缩包数」来报障时（可提前单独修）。
 - **关联**：`.omo/plans/未开始/compress-job-queue.md`；`docs/PROGRESS.md` 2026-12-04 条目；KI-025（列表档过滤卡压缩流程恒 0，同属列表档口径问题）。
 ## 档案区（已修 / 不会修）
