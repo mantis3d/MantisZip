@@ -5,6 +5,16 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-13（晚）** — 发布说明：新开 v0.5.10 一节，覆盖输入控件与 CLI 两项（规则 18）
+（v0.5.10 发布说明）
+
+- **触发**：用户「先写 RELEASE_NOTES.md」。v0.5.9 章节原样保留，本轮只在文件顶部新增 `## v0.5.10` 及其「文件说明 / 更新内容」两节。
+- **口径拍板（用户答复）**：① `release_version` = 「新开 v0.5.10 一节，v0.5.9 原样保留」；② `v059_released` = 「已发过 v0.5.9，只是本机没拉到 tag」。⇒ 本机 tag 只到 `v0.5.8`、`main` 停在 `0.5.9`、`alpha` 在 `0.5.10`，这只是本地现象，**不能据本地 tag 反推版本是否发布**（先前的错误推断链条：`git tag -l` 最新 `v0.5.8` + `main..alpha` 16 笔 + `main` 的 `AppConstants.Version=0.5.9`）。
+- **写进去的四条**（`git log main..alpha -- src tests` 穷举，v0.5.9 之后的产品提交只有三笔，其中一笔含两项）：① `--unattended` / `--interactive` 两个宿主开关（`Services/CliHostPolicy.cs`）→ 「新增 / Features」；② 输入控件可编辑 / 悬停 / 聚焦 / 禁用四态视觉可辨（issue #86）→ 「修复 / Fixes」，判据是 **v0.5.9 已发布、用户拿得到「五态同像素」的版本**，属已发版本可感知缺陷；③ CLI 解压后打开真正装着文件的那一层（`--extract` 弹窗那个勾了没反应的死开关是同一笔）→ 修复节；④ 无人值守四种情形不再挂死 + 退出码 0/1/2/3 → 修复节（退出码本身是能力新增，但它是「无输出地永久挂死」这条失信 bug 的解法，与挂死写同一条，不拆成两条重复叙述）。
+- **刻意没写的**：① 阶段第五项「Core 临时目录根可注入」（`core-temp-root-injectable.md`，2-3h）**尚未开工**，`MantisZip.Core` 仍硬编码 `%TEMP%\MantisZip` ⇒ `v0.5.10 验收口径`最后一句未达成，不进发布说明；② v0.5.9 章节遗漏的四条（压缩端按包计数 `a0fe8fbd` / 体积卡 `2b96b997` / 批处理文件列表单行 `5d7df222` / 智能加根根名一次性迁移 `939a2998`，后两条在 `v0.5.8` tag 里没有）按用户「v0.5.9 已发布」的口径**不回补**——改已发布版本章节会让线上说明与实际发出的包不一致，是否另议由用户决定。
+- **格式**：每条先中文后英文、`**功能名** — 说明`、条目之间空行；中英各一到两句、镜像同长；`**新增 / Features**` 排在 `**修复 / Fixes**` 之前（与 v0.5.9 / v0.5.8 章节同序）；四个包名按 `0.5.10` 写。
+- **校验**：`RELEASE_NOTES.md` 字节复核 `bom=False / ctrl=0 / loneLF=0 / loneCR=0 / crlf=928 / endCRLF=True`，与 HEAD 同编码；`git diff --stat` = 26 insertions / 0 deletions（纯新增，v0.5.9 及以下一字未动）。
+
 **2026-12-13** — CLI 解压后打开目标文件夹接线（v0.5.10 第四项，计划 `cli-extract-open-folder.md`）
 - **触发**：v0.5.10 阶段第四项，计划 `.omo/plans/进行中/cli-extract-open-folder.md`（P2，2-3h）。开工前核 `AppConstants.Version` = `0.5.10`，与档位一致。用户对范围拍板选 A「全面对齐 WPF」：`--extract-here` / `--extract-to-name` / `--extract-smart` / `--extract` 四条单文件路径都接，多包批处理仍不接。
 - **WPF 原文核实**（计划里那个 ⚠「实施前需确认」的答案）：`git show 98ca7d42^:src/MantisZip.UI/AppPartials/App.Extract.cs` 里打开逻辑位于 `HandleExtractBatchCore` 的**完成分支**，条件 `settings.OpenFolderAfterExtract && allPaths.Count == 1 && lastDest != null && lastEngine != null` → `ResolveSmartOpenPathAsync(...)` → `OpenInExplorerStatic(openPath)`。`HandleExtractBatch` 只对 `mode == "extract"` 弹设置窗，随后把 `selectedMode` 映射成 `here`/`smart`/`toname`/`manual` 再统一调 `HandleExtractBatchCore` ⇒ **here / toname / smart / extract（弹窗）/ manual 五种模式全部生效**，不止计划正文写的 here + toname。时序是先 `SetComplete` 再打开再 `AutoCloseOrWaitAsync(2500)`（Avalonia 桌面路径是「先删包，再打开」，本处按「先打开再删包」执行，理由见下）。
