@@ -738,9 +738,11 @@ private bool _optionA;
 | `--open-dispatch <path>` | Launch MainWindow and load archive, or dispatch to extract action per `DoubleClickAction` setting (used by file association / shell verb) |
 | `--help`, `-h` | 显示 CLI 帮助（有父控制台时输出到控制台，否则弹窗显示），然后退出 |
 | `--test` | 启动自检：显示启动测试成功弹窗（含版本与安装目录），然后退出 |
+| `--unattended` / `--interactive` | 宿主开关（**不参与路由**，解析前即被摘掉）：强制无人值守 / 交互模式 |
 | _(no args)_ | Normal MainWindow launch |
 
 - `App.axaml.cs` `OnFrameworkInitializationCompleted` 中处理所有 CLI 路由
+- **宿主策略与退出码的归属**：`Services/CliHostPolicy.cs`（判定无人值守、冲突 `ask→rename`、密码入口、提权抑制）与 `Models/CliExitCode.cs`（`0/1/2/3` 四值 + `FromOutcome`）是两个独立类型，**不属于任何一条 CLI 分支**。判定入口在 `Program.Main`（摘开关，避免 `args[0]` 是开关名而落到 GUI 分支）和 `App.OnFrameworkInitializationCompleted`（重新读 `Environment.GetCommandLineArgs()`，是另一个数组）**各调一次**，方法是幂等的。退出码只在真正的执行链尾端计算，经 `AppShutdown.Request(desktop.Shutdown, code)` 这一个漏斗出去——不要在 `finally` 里补一个默认 `0` 的 `Request`，那会盖掉内层刚判定的失败码。详见 [docs/CLI.md](CLI.md) 的「退出码」「无人值守行为」两节。
 
 ### System icon helper
 

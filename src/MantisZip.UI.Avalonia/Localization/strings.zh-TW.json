@@ -1,4 +1,7 @@
 ﻿{
+  "Cli_StatusNoValidPath": "沒有找到可用的路徑",
+  "Cli_StatusPasswordRequired": "缺少密碼",
+  "Cli_StatusNeedElevation": "目標目錄不可寫，且無人值守模式下不會彈提權對話框",
   "Progress_Stats_All": "全部",
   "Progress_List_NoMatch": "沒有符合的項目",
   "Progress_List_ShowAll": "顯示全部",

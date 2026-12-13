@@ -11,6 +11,11 @@ sealed class Program
         // 启动打点（startup-preview-defer 计划）：必须是 Main 第一行，捕获 pre-Main 基线后的第一个点
         Services.StartupTimer.Begin();
 
+        // CLI 宿主开关：摘掉 --unattended / --interactive 并记下强制方向（cli-unattended-robustness）。
+        // 必须在 ShouldShowSplash 之前摘：否则 args[0] 是开关名时落到 SplashTextSpec 的 default
+        // 分支，本该完全无窗口的脚本路径会多闪一个 splash。
+        args = Services.CliHostPolicy.ParseHostSwitches(args);
+
         // 原生 Win32 启动 Splash（startup-native-splash 计划）：Avalonia 未就绪期间的用户反馈。
         // 非 UI 命令（秒退）不显示；其余（含无参普通启动 + 全部 CLI 慢路径）显示。
         // 文案 key 按 AppSettings 语言 + 启动方式选择（SplashTextSpec 纯函数分发，格式化在此处统一 T()）；

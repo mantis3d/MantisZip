@@ -69,6 +69,11 @@ public sealed class CliProgressPresenter : IProgressPresenter
         if (request.OperationNote is not null)
             window.SetOperationNote(request.OperationNote);
 
+        // 无人值守宿主：错误压钉后最多等 10s 再关（见 ProgressWindow.SetupUnattendedErrorTimeout）。
+        // 必须在窗口进入 AutoCloseOrWaitAsync 之前设置；GUI 路径不会走到这里。
+        if (CliHostPolicy.IsUnattended)
+            window.SetupUnattendedErrorTimeout(CliHostPolicy.UnattendedErrorCloseSeconds);
+
         if (_existingWindow is null)
         {
             window.InitCancellation();

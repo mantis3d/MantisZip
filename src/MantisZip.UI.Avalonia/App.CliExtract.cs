@@ -111,7 +111,11 @@ public partial class App : Application
     /// 带提权支持的异步解压。先检查目标目录可写性，权限不足时弹出提权对话框。
     /// 自动尝试已保存密码。
     /// </summary>
-    private static async Task<bool> TryExtractArchiveAsync(
+    /// <returns>
+    /// 进程退出码（<see cref="CliExitCode"/>）；<c>null</c> = 已在内部请求退出（UAC 提权重启），
+    /// 调用方<b>不要</b>再 <c>AppShutdown.Request</c>。
+    /// </returns>
+    private static async Task<int?> TryExtractArchiveAsync(
         string archivePath,
         string targetDir,
         string[] originalArgs,
@@ -127,30 +131,34 @@ public partial class App : Application
             if (unwritable.Count > 0)
             {
                 var restarted = await HandleElevationAsync(unwritable, originalArgs, desktop);
-                // If user chose to restart as admin, we return without extracting.
-                // If user declined or already elevated, we still return (can't proceed).
-                return restarted;
+                // 提权重启成功：HandleElevationAsync 内部已经 Request 过退出，这里给 null
+                // 让调用方不要再 Request（否则第二次 shutdown 会带上另一个码）。
+                // 用户拒绝 / 已提权仍失败：两种都是「没解压」，按失败收尾。
+                return restarted ? null : CliExitCode.Failure;
             }
 
             var engine = ArchiveEngineFactory.GetEngineByExtension(archivePath);
             if (engine == null)
             {
                 Console.Error.WriteLine($"Unsupported archive format: {archivePath}");
-                return false;
+                return CliExitCode.Failure;
             }
 
             var password = ResolveCliPassword(archivePath, engine);
-            return await RunCliExtractWithProgressAsync(
+            var outcome = await RunCliExtractWithProgressAsync(
                 archivePath, targetDir, password, engine, originalArgs, desktop);
+            // 进度窗内部若已走提权重启，同样给 null（它自己的 HandleElevationAsync 已 Request 过）
+            return outcome;
         }
         catch (UnauthorizedAccessException)
         {
-            return await HandleElevationAsync(new[] { targetDir }, originalArgs, desktop);
+            var restarted = await HandleElevationAsync(new[] { targetDir }, originalArgs, desktop);
+            return restarted ? null : CliExitCode.Failure;
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Extraction failed: {ex.Message}");
-            return false;
+            return CliExitCode.Failure;
         }
     }
 
@@ -159,7 +167,7 @@ public partial class App : Application
     /// 解压成功后根据 DeleteArchiveAfterExtract 设置尝试删除原包。
     /// 自动尝试已保存密码；结构分析阶段发现是加密头包时弹密码框取密码后重试。
     /// </summary>
-    private static async Task<bool> TryExtractSmartAsync(
+    private static async Task<int?> TryExtractSmartAsync(
         string archivePath,
         string[] originalArgs,
         IClassicDesktopStyleApplicationLifetime desktop)
@@ -173,7 +181,7 @@ public partial class App : Application
             if (engine == null)
             {
                 Console.Error.WriteLine($"Unsupported archive format: {archivePath}");
-                return false;
+                return CliExitCode.Failure;
             }
 
             // 密码必须在结构分析之前解析：加密文件名（7z -mhe=on / RAR 加密文件名）的包
@@ -185,8 +193,10 @@ public partial class App : Application
             // 分析压缩包结构并确定目标目录 + 根策略（落点恒为包所在目录，
             // 「加根」那一层由根策略补；散装包加包名根，单根包不动/去根时剥根）。
             // 结构分析本身因密码失败时（加密头包且密码库无匹配）弹密码框取密码后重试。
+            // 无人值守模式下 promptPassword 返回 null ⇒ 走 Cancelled 分支而不是挂死。
             (targetDir, password, stripRoot, addRoot) =
-                await ResolveSmartDestWithPasswordAsync(archivePath, engine, password);
+                await ResolveSmartDestWithPasswordAsync(
+                    archivePath, engine, password, promptPassword: CliHostPolicy.CreatePasswordPrompt());
 
             // Check writability before extraction
             var unwritable = new List<string>();
@@ -194,26 +204,32 @@ public partial class App : Application
                 unwritable.Add(targetDir);
 
             if (unwritable.Count > 0)
-                return await HandleElevationAsync(unwritable, originalArgs, desktop);
+            {
+                var restarted = await HandleElevationAsync(unwritable, originalArgs, desktop);
+                return restarted ? null : CliExitCode.Failure;
+            }
 
             return await RunCliExtractWithProgressAsync(
                 archivePath, targetDir, password, engine, originalArgs, desktop, stripRoot, addRoot);
         }
         catch (PasswordRetryCancelledException)
         {
-            // 用户在密码框点取消：静默退出（Cancelled 不弹任何提示，与解压中的取消语义一致）
-            return false;
+            // 用户在密码框点取消 → 静默退出（Cancelled 不弹任何提示，与解压中的取消语义一致）。
+            // 无人值守下没有「用户取消」这回事：取不到密码就是缺密码，必须是可判定的 2。
+            return CliHostPolicy.IsUnattended ? CliExitCode.PasswordRequired : CliExitCode.Cancelled;
         }
         catch (UnauthorizedAccessException)
         {
-            return !string.IsNullOrEmpty(targetDir)
-                ? await HandleElevationAsync(new[] { targetDir }, originalArgs, desktop)
-                : false;
+            if (string.IsNullOrEmpty(targetDir))
+                return CliExitCode.Failure;
+
+            var restarted = await HandleElevationAsync(new[] { targetDir }, originalArgs, desktop);
+            return restarted ? null : CliExitCode.Failure;
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Smart extraction failed: {ex.Message}");
-            return false;
+            return CliExitCode.Failure;
         }
     }
 
@@ -378,7 +394,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// CLI 解压入口包装：调用 TryExtractArchiveAsync，完成后 shutdown。
+    /// CLI 解压入口包装：调用 TryExtractArchiveAsync，完成后带退出码 shutdown。
     /// </summary>
     private static async Task RunExtractCliAsync(
         string archivePath,
@@ -386,22 +402,23 @@ public partial class App : Application
         string[] originalArgs,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var restarted = await TryExtractArchiveAsync(archivePath, targetDir, originalArgs, desktop);
-        if (!restarted)
-            AppShutdown.Request(desktop.Shutdown);
+        var exitCode = await TryExtractArchiveAsync(archivePath, targetDir, originalArgs, desktop);
+        // null = 提权重启路径已在内部请求过退出，这里不能再 Request（否则第二个码覆盖第一个）
+        if (exitCode is int code)
+            AppShutdown.Request(desktop.Shutdown, code);
     }
 
     /// <summary>
-    /// CLI 智能解压入口包装：调用 TryExtractSmartAsync，完成后 shutdown。
+    /// CLI 智能解压入口包装：调用 TryExtractSmartAsync，完成后带退出码 shutdown。
     /// </summary>
     private static async Task RunExtractSmartCliAsync(
         string archivePath,
         string[] originalArgs,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var restarted = await TryExtractSmartAsync(archivePath, originalArgs, desktop);
-        if (!restarted)
-            AppShutdown.Request(desktop.Shutdown);
+        var exitCode = await TryExtractSmartAsync(archivePath, originalArgs, desktop);
+        if (exitCode is int code)
+            AppShutdown.Request(desktop.Shutdown, code);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -423,7 +440,9 @@ public partial class App : Application
             .ToList();
         if (myPaths.Count == 0)
         {
-            AppShutdown.Request(desktop.Shutdown);
+            // 一个有效路径都没有 = 调用方给的参数无意义：stderr 说清楚，退出码按失败。
+            Console.Error.WriteLine(LocalizationManager.T("Cli_StatusNoValidPath"));
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
             return;
         }
 
@@ -458,7 +477,9 @@ public partial class App : Application
             .ToList();
         if (myPaths.Count == 0)
         {
-            AppShutdown.Request(desktop.Shutdown);
+            // 一个有效路径都没有 = 调用方给的参数无意义：stderr 说清楚，退出码按失败。
+            Console.Error.WriteLine(LocalizationManager.T("Cli_StatusNoValidPath"));
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
             return;
         }
 
@@ -551,7 +572,8 @@ public partial class App : Application
             var existing = paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
             if (existing.Count == 0)
             {
-                AppShutdown.Request(desktop.Shutdown);
+                Console.Error.WriteLine(LocalizationManager.T("Cli_StatusNoValidPath"));
+                AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
                 return;
             }
 
@@ -587,8 +609,8 @@ public partial class App : Application
             var confirmation = await dialog.Completion;
             if (confirmation is not Confirmed<ExtractSettings> confirmed)
             {
-                // 取消 / 点 X：静默退出，不弹任何提示。
-                AppShutdown.Request(desktop.Shutdown);
+                // 取消 / 点 X：静默退出，不弹任何提示。退出码 3 = 用户取消，不是失败。
+                AppShutdown.Request(desktop.Shutdown, CliExitCode.Cancelled);
                 return;
             }
 
@@ -599,12 +621,12 @@ public partial class App : Application
                 Console.Error.WriteLine(outcome.Reason);
             }
 
-            AppShutdown.Request(desktop.Shutdown);
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.FromOutcome(outcome.State));
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Extract dialog failed: {ex.Message}");
-            AppShutdown.Request(desktop.Shutdown);
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
         }
     }
 
@@ -632,7 +654,10 @@ public partial class App : Application
     /// 成功时自动关闭（2.5s，尊重 📌 KeepOpenOnComplete），失败时等待用户手动关闭。
     /// 权限不足时关闭窗口后走提权流程。
     /// </summary>
-    private static async Task<bool> RunCliExtractWithProgressAsync(
+    /// <returns>
+    /// 进程退出码；<c>null</c> = 提权重启路径已在内部请求过退出，调用方不要再 Request。
+    /// </returns>
+    private static async Task<int?> RunCliExtractWithProgressAsync(
         string archivePath,
         string targetDir,
         string? password,
@@ -642,6 +667,10 @@ public partial class App : Application
         string? stripRoot = null,
         string? addRoot = null)
     {
+        // 无人值守判定（宿主开关已摘 / 无父控制台）：必须在建窗之前置位，
+        // 后面取密码、冲突策略、错误窗超时都读它。
+        CliHostPolicy.EnterUnattendedIfApplicable();
+
         // 显式管理退出：进度窗口是 CLI 模式下唯一窗口，默认 OnLastWindowClose 会在用户
         // 点击 X 时立即退出进程，后台解压被强杀中断（对齐 WPF 的 OnExplicitShutdown 用法）
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -671,6 +700,9 @@ public partial class App : Application
         Exception? captureException = null;
         bool cancelled = false;
         bool elevationRequested = false;
+        bool hasFailures = false;
+        // 无人值守下取不到密码：退出码 2（可判定），不是通用失败 1。
+        bool passwordRequired = false;
 
         _ = Task.Run(async () =>
         {
@@ -683,11 +715,13 @@ public partial class App : Application
                 // Ask 弹 ConflictDialog（owner=进度窗口，与 --extract 弹窗批处理同逻辑）。
                 // v0.5.7：进度窗口「冲突时:」下拉是本路径的实时策略源（运行中可改），
                 // 弹窗里勾「应用到全部」再把下拉同步成实际生效的动作。
+                // 无人值守：ask 没有可问的人 ⇒ 一次性降级成 rename（保留不丢数据的语义）。
                 var settings = AppSettings.Load();
+                var conflictCode = CliHostPolicy.ResolveConflictAction(settings.FileConflictAction);
                 await Dispatcher.UIThread.InvokeAsync(() =>
-                    progressWindow.SetConflictPolicyControl(ConflictPolicyFlow.Extract, settings.FileConflictAction));
+                    progressWindow.SetConflictPolicyControl(ConflictPolicyFlow.Extract, conflictCode));
                 var options = SelectedItemsExtractService.CreateExtractOptions(
-                    settings.FileConflictAction,
+                    conflictCode,
                     async info =>
                     {
                         var result = await ExtractFlow.ShowConflictDialogAsync(progressWindow, info);
@@ -712,15 +746,23 @@ public partial class App : Application
                     ExtractFlow.ResolveDisplayParallelDegree(archivePath));
 
                 // 叶子 5/5：单文件 CLI 解压入口（--extract-here / --extract-to-name / --extract 等）
+                // 统计器包在进度事件旁路：引擎对单条目失败只计数不抛错（issue #91），
+                // 不数就会把「0 文件写出」当成功（CLI 还会记路径历史 + 删源包）。
                 ExtractResult? extractResult = null;
+                var tracker = new ExtractOutcomeTracker(rawProgress);
                 var (singleOutcome, _) = await PasswordRetryLoop.RunAsync(
                     archivePath, password, engine,
                     owner: progressWindow,
                     setStatus: msg => progressWindow.SetStatus(msg),
                     attempt: async (pwd, token) =>
+                    {
+                        // 每轮重试清零：上一轮写出的文件不能把本轮的 0 文件掩盖成成功
+                        tracker.Reset();
                         extractResult = await engine.ExtractAsync(
-                            archivePath, targetDir, pwd, rawProgress, token, options),
-                    ct: ct);
+                            archivePath, targetDir, pwd, tracker, token, options);
+                    },
+                    ct: ct,
+                    promptPassword: CliHostPolicy.CreatePasswordPrompt());
                 if (singleOutcome == PasswordRetryOutcome.Cancelled)
                     throw new PasswordRetryCancelledException(archivePath);
                 // 损坏/无效：弹窗循环已判定继续重弹无意义 → 抛错走既有失败收尾，
@@ -728,6 +770,10 @@ public partial class App : Application
                 if (singleOutcome == PasswordRetryOutcome.CorruptedOrInvalid)
                     throw new InvalidDataException(LocalizationManager.T("Status_ArchiveCorrupted"));
 
+                // 「一条都没写出来却有条目失败」= 实质失败（密码编码不匹配等），必须抛错
+                tracker.ThrowIfNothingWritten(extractResult?.FailedEntries ?? 0);
+
+                hasFailures = extractResult is { HasFailures: true };
                 progressWindow.FinalizeBatch();
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
@@ -752,6 +798,10 @@ public partial class App : Application
             {
                 // 用户在密码弹窗点取消：行 0 标 ✗「已取消 - 需要密码」，走既有失败收尾（不吞、不重抛）
                 captureException = new Exception(LocalizationManager.T("Status_PasswordCancelled"));
+                // 无人值守下「取消」不是用户意志，而是「拿不到密码」这一环境事实 ⇒ 退出码必须可判定为 2，
+                // 脚本据此补密码重试；退成通用 1 会让它当普通失败无脑重跑来撞同一堵墙。
+                if (CliHostPolicy.IsUnattended)
+                    passwordRequired = true;
                 await Dispatcher.UIThread.InvokeAsync(() =>
                     progressWindow.UpdateBatchItemStatus(0, BatchItemStatus.Failed,
                         LocalizationManager.T("Status_PasswordCancelled")));
@@ -782,13 +832,14 @@ public partial class App : Application
 
         if (elevationRequested)
         {
-            return await HandleElevationAsync(new[] { targetDir }, originalArgs, desktop);
+            var restarted = await HandleElevationAsync(new[] { targetDir }, originalArgs, desktop);
+            return restarted ? null : CliExitCode.Failure;
         }
 
         if (cancelled)
         {
             await Dispatcher.UIThread.InvokeAsync(() => progressWindow.Close());
-            return false;
+            return CliExitCode.Cancelled;
         }
 
         if (captureException != null)
@@ -803,13 +854,17 @@ public partial class App : Application
                 progressWindow.CompleteWithErrors();
             });
             await progressWindow.AutoCloseOrWaitAsync(() => progressWindow.Close());
-            return false;
+            // 无人值守缺密码单列一档（2）：脚本据此补密码重试，而不是当普通失败无脑重跑。
+            // 其余（损坏包 / 密码编码不匹配 / 0 文件）都是「没解出东西」，退出码 1。
+            return passwordRequired ? CliExitCode.PasswordRequired : CliExitCode.Failure;
         }
 
         // 成功：自动关闭（延迟来自设置 AutoCloseDelaySeconds）或等待用户手动关闭；关闭后按开关最终值删包（D19）
         await progressWindow.AutoCloseOrWaitAsync(() => progressWindow.Close());
         TryDeleteArchiveAfterExtract(archivePath, progressWindow.DeleteArchiveAfterExtractValue);
-        return false;
+        // 部分条目失败仍算失败（对齐 WPF ExtractResult.HasFailures）：
+        // 用户拿到了大部分文件，但「成功」会让脚本把残缺结果当完整结果用。
+        return hasFailures ? CliExitCode.Failure : CliExitCode.Success;
     }
 
     private static string GetArchiveBaseName(string archivePath)
@@ -834,6 +889,9 @@ public partial class App : Application
     {
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        // 无人值守判定必须在建窗之前置位（取密码 / 冲突策略 / 错误窗超时都读它）
+        CliHostPolicy.EnterUnattendedIfApplicable();
+
         var progressWindow = new ProgressWindow(LocalizationManager.T("Progress_Title_Extract"));
         Services.NativeSplash.Hook(progressWindow); // startup-native-splash：进度窗即终端窗口
         progressWindow.InitCancellation();
@@ -845,13 +903,16 @@ public partial class App : Application
         progressWindow.SetExtractPostActions(openFolder: false, deleteArchive: true, openFolderSeed: null);
 
         var settings = AppSettings.Load();
+        // 无人值守：ask → rename，避免无声等待一个永远不会来的回答
+        var conflictCode = CliHostPolicy.ResolveConflictAction(settings.FileConflictAction);
         // v0.5.7：「冲突时:」能力位 + 初值（与下方传给引擎的 livePolicy 同源，杜绝死开关）
-        progressWindow.SetConflictPolicyControl(ConflictPolicyFlow.Extract, settings.FileConflictAction);
+        progressWindow.SetConflictPolicyControl(ConflictPolicyFlow.Extract, conflictCode);
 
         var ct = progressWindow.CancellationToken;
         var doneEvent = new ManualResetEventSlim(false);
         Exception? captureException = null;
         bool cancelled = false;
+        int failedCount = 0;
         var succeededArchives = new List<string>();   // D19: 关窗后按开关最终值统一删包
 
         _ = Task.Run(async () =>
@@ -887,7 +948,9 @@ public partial class App : Application
                         {
                             // 结构分析遇密码类异常 → 弹密码框取密码后重试（owner 解析为当前进度窗）
                             (targetDir, password, stripRoot, addRoot) =
-                                await ResolveSmartDestWithPasswordAsync(archivePath, engine, password);
+                                await ResolveSmartDestWithPasswordAsync(
+                                    archivePath, engine, password,
+                                    promptPassword: CliHostPolicy.CreatePasswordPrompt());
                         }
                         else if (mode == "toname")
                         {
@@ -904,7 +967,7 @@ public partial class App : Application
                         // 根策略按**包**算，故冲突 options 必须逐包重建：建在循环外会让
                         // 上一包的剥根/加根串到下一包（多选混解时落点错乱）。
                         var conflictOptions = SelectedItemsExtractService.CreateExtractOptions(
-                            settings.FileConflictAction,
+                            conflictCode,
                             async info =>
                             {
                                 var result = await ExtractFlow.ShowConflictDialogAsync(progressWindow, info);
@@ -949,19 +1012,42 @@ public partial class App : Application
                             ProgressWindow.CreateBackgroundProgress(progressWindow));
 
                         // 叶子 4/5：直连引擎的批处理入口 → 密码弹窗兜底
+                        // 统计器同样包在旁路：单条目失败不抛错，靠它判「0 文件 = 失败」
+                        var tracker = new ExtractOutcomeTracker(progress);
+                        ExtractResult? batchResult = null;
                         var (extractOutcome, _) = await PasswordRetryLoop.RunAsync(
                             archivePath, password, engine,
                             owner: progressWindow,
                             setStatus: msg => progressWindow.SetStatus(msg),
                             attempt: async (pwd, token) =>
-                                await engine.ExtractAsync(archivePath, targetDir, pwd, progress, token, conflictOptions),
-                            ct: ct);
+                            {
+                                tracker.Reset();
+                                batchResult = await engine.ExtractAsync(
+                                    archivePath, targetDir, pwd, tracker, token, conflictOptions);
+                            },
+                            ct: ct,
+                            promptPassword: CliHostPolicy.CreatePasswordPrompt());
                         if (extractOutcome == PasswordRetryOutcome.Cancelled)
                             throw new PasswordRetryCancelledException(archivePath);
                         // 损坏/无效：弹窗循环已判定继续重弹无意义 → 抛错走既有失败收尾，
                         // 禁止落成功路径（否则会记录路径历史且 TryDeleteArchiveAfterExtract 会误删损坏源包）
                         if (extractOutcome == PasswordRetryOutcome.CorruptedOrInvalid)
                             throw new InvalidDataException(LocalizationManager.T("Status_ArchiveCorrupted"));
+
+                        // 「一条都没写出来却有条目失败」= 实质失败（与单文件 CLI 同一判据）
+                        tracker.ThrowIfNothingWritten(batchResult?.FailedEntries ?? 0);
+
+                        // 部分条目失败：仍然不记路径历史、不登记删包（残缺结果不能当成功），
+                        // 行状态标失败，最后统一以退出码 1 收尾。
+                        if (batchResult is { HasFailures: true })
+                        {
+                            failedCount++;
+                            await Dispatcher.UIThread.InvokeAsync(() =>
+                                progressWindow.UpdateBatchItemStatus(i, BatchItemStatus.Failed,
+                                    LocalizationManager.T("Progress_WriteFailed_Fmt",
+                                        batchResult.FailedEntries, targetDir)));
+                            continue;
+                        }
 
                         // 成功后把目标目录写入路径历史（多文件直解批处理逐项记录，重复路径由去重置顶）
                         PathHistoryManager.Record(targetDir);
@@ -975,6 +1061,8 @@ public partial class App : Application
                     catch (PasswordRetryCancelledException)
                     {
                         // 密码弹窗取消：该行标 ✗「已取消 - 需要密码」，批处理继续下一个包（决策 D7）
+                        // 无人值守下没有人工取消可言 ⇒ 计入失败数，最终退出码 1
+                        failedCount++;
                         await Dispatcher.UIThread.InvokeAsync(() =>
                             progressWindow.UpdateBatchItemStatus(i, BatchItemStatus.Failed,
                                 LocalizationManager.T("Status_PasswordCancelled")));
@@ -986,6 +1074,7 @@ public partial class App : Application
                     }
                     catch (Exception ex)
                     {
+                        failedCount++;
                         await Dispatcher.UIThread.InvokeAsync(() =>
                             progressWindow.UpdateBatchItemStatus(i, BatchItemStatus.Failed, ex.Message));
                     }
@@ -1015,7 +1104,7 @@ public partial class App : Application
         if (cancelled)
         {
             await Dispatcher.UIThread.InvokeAsync(() => progressWindow.Close());
-            AppShutdown.Request(desktop.Shutdown);
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Cancelled);
             return;
         }
 
@@ -1030,7 +1119,7 @@ public partial class App : Application
                 progressWindow.CompleteWithErrors();
             });
             await progressWindow.AutoCloseOrWaitAsync(() => progressWindow.Close());
-            AppShutdown.Request(desktop.Shutdown);
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
             return;
         }
 
@@ -1039,7 +1128,9 @@ public partial class App : Application
         {
             foreach (var p in succeededArchives)
                 TryDeleteArchiveAfterExtract(p, progressWindow.DeleteArchiveAfterExtractValue);
-            AppShutdown.Request(desktop.Shutdown);
+            // 有一个包失败就整体失败：脚本按单一退出码判断，不能把「N-1 成功 + 1 失败」报成 0
+            AppShutdown.Request(desktop.Shutdown,
+                failedCount > 0 ? CliExitCode.Failure : CliExitCode.Success);
         });
     }
 

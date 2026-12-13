@@ -238,7 +238,11 @@ public partial class App : Application
             Services.LifetimeDiagnostics.Install(desktop);
             Services.StartupTimer.Mark("Init.LifetimeDiag.Exit");
 
-            var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            // --unattended / --interactive 必须在这里再摘一次：本行走 Environment.GetCommandLineArgs()
+            // 重新读命令行，与 Program.Main 收到的 args 是两个数组。CliHostPolicy.ParseHostSwitches
+            // 幂等，第二次调用不会把已判定的 IsUnattended 清回 false。
+            var args = Services.CliHostPolicy.ParseHostSwitches(
+                Environment.GetCommandLineArgs().Skip(1).ToArray());
 
             if (args.Length == 0)
             {
