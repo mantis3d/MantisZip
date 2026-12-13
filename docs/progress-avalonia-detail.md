@@ -5,6 +5,23 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-13** — CLI 解压后打开目标文件夹接线（v0.5.10 第四项，计划 `cli-extract-open-folder.md`）
+- **触发**：v0.5.10 阶段第四项，计划 `.omo/plans/进行中/cli-extract-open-folder.md`（P2，2-3h）。开工前核 `AppConstants.Version` = `0.5.10`，与档位一致。用户对范围拍板选 A「全面对齐 WPF」：`--extract-here` / `--extract-to-name` / `--extract-smart` / `--extract` 四条单文件路径都接，多包批处理仍不接。
+- **WPF 原文核实**（计划里那个 ⚠「实施前需确认」的答案）：`git show 98ca7d42^:src/MantisZip.UI/AppPartials/App.Extract.cs` 里打开逻辑位于 `HandleExtractBatchCore` 的**完成分支**，条件 `settings.OpenFolderAfterExtract && allPaths.Count == 1 && lastDest != null && lastEngine != null` → `ResolveSmartOpenPathAsync(...)` → `OpenInExplorerStatic(openPath)`。`HandleExtractBatch` 只对 `mode == "extract"` 弹设置窗，随后把 `selectedMode` 映射成 `here`/`smart`/`toname`/`manual` 再统一调 `HandleExtractBatchCore` ⇒ **here / toname / smart / extract（弹窗）/ manual 五种模式全部生效**，不止计划正文写的 here + toname。时序是先 `SetComplete` 再打开再 `AutoCloseOrWaitAsync(2500)`（Avalonia 桌面路径是「先删包，再打开」，本处按「先打开再删包」执行，理由见下）。
+- **改了什么**（`src/MantisZip.UI.Avalonia/App.CliExtract.cs`）：
+  1. `RunCliExtractWithProgressAsync` 的 `SetExtractPostActions` 从 `openFolder: false, openFolderSeed: null` 改成 `openFolder: true` + `openFolderSeed: cliSettings.OpenFolderAfterExtract` —— 之前那个开关**连显示都不显示**。
+  2. 成功收尾：`AutoCloseOrWaitAsync` **之前**回读 `OpenFolderAfterExtractValue` / `DeleteArchiveAfterExtractValue`（关窗后窗口状态已不可靠，而倒计时内用户仍可切换这两个开关），关窗后 `if (openFolderAfterExtract && !hasFailures && !CliHostPolicy.IsUnattended) await OpenExtractedFolderAsync(...)`，最后才 `TryDeleteArchiveAfterExtract`。
+  3. 新增 `OpenExtractedFolderAsync(targetDir, archivePath, password, stripRoot, addRoot)`：定位走 `SmartOpenPathResolver`，Windows 下 `Process.Start(new ProcessStartInfo { FileName = openPath, UseShellExecute = true, Verb = "open" })`，异常只 `DebugLog`（与 `DefaultExtractPostActions` 同形）。
+  4. `PasswordRetryLoop` 的第二个返回值（实际用的密码）现在留在 `resolvedPassword` —— 收尾列已加密包要用它，形参那个可能是 null 或旧密码。
+  5. `CliExtractPostActions`：`SupportsOpenFolder` 从 `false` 改 `true` 并委托 `DefaultExtractPostActions`（`--extract` 弹窗里「解压后打开文件夹」此前是**死开关**：勾了没反应，还不报错），且无人值守时 `Task.CompletedTask`。
+  6. 多包批处理 `RunCliDirectExtractBatchAsync` 保持 `openFolder: false`，注释从「属挂起计划」改为写明判据（对齐 WPF `allPaths.Count == 1`，否则连弹 N 个窗口）。
+- **`Services/IExtractSession.cs`**：`DefaultExtractPostActions.OpenFolderAsync` 拆出带 `stripRoot` / `addRoot` 的重载 —— 智能解压的根策略在解压前就定了，没必要解完再列包猜（解压后源包可能已被「完成后删除压缩包」删掉）。原三参签名转调新重载并保持 `ConfigureAwait(false)`。
+- **三条边界（都是对齐 WPF + 本仓库既有契约）**：① **部分条目失败不打开** —— WPF 的打开逻辑只在 `failed == 0` 的 else 分支；② **无人值守不打开** —— `CliHostPolicy` 的语义是「无弹窗、确定性行为」，CI / 任务计划程序没有可见桌面，拉起资源管理器只会留下无人处理的进程；③ **先打开再删包** —— 删了源包，智能定位的 `ListEntriesAsync` 必然失败，只能退回 `dest`，用户会少进一层。
+- **测试**：新增 `tests/MantisZip.UI.Avalonia.Tests/CliExtractOpenFolderWiringTests.cs` 7 例源码文本守卫（`RepoRoot_IsLocatable` / 单文件叶子接线 + 旧死开关形态只剩批处理一处 / 关窗前回读 / 打开早于删包 / 批处理仍不接 / 弹窗能力位为真 / 无人值守拦截），沿用 `ExtractDefaultDestWiringTests` 的方法论。**诚实局限写在文件头**：只证明调用形态在，不证明资源管理器真的弹出来了（无头环境无从断言，真机验收见下）。写测试踩两个坑：正则里手写的换行/缩进必须先在归一化文本上验形态（`SetExtractPostActions( openFolder: true...` 与批处理那处 `SetExtractPostActions(openFolder: false...` 括号后空格不同）；关窗 `IndexOf` 必须从回读点往后找，否则会命中失败分支那处 `AutoCloseOrWaitAsync`。
+- **文档**：`docs/ARCHITECTURE.md` 的 `SmartOpenPathResolver` 消费者 3 处 → **5 处**（补 `DefaultExtractPostActions` 与 `App.OpenExtractedFolderAsync`），范围边界整段改写；`docs/superpowers/specs/2026-10-11-progress-window-status-line-design.md` 的能力位表把「CLI 批处理解压 → 📁 藏」拆成「CLI 单文件 ✅ / CLI 多包 藏」两行。
+- **真机验收未做**（本机为无头会话）：待用 `--extract-here` 解一个含单根目录的 zip 验证打开的是 `dest/my_project/`、散装包打开 `dest/`、`OpenFolderAfterExtract=false` 不打开、两包批处理不打开。
+- **校验**：`-Task build -Target avalonia` 0 警告；`-Task test -Target ui-tests --filter FullyQualifiedName~CliExtractOpenFolderWiring` 7 例全绿（`ok: true`）。
+- **未动**：版本号（规则 2）、其他 CLI 路径、`RELEASE_NOTES.md`（规则 18 待用户确认范围）。
 **2026-12-12（晚）** — CLI 无人值守健壮性：挂死修复 + 退出码 0/1/2/3 贯通（v0.5.10 第二项）
 - **触发**：v0.5.10 阶段第二项，计划 `cli-unattended-robustness.md`（P0，12-16h；完成后已归档至 `.omo/plans/已完成/`）。开工前核对 `AppConstants.Version` 为 `0.5.10`，与计划档位一致，无需询问升版本。
 - **改了什么**：新增两个类型 —— `src/MantisZip.UI.Avalonia/Services/CliHostPolicy.cs`（宿主判定 + 冲突 `ask→rename` + 密码入口 + 提权抑制）与 `src/MantisZip.UI.Avalonia/Models/CliExitCode.cs`（`Success=0 / Failure=1 / PasswordRequired=2 / Cancelled=3` + `FromOutcome`）。判定两档：命令行显式 `--unattended` / `--interactive`（**后者优先**），否则 `AttachConsole(ATTACH_PARENT_PROCESS)` 探查父控制台（成功=脚本/CI 拉起 ⇒ 无人值守；失败=Explorer 拉起 ⇒ 交互）。探测代码按 2026-11-28 探针实测结论写：先 attach 成功再 `GetConsoleProcessList` 数进程（count > 1），随后 `FreeConsole()` —— 未 attach 时该函数恒返回 0，所以「先 `GetConsoleWindow` 再数」恒假。

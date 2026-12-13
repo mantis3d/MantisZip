@@ -633,11 +633,13 @@ MantisZip.Core ──────┬── MantisZip.UI.Avalonia ──reference
 
 - **语义**：`GetCommonRootDirectory` 采用 **100% 严格公共根**——仅当所有**非目录**条目共享同一顶层目录时返回该目录（逐条取 `FullPath` 首个 `/` 前段，任一缺 `/` 或不同即返回 null）；**不**复用 Core 的 `ArchiveStructureAnalyzer.HasSingleRootDirectory`（≥60% 阈值，语义不同，会造成与 WPF 行为不一致）
 - **方法**：`ResolveSmartOpenPathAsync(archivePath, dest, password)`（`ListEntriesAsync` → `GetCommonRootDirectory` → `Path.Combine(dest, commonRoot)`，任何异常/空列表兜底返回 dest）
-- **消费者**（3 处接线，全部传本次解压实际使用的密码——加密包解压成功后 `ListEntriesAsync` 同密码必然成功）：
+- **消费者**（5 处接线，全部传本次解压实际使用的密码——加密包解压成功后 `ListEntriesAsync` 同密码必然成功）：
   - `MainWindowViewModel.OpenExtractedFolderAsync`（选中条目解压后，`ExtractSelectedEntriesCoreAsync` 调用）
   - `MainWindowViewModel.ExtractArchive`（主对话框全量解压后，按 `OpenFolderAfterExtract` 开关调用——曾因死代码从不打开，已修复）
   - `DragDropService`（拖拽解压后）
-- **范围边界**：`ExtractArchiveHere`/`ExtractArchiveToName`（应用内）与 WPF 一致不开文件夹；WPF CLI `--extract-here`/`--extract-to-name` 批处理会打开（`App.Extract.cs:614-619`），Avalonia CLI 是否对齐见 `.omo/plans/未开始/cli-extract-open-folder.md`
+  - `DefaultExtractPostActions.OpenFolderAsync`（`ExtractSession` 的桌面端口；另有带 `stripRoot` / `addRoot` 的重载，智能解压已知根策略时直接判定该打开哪一层，不列包）
+  - `App.OpenExtractedFolderAsync`（CLI 单文件解压收尾，`--extract-here` / `--extract-to-name` / `--extract-smart` / `--extract` 四条路径共用；**关窗后、删包前**执行，无人值守不打开）
+- **范围边界**：`ExtractArchiveHere`/`ExtractArchiveToName`（应用内）与 WPF 一致不开文件夹；CLI 单文件解压对齐 WPF `HandleExtractBatchCore` 的 `allPaths.Count == 1` 分支——**单包**时按开关打开（含部分条目失败不打开），**多包批处理**有意不打开（否则连弹 N 个资源管理器窗口）。弹窗侧能力位由 `CliExtractPostActions.SupportsOpenFolder => true` 提供，`--extract` 弹窗里那个复选框不再是死开关
 
 ### UI 模式：MVVM
 

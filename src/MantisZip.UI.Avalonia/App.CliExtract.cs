@@ -323,6 +323,45 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// 解压成功后打开目标文件夹（对齐 WPF <c>HandleExtractBatchCore</c> 的
+    /// <c>OpenFolderAfterExtract &amp;&amp; allPaths.Count == 1</c> 分支）。
+    /// <para>
+    /// 定位走 <see cref="SmartOpenPathResolver"/>：单根目录的包直接进那一层，避免用户再点一次；
+    /// 智能解压剥/加了根时按 <paramref name="stripRoot"/> / <paramref name="addRoot"/> 判定，不列包。
+    /// 任何失败只记诊断日志，绝不让「打开文件夹」把已经成功的解压变成失败。
+    /// </para>
+    /// </summary>
+    private static async Task OpenExtractedFolderAsync(
+        string targetDir,
+        string archivePath,
+        string? password,
+        string? stripRoot,
+        string? addRoot)
+    {
+        try
+        {
+            var engine = stripRoot is null && addRoot is null
+                ? ArchiveEngineFactory.GetEngineByExtension(archivePath)
+                : null;
+            var openPath = await SmartOpenPathResolver.ResolveSmartOpenPathAsync(
+                archivePath, targetDir, engine, password, stripRoot, addRoot);
+
+            if (!OperatingSystem.IsWindows()) return;
+
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = openPath,
+                UseShellExecute = true,
+                Verb = "open",
+            });
+        }
+        catch (Exception ex)
+        {
+            DebugLog($"OpenExtractedFolderAsync: failed for '{targetDir}': {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// 尝试在解压后删除原始压缩包（移动到回收站）。
     /// enabledOverride 非 null 时优先使用（解压窗口逐次勾选，不读全局设置、不写回）；
     /// null 时读 AppSettings.DeleteArchiveAfterExtract。
@@ -636,16 +675,26 @@ public partial class App : Application
     /// </summary>
     private sealed class CliExtractPostActions : IExtractPostActions
     {
-        /// <summary>CLI 不提供打开目录的能力位（开关不显示，完成侧动作跳过）。</summary>
-        public bool SupportsOpenFolder => false;
+        private readonly DefaultExtractPostActions _open = new();
+
+        /// <summary>
+        /// 提供打开目录的能力位：<c>--extract</c> 弹窗里那个「解压后打开文件夹」复选框
+        /// 此前是死开关（勾了没反应）。CLI 与桌面同一套语义 —— 用户勾了就打开。
+        /// </summary>
+        public bool SupportsOpenFolder => true;
 
         /// <summary>删包走统一入口（含回收站 / 永久删除的策略）。</summary>
         public void DeleteArchive(string archivePath, bool enabled)
             => App.TryDeleteArchiveAfterExtract(archivePath, enabled);
 
-        /// <summary>CLI 无打开目录动作，空实现。</summary>
+        /// <summary>
+        /// 打开目录委托给桌面同一实现（智能定位到实际解压出来的那一层）。
+        /// 无人值守（CI / 任务计划程序）不打开：那里没有可见桌面，拉起窗口只会留下无人处理的进程。
+        /// </summary>
         public Task OpenFolderAsync(string destinationPath, string archivePath, string? password)
-            => Task.CompletedTask;
+            => CliHostPolicy.IsUnattended
+                ? Task.CompletedTask
+                : _open.OpenFolderAsync(destinationPath, archivePath, password);
     }
 
     /// <summary>
@@ -681,8 +730,11 @@ public partial class App : Application
         progressWindow.Show();
         desktop.MainWindow = progressWindow;
 
-        // spec §11.2: CLI 解压 → 只显示「删包」开关（打开目录的 CLI 接线属挂起计划 cli-extract-open-folder.md，D18）
-        progressWindow.SetExtractPostActions(openFolder: false, deleteArchive: true, openFolderSeed: null);
+        // CLI 单文件解压：打开目录 / 删包两个开关都接线（对齐 WPF HandleExtractBatchCore 单包分支）。
+        // 初值镜像设置，运行中可在窗口底部改，收尾读最终值 —— 与桌面解压路径同一套语义。
+        var cliSettings = AppSettings.Load();
+        progressWindow.SetExtractPostActions(
+            openFolder: true, deleteArchive: true, openFolderSeed: cliSettings.OpenFolderAfterExtract);
 
         // 始终显示文件列表（单文件也显示）：批处理列表项 = 压缩包路径
         progressWindow.InitBatchMode(new[] { archivePath });
@@ -703,6 +755,8 @@ public partial class App : Application
         bool hasFailures = false;
         // 无人值守下取不到密码：退出码 2（可判定），不是通用失败 1。
         bool passwordRequired = false;
+        // 实际解压用的密码（PasswordRetryLoop 可能替换了形参里的那个）：收尾智能打开要列已加密包
+        string? resolvedPassword = null;
 
         _ = Task.Run(async () =>
         {
@@ -750,7 +804,8 @@ public partial class App : Application
                 // 不数就会把「0 文件写出」当成功（CLI 还会记路径历史 + 删源包）。
                 ExtractResult? extractResult = null;
                 var tracker = new ExtractOutcomeTracker(rawProgress);
-                var (singleOutcome, _) = await PasswordRetryLoop.RunAsync(
+                // 密码要留住：收尾的智能打开（SmartOpenPathResolver）需要它才能列已加密包
+                var (singleOutcome, successPassword) = await PasswordRetryLoop.RunAsync(
                     archivePath, password, engine,
                     owner: progressWindow,
                     setStatus: msg => progressWindow.SetStatus(msg),
@@ -765,6 +820,8 @@ public partial class App : Application
                     promptPassword: CliHostPolicy.CreatePasswordPrompt());
                 if (singleOutcome == PasswordRetryOutcome.Cancelled)
                     throw new PasswordRetryCancelledException(archivePath);
+                // 密码要留住：收尾的智能打开（SmartOpenPathResolver）需要它才能列已加密包
+                resolvedPassword = successPassword;
                 // 损坏/无效：弹窗循环已判定继续重弹无意义 → 抛错走既有失败收尾，
                 // 禁止落成功路径（否则会记录路径历史且 TryDeleteArchiveAfterExtract 会误删损坏源包）
                 if (singleOutcome == PasswordRetryOutcome.CorruptedOrInvalid)
@@ -859,9 +916,19 @@ public partial class App : Application
             return passwordRequired ? CliExitCode.PasswordRequired : CliExitCode.Failure;
         }
 
-        // 成功：自动关闭（延迟来自设置 AutoCloseDelaySeconds）或等待用户手动关闭；关闭后按开关最终值删包（D19）
+        // 成功：先取开关最终值（关窗后就读不到了），自动关闭（延迟来自设置 AutoCloseDelaySeconds）
+        // 或等待用户手动关闭；关闭后按开关最终值打开目录 / 删包（D19 + 对齐 WPF 单包分支）
+        var openFolderAfterExtract = progressWindow.OpenFolderAfterExtractValue;
+        var deleteArchiveAfterExtract = progressWindow.DeleteArchiveAfterExtractValue;
         await progressWindow.AutoCloseOrWaitAsync(() => progressWindow.Close());
-        TryDeleteArchiveAfterExtract(archivePath, progressWindow.DeleteArchiveAfterExtractValue);
+        // 先打开再删包：智能定位可能要列包猜公共根目录，源包还在才猜得出来
+        // 无人值守（CI / 任务计划程序）不弹资源管理器：那里没有可见桌面，
+        // 拉起一个窗口只会留下无人处理的进程，与 CliHostPolicy 的「无弹窗、确定性行为」相违。
+        // 部分条目失败时不打开（对齐 WPF：打开逻辑只在 failed == 0 的 else 分支）——
+        // 那种情况下用户该先看错误汇总，而不是被一个资源管理器窗口挡住。
+        if (openFolderAfterExtract && !hasFailures && !CliHostPolicy.IsUnattended)
+            await OpenExtractedFolderAsync(targetDir, archivePath, resolvedPassword, stripRoot, addRoot);
+        TryDeleteArchiveAfterExtract(archivePath, deleteArchiveAfterExtract);
         // 部分条目失败仍算失败（对齐 WPF ExtractResult.HasFailures）：
         // 用户拿到了大部分文件，但「成功」会让脚本把残缺结果当完整结果用。
         return hasFailures ? CliExitCode.Failure : CliExitCode.Success;
@@ -899,7 +966,8 @@ public partial class App : Application
         desktop.MainWindow = progressWindow;
         progressWindow.InitBatchMode(archivePaths);
 
-        // spec §11.2: CLI 解压 → 只显示「删包」开关（打开目录的 CLI 接线属挂起计划，D18）
+        // 多包批处理：只显示「删包」开关。打开目录有意不接线 —— 对齐 WPF
+        // HandleExtractBatchCore 的 allPaths.Count == 1 判据，否则 N 个包会连弹 N 个资源管理器窗口。
         progressWindow.SetExtractPostActions(openFolder: false, deleteArchive: true, openFolderSeed: null);
 
         var settings = AppSettings.Load();
