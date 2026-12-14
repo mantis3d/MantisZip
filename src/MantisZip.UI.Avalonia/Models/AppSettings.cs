@@ -99,8 +99,22 @@ public class AppSettings
     /// <remarks>
     /// 留空（用户主动清空）仍然回落「压缩包文件名去扩展名」，与引入模板前逐字节一致；
     /// 这是显式留空的语义，不再是出厂默认。
+    /// <para>
+    /// 出厂值改成本模板之前写盘的文件里还留着 <c>""</c>，读盘不会自动补 —— 由
+    /// <see cref="MigrateCompressRootNameDefaults"/> 按版本号一次性补齐，否则界面写着
+    /// 「默认 {parent}」而实际按压缩包文件名推导。
+    /// </para>
     /// </remarks>
     public string CompressRootName { get; set; } = "{parent}";
+
+    /// <summary>
+    /// 根目录名默认值的迁移版本：0 = 0.5.8 之前写盘的文件，1 = 已按 <c>{parent}</c> 出厂默认对齐。
+    /// </summary>
+    /// <remarks>
+    /// 用版本号而不是「值是否为空」判定：用户之后在 0.5.9+ 主动清空时，版本号会随值一起落盘，
+    /// 下次启动不会再被补回 <c>{parent}</c>。仅凭空串无法区分「旧版遗留」与「用户刻意清空」。
+    /// </remarks>
+    public int CompressRootNameDefaultsVersion { get; set; } = 0;
 
     /// <summary>
     /// 根目录名预设（压缩对话框与设置页共用同一份，增删即时持久化，最多
@@ -741,6 +755,9 @@ public class AppSettings
         settings.SmartHddDegree = Math.Clamp(settings.SmartHddDegree, 1, 16);
         // Phase 2 / Task 10：旧版默认规则集迁移到与 SSOT 对齐的版本
         MigrateAdaptiveOverridesDefaults(settings);
+        // 包内根目录名：0.5.8 之前写盘的文件里 CompressRootName 还是空串（当时出厂就是空），
+        // 而界面从 0.5.8 起写着「默认 {parent}」 —— 不迁移就会出现「文字说 A、实际按 B 跑」。
+        MigrateCompressRootNameDefaults(settings);
         // 文件关联：老的 7 个布尔开关 → 扩展名集合（只迁移一次，之后一律以集合为准）
         settings.AssocExtensions = settings.AssocExtensions is null
             ? AssocPreferences.MigrateLegacyFlags(settings)
@@ -1139,6 +1156,38 @@ public class AppSettings
             ConvertDefaultRuleNamesToKeys(settings.AdaptiveOverrides);
 
         settings.AdaptiveOverridesDefaultsVersion = CurrentAdaptiveOverridesDefaultsVersion;
+    }
+
+    /// <summary>
+    /// 根目录名默认值迁移的当前版本（见 <see cref="AppSettings.CompressRootNameDefaultsVersion"/>）。
+    /// </summary>
+    private const int CurrentCompressRootNameDefaultsVersion = 1;
+
+    /// <summary>
+    /// v0 → v1：把 0.5.8 之前写盘遗留的空串补成出厂值 <c>{parent}</c>。
+    /// <para>
+    /// 为什么需要它：<see cref="CompressRootName"/> 的出厂值在 0.5.8 从 <c>""</c> 改成了
+    /// <c>{parent}</c>，但读盘只做反序列化、**不会**把已存在的空串换成新默认值。结果是
+    /// 界面与帮助文档都写着「默认 {parent}」，老用户实际跑的还是「回落压缩包文件名」——
+    /// 同一份设置文件里两个事实源打架。
+    /// </para>
+    /// <para>
+    /// 为什么按版本号而不是「看到空串就补」：值本身就是用户可编辑的语义（主动清空 =
+    /// 用压缩包文件名），仅凭 <c>""</c> 分不出「旧版遗留」与「用户在 0.5.9 刻意清空」。
+    /// 版本号随值一起落盘，第二个版本起不再补。
+    /// </para>
+    /// </summary>
+    internal static void MigrateCompressRootNameDefaults(AppSettings settings)
+    {
+        if (settings.CompressRootNameDefaultsVersion >= CurrentCompressRootNameDefaultsVersion)
+            return;
+
+        // 只补「空 / 纯空白」：用户填过任何内容（字面名或别的模板）都原样保留，
+        // 那是他自己的选择，不是旧版遗留的默认值。
+        if (string.IsNullOrWhiteSpace(settings.CompressRootName))
+            settings.CompressRootName = "{parent}";
+
+        settings.CompressRootNameDefaultsVersion = CurrentCompressRootNameDefaultsVersion;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,6 +50,38 @@ public partial class ProgressWindow : Window
     /// 只等事件会永久挂住；定时复查 IsVisible 与 KeepOpenOnComplete 才能兜住丢失的唤醒。
     /// </summary>
     private const int ManualWaitHeartbeatMs = 250;
+
+    /// <summary>
+    /// 无人值守宿主下，错误压钉态的兜底等待毫秒数（0 = 维持无限等，GUI 语义不变）。
+    /// 由 <see cref="SetupUnattendedErrorTimeout"/> 显式覆写；未写时由
+    /// <see cref="EffectiveUnattendedErrorTimeoutMs"/> 按 <see cref="CliHostPolicy.IsUnattended"/> 现算。
+    /// </summary>
+    private int _unattendedErrorTimeoutMs;
+
+    /// <summary>
+    /// 本次进入错误压钉等待时实际生效的兜底毫秒数（0 = 无限等）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>为什么在等待时现算，而不是由创建方调用 <see cref="SetupUnattendedErrorTimeout"/> 置位：</b>
+    /// 2026-12-12 真机验证暴露了这个设计的致命处——计划要求「三处建窗点各自置位」，
+    /// 实现时只接了 <c>CliProgressPresenter</c> 一处，另外两处（<c>App.CliExtract.cs</c> 的单文件
+    /// 与批处理自建进度窗）漏掉，后果是<b>损坏包 / 截断包 / 加密包无密码 / 同名冲突全部挂死</b>：
+    /// 窗口照常显示、错误摘要照常写、<c>progress-wait-manual begin</c> 之后永远不返回，
+    /// 构建与全部单测依然全绿。凡是「每个调用点都要记得传」的开关，都会以这种方式静默失效。
+    /// </para>
+    /// <para>
+    /// 现算还顺带覆盖了「建窗早于判定」的时序：<c>--compress-separate</c> 的收集窗在
+    /// <c>EnterUnattendedIfApplicable()</c> 之前就建好了，若在构造期取值会恒得 false。
+    /// 进入等待时判定早已完成，读到的才是真值。
+    /// </para>
+    /// </remarks>
+    private int EffectiveUnattendedErrorTimeoutMs
+        => _unattendedErrorTimeoutMs > 0
+            ? _unattendedErrorTimeoutMs   // 显式覆写优先（测试与将来的特例）
+            : CliHostPolicy.IsUnattended
+                ? CliHostPolicy.UnattendedErrorCloseSeconds * 1000
+                : 0;
 
     /// <summary>
     /// 当前可见的进度窗口；无则为 null。
@@ -287,6 +320,24 @@ public partial class ProgressWindow : Window
     public bool KeepOpenOnComplete => _vm.KeepOpenOnComplete;
 
     /// <summary>
+    /// 显式覆写无人值守错误窗的兜底秒数（0 = 回到「按 <see cref="CliHostPolicy.IsUnattended"/> 现算」）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>为什么不再是必需接线：</b>判定本身在 <see cref="EffectiveUnattendedErrorTimeoutMs"/> 里现算，
+    /// 本方法只作为**测试与特例覆写**存在。原设计要求「三处建窗点各自置位」，2026-12-12 真机验证证明
+    /// 那种写法漏一处就把解压三条失败路径全部变成永久挂死（构建与单测全绿，只有真机跑才看得见）。
+    /// </para>
+    /// <para>
+    /// <b>为什么只对错误态生效：</b>成功路径本来就走 <c>AutoCloseDelaySeconds</c> 倒计时自动关；
+    /// 真正挂死的是「失败 → 压钉 → 无限等用户点关闭」这条。GUI 里那个压钉是正确的（用户可能
+    /// 需要读错误），所以不能改成全局行为。
+    /// </para>
+    /// </remarks>
+    public void SetupUnattendedErrorTimeout(int seconds)
+        => _unattendedErrorTimeoutMs = Math.Max(0, seconds) * 1000;
+
+    /// <summary>
     /// 当前为压缩流程（vs 解压）：置 true 时详细面板显示「压缩通道」说明行。
     /// 解压流程不设置（默认 false）。须在引擎开始上报 <c>BatchIndex</c> 之前设置。
     /// </summary>
@@ -448,8 +499,22 @@ public partial class ProgressWindow : Window
             // ① 钉住态：无限期等手动关闭；期间解钉 → 回到倒计时（用剩余毫秒继续，不重置为全值）
             if (_vm.KeepOpenOnComplete)
             {
-                if (await WaitForManualCloseAsync() == ManualWaitExit.Closed)
+                // 无人值守 + 错误态：等 EffectiveUnattendedErrorTimeoutMs 后强制收尾
+                // （0 = 无限等，GUI 不变）。失败路径在 CLI 里没有任何人会点「关闭」，不兜底就是永久挂死。
+                // 取值在进入等待这一刻现算，不依赖调用方是否记得调 SetupUnattendedErrorTimeout
+                // （2026-12-12 事故：三处建窗点只接了一处，解压三条失败路径全部挂死）。
+                //
+                // 错误态 = 红段有摘要（HasErrors）**或**批里有 ✗ 行（HasFailures）。后者是 2026-12-12
+                // 第二次真机验证暴露的：多包批处理里单个包失败只调 UpdateBatchItemStatus(Failed)，
+                // 它置 ✗ 行 + 压钉，却**不**重建红段摘要 ⇒ HasErrors 仍为 false ⇒ 兜底不生效 ⇒ 永久挂死。
+                // 只看 HasErrors 等于把「批量失败」这条最常见的路径漏在门外。
+                var hasErrorState = _vm.HasErrors || _vm.HasFailures;
+                var timeout = hasErrorState ? EffectiveUnattendedErrorTimeoutMs : 0;
+                var exit = await WaitForManualCloseAsync(timeout);
+                if (exit != ManualWaitExit.Unpinned)
                 {
+                    // Closed（用户/宿主关了）与 TimedOut（兜底到点）都直接收尾；
+                    // 只有 Unpinned 才回倒计时继续流程（D11）
                     closeAction();
                     return;
                 }
@@ -504,11 +569,21 @@ public partial class ProgressWindow : Window
         }
     }
 
-    /// <summary>手动等待的结束原因：窗口被关闭 / 用户解钉（应回到倒计时）。</summary>
+    /// <summary>手动等待的结束原因：窗口被关闭 / 用户解钉（应回到倒计时）/ 无人值守超时（应直接收尾）。</summary>
     private enum ManualWaitExit
     {
         Closed,
         Unpinned,
+
+        /// <summary>
+        /// 无人值守兜底超时。
+        /// <para>
+        /// <b>为什么不复用 <see cref="Unpinned"/>：</b>Unpinned 的语义是「回到倒计时」，而调用方
+        /// 处 <c>KeepOpenOnComplete</c> 此时仍是 true —— 复用会立刻回到「钉住态」再等一轮全新的
+        /// 超时，变成「每 10s 醒一次、永不收尾」的假修复。超时必须是一个独立的终结信号。
+        /// </para>
+        /// </summary>
+        TimedOut,
     }
 
     /// <summary>倒计时编辑态（仅 UI 线程访问）：编辑期间冻结倒数与文本回写（§10.4）。</summary>
@@ -580,7 +655,7 @@ public partial class ProgressWindow : Window
     /// 现在改成：**先订阅、再复查**，并加 250ms 心跳兜底（事件丢失 / 宿主直接收起窗口都能发现）；
     /// 同时不再用 <c>Task.Run + ManualResetEventSlim</c> 阻塞线程池线程。
     /// </summary>
-    private async Task<ManualWaitExit> WaitForManualCloseAsync()
+    private async Task<ManualWaitExit> WaitForManualCloseAsync(int timeoutMs = 0)
     {
         var exit = new TaskCompletionSource<ManualWaitExit>(TaskCreationOptions.RunContinuationsAsynchronously);
         EventHandler onClosed = (_, _) => exit.TrySetResult(ManualWaitExit.Closed);
@@ -589,6 +664,9 @@ public partial class ProgressWindow : Window
             if (e.PropertyName == nameof(ProgressViewModel.KeepOpenOnComplete) && !_vm.KeepOpenOnComplete)
                 exit.TrySetResult(ManualWaitExit.Unpinned);
         }
+
+        // 无人值守兜底：从进入手动等待起算（不包含进入之前的任何时间），到点返回 TimedOut。
+        var stopwatch = timeoutMs > 0 ? Stopwatch.StartNew() : null;
 
         // 顺序不能反：先订阅、再复查。旧实现先复查后订阅，中间的空档会丢事件。
         Closed += onClosed;
@@ -621,6 +699,11 @@ public partial class ProgressWindow : Window
                 {
                     LifetimeDiagnostics.Log($"progress-wait-manual exit reason=unpinned-heartbeat title='{Title}'");
                     return ManualWaitExit.Unpinned;
+                }
+                if (stopwatch is { ElapsedMilliseconds: var elapsed } && elapsed >= timeoutMs)
+                {
+                    LifetimeDiagnostics.Log($"progress-wait-manual exit reason=timeout elapsed={elapsed}ms title='{Title}'");
+                    return ManualWaitExit.TimedOut;
                 }
             }
         }

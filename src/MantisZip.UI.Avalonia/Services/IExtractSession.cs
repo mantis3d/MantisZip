@@ -74,14 +74,28 @@ public sealed class DefaultExtractPostActions : IExtractPostActions
 
     /// <inheritdoc />
     public async Task OpenFolderAsync(string destinationPath, string archivePath, string? password)
+        => await OpenFolderAsync(destinationPath, archivePath, password, stripRoot: null, addRoot: null)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// 带根策略的智能打开：智能解压剥/加的顶层根段已知时直接用它判定该打开哪一层，
+    /// 不必再列一遍包（源包可能已被「解压完成后删除压缩包」删掉，列不出来就只能退回 dest）。
+    /// </summary>
+    public async Task OpenFolderAsync(
+        string destinationPath,
+        string archivePath,
+        string? password,
+        string? stripRoot,
+        string? addRoot)
     {
         try
         {
             // 智能定位：单根目录的包直接进那层目录，避免用户再多点一次
-            var engine = ArchiveEngineFactory.GetEngineByExtension(archivePath);
-            var openPath = engine == null
-                ? destinationPath
-                : await SmartOpenPathResolver.ResolveSmartOpenPathAsync(archivePath, destinationPath, engine, password);
+            var engine = stripRoot is null && addRoot is null
+                ? ArchiveEngineFactory.GetEngineByExtension(archivePath)
+                : null;
+            var openPath = await SmartOpenPathResolver.ResolveSmartOpenPathAsync(
+                archivePath, destinationPath, engine, password, stripRoot, addRoot);
 
             if (!OperatingSystem.IsWindows()) return;
 

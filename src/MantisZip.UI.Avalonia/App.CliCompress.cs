@@ -40,7 +40,13 @@ public partial class App : Application
     private static void HandleCompress(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)
     {
         var myPaths = paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
-        if (myPaths.Count == 0) { AppShutdown.Request(desktop.Shutdown); return; }
+        if (myPaths.Count == 0)
+        {
+            // 一个有效路径都没有：stderr 说明 + 退出码 1（脚本据此判定失败）
+            Console.Error.WriteLine(LocalizationManager.T("Cli_StatusNoValidPath"));
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
+            return;
+        }
 
         // 显式管理退出：对话框关闭时默认 ShutdownMode(OnLastWindowClose) 会立即退出进程，
         // 但压缩流程需要在对话框关闭后继续显示 ProgressWindow（对齐 WPF HandleCompress 的
@@ -69,7 +75,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             App.DebugLog($"HandleCompress: ShowCompressDialogAndRun 异常: {ex.Message}");
-            AppShutdown.Request(desktop.Shutdown);
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
         }
     }
 
@@ -97,8 +103,9 @@ public partial class App : Application
         var confirmation = await dialog.Completion;
         if (confirmation is not Confirmed<CompressSettings> confirmed)
         {
-            // 取消 / 用户点 X：静默退出（对齐旧 Closed 事件「未开始压缩即退出」的语义）
-            AppShutdown.Request(desktop.Shutdown);
+            // 取消 / 用户点 X：静默退出（对齐旧 Closed 事件「未开始压缩即退出」的语义）。
+            // 退出码 3 而不是 0：什么都没压缩，脚本不该当成功。
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Cancelled);
             return;
         }
 
@@ -111,7 +118,8 @@ public partial class App : Application
         }
 
         // 成功/取消/失败都要显式退出：CLI 隐藏主窗口后无人再关进程，挂后台等于永不返回。
-        AppShutdown.Request(desktop.Shutdown);
+        // 退出码取结局状态：NotStarted / Failed 都是「没压出东西」或「压坏了」，一律 1。
+        AppShutdown.Request(desktop.Shutdown, CliExitCode.FromOutcome(outcome.State));
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -121,7 +129,13 @@ public partial class App : Application
     private static void HandleCompressQuick(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)
     {
         var myPaths = paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
-        if (myPaths.Count == 0) { AppShutdown.Request(desktop.Shutdown); return; }
+        if (myPaths.Count == 0)
+        {
+            // 一个有效路径都没有：stderr 说明 + 退出码 1（脚本据此判定失败）
+            Console.Error.WriteLine(LocalizationManager.T("Cli_StatusNoValidPath"));
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
+            return;
+        }
 
         // 显式管理退出：进度窗口是 CLI 模式下唯一窗口，默认 OnLastWindowClose 会在用户
         // 点击 X 时立即退出进程，后台压缩被强杀留下损坏的压缩包（对齐 WPF 的 OnExplicitShutdown 用法）
@@ -169,7 +183,11 @@ public partial class App : Application
             CustomFormats = new List<FormatDefinition>(settings.CustomFormats ?? new List<FormatDefinition>()),
         };
 
-        _ = CompressWithProgress(request, LocalizationManager.T("Cli_QuickCompress"), desktop);
+        // 即发即忘：进度窗自己负责跑完并关闭。退出码只能等它跑完才知道，
+        // 所以用 ExitWithCodeAsync 包一层——它无论成功/失败都会把码交给退出漏斗。
+        _ = ExitWithCodeAsync(
+            CompressWithProgress(request, LocalizationManager.T("Cli_QuickCompress"), desktop),
+            desktop);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -179,7 +197,13 @@ public partial class App : Application
     private static void HandleCompressSeparate(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)
     {
         var myPaths = paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
-        if (myPaths.Count == 0) { AppShutdown.Request(desktop.Shutdown); return; }
+        if (myPaths.Count == 0)
+        {
+            // 一个有效路径都没有：stderr 说明 + 退出码 1（脚本据此判定失败）
+            Console.Error.WriteLine(LocalizationManager.T("Cli_StatusNoValidPath"));
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
+            return;
+        }
 
         // 显式管理退出：进度窗口是 CLI 模式下唯一窗口，默认 OnLastWindowClose 会在用户
         // 点击 X 时立即退出进程，后台压缩被强杀留下损坏的压缩包（对齐 WPF 的 OnExplicitShutdown 用法）
@@ -213,16 +237,40 @@ public partial class App : Application
         return progressWindow;
     }
 
+    /// <summary>
+    /// 等压缩任务跑完再退出，并把它的退出码原样传出去（CLI 的三个压缩入口共用）。
+    ///
+    /// <para>
+    /// <b>为什么不让 <see cref="CompressWithProgress"/> 自己退出：</b>它跑在
+    /// <c>--compress-separate</c> / <c>--compress-combined</c> 的 <c>finally</c> 里，
+    /// 那些 finally 负责「无论如何都退出进程」。若两者都调 <see cref="AppShutdown.Request"/>，
+    /// 后到的默认 0 会盖掉内层刚判定出的失败码（<c>Request</c> 只是直转 <c>Shutdown</c>，
+    /// 后者以最后一次为准）——脚本就会把失败当成功。所以退出点只有一个，在这里。
+    /// </para>
+    ///
+    /// <para>
+    /// <c>exitCode</c> 初值是 <see cref="CliExitCode.Failure"/>：内层若抛异常（await 不返回），
+    /// <c>finally</c> 仍会执行，此时绝不能报成功。
+    /// </para>
+    /// </summary>
+    private static async Task ExitWithCodeAsync(
+        Task<int> run,
+        IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var exitCode = CliExitCode.Failure;
+        try { exitCode = await run; }
+        finally { AppShutdown.Request(desktop.Shutdown, exitCode); }
+    }
+
     private static async Task RunCompressSeparateThenExitAsync(
         List<string> paths,
         IClassicDesktopStyleApplicationLifetime desktop,
         ProgressWindow? progressWindow)
     {
-        try { await RunCompressSeparate(paths, desktop, progressWindow); }
-        finally { AppShutdown.Request(desktop.Shutdown); }
+        await ExitWithCodeAsync(RunCompressSeparate(paths, desktop, progressWindow), desktop);
     }
 
-    private static async Task RunCompressSeparate(
+    private static async Task<int> RunCompressSeparate(
         List<string> paths,
         IClassicDesktopStyleApplicationLifetime desktop,
         ProgressWindow? existingWindow = null)
@@ -253,7 +301,7 @@ public partial class App : Application
         };
 
         // 标题用批处理专用标题（InitBatchMode 不再覆盖标题，由调用方传入）
-        await CompressWithProgress(
+        return await CompressWithProgress(
             request,
             LocalizationManager.T("Progress_Batch_Title"),
             desktop,
@@ -267,7 +315,13 @@ public partial class App : Application
     private static void HandleCompressCombined(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)
     {
         var myPaths = paths.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
-        if (myPaths.Count == 0) { AppShutdown.Request(desktop.Shutdown); return; }
+        if (myPaths.Count == 0)
+        {
+            // 一个有效路径都没有：stderr 说明 + 退出码 1（脚本据此判定失败）
+            Console.Error.WriteLine(LocalizationManager.T("Cli_StatusNoValidPath"));
+            AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
+            return;
+        }
 
         // 显式管理退出：进度窗口是 CLI 模式下唯一窗口，默认 OnLastWindowClose 会在用户
         // 点击 X 时立即退出进程，后台压缩被强杀留下损坏的压缩包（对齐 WPF 的 OnExplicitShutdown 用法）
@@ -284,11 +338,10 @@ public partial class App : Application
         List<string> paths,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
-        try { await RunCompressCombined(paths, desktop); }
-        finally { AppShutdown.Request(desktop.Shutdown); }
+        await ExitWithCodeAsync(RunCompressCombined(paths, desktop), desktop);
     }
 
-    private static async Task RunCompressCombined(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)
+    private static async Task<int> RunCompressCombined(List<string> paths, IClassicDesktopStyleApplicationLifetime desktop)
     {
         var settings = AppSettings.Load();
 
@@ -336,26 +389,40 @@ public partial class App : Application
             CustomFormats = new List<FormatDefinition>(settings.CustomFormats ?? new List<FormatDefinition>()),
         };
 
-        await CompressWithProgress(request, LocalizationManager.T("Cli_CombinedCompress"), desktop);
+        return await CompressWithProgress(request, LocalizationManager.T("Cli_CombinedCompress"), desktop);
     }
 
     // ════════════════════════════════════════════════════════════════
     //  Shared: compress with ProgressWindow
     // ════════════════════════════════════════════════════════════════
 
-    private static async Task CompressWithProgress(
+    /// <summary>
+    /// 跑一次压缩并返回退出码，<b>不退出进程</b>（退出由调用方经 <see cref="ExitWithCodeAsync"/> 统一负责）。
+    /// </summary>
+    /// <remarks>
+    /// 退出码只有「全部条目都成功」才是 0：部分失败说明有些文件没压进去，
+    /// 脚本把 0 当成功会拿到残缺包。取消是独立码（3），与失败区分。
+    /// </remarks>
+    private static async Task<int> CompressWithProgress(
         CompressRequest request,
         string title,
         IClassicDesktopStyleApplicationLifetime desktop,
         ProgressWindow? existingWindow = null)
     {
+        // 无人值守判定必须在建窗之前置位：冲突策略降级、错误窗超时都读它。
+        CliHostPolicy.EnterUnattendedIfApplicable();
+
         // IPC 收集阶段用户已点 X 关闭窗口：不再启动压缩，直接退出（OnExplicitShutdown 下进程不会被
         // OnLastWindowClose 自动终止，必须显式 Shutdown，否则后台压缩会继续在不可见窗口上运行）
         if (existingWindow != null && !existingWindow.IsVisible)
         {
-            AppShutdown.Request(desktop.Shutdown);
-            return;
+            // 用户主动放弃 = 没压缩，也不是错误（计划 §4 明确定为「沿用现状」= 成功码，
+            // 因为这条路径只在 GUI 双击/右键的交互场景里出现，脚本不会走到）。
+            return CliExitCode.Success;
         }
+
+        // 无人值守：ask 没有可问的人 ⇒ 一次性降级成 rename（保留不丢数据的语义）
+        var conflictCode = CliHostPolicy.ResolveConflictAction(request.ConflictAction);
 
         // 窗口生命周期交给 CLI 呈现器：已有的收集窗不重复 Show，操作放线程池执行；
         // 本方法只保留「部分失败怎么呈现」「路径历史何时写」「进程何时退」这三个业务决策。
@@ -377,7 +444,7 @@ public partial class App : Application
                     // Task 6: 压缩流程标记 → 详细面板显示「压缩通道」说明行（Store 类文件不占通道）
                     window.IsCompressFlow = true;
                     // 「冲突时:」能力位 + 初值（与下方 resolver 的 livePolicy 同源，避免死开关）
-                    window.SetConflictPolicyControl(ConflictPolicyFlow.Compress, request.ConflictAction);
+                    window.SetConflictPolicyControl(ConflictPolicyFlow.Compress, conflictCode);
                     // 列表播种：压缩流程枚举全量条目（后台；失败/取消/超阈值放弃，终态 upsert 兜底）
                     CompressFlow.TrySeedEntryItemsInBackground(window, request, window.CancellationToken);
                 },
@@ -391,7 +458,7 @@ public partial class App : Application
                         // 实时策略源 = 进度窗口下拉，勾「应用到全部」后回写下拉
                         conflictResolver: CompressFlow.CreateResolver(
                             info => CompressFlow.ShowConflictDialogAsync(presenter.ActiveWindow!, info),
-                            request.ConflictAction,
+                            conflictCode,
                             () => presenter.ActiveWindow?.ConflictPolicyCode,
                             code => presenter.ActiveWindow?.SyncConflictPolicyFromDialog(code)),
                         onItemStatus: (index, status) =>
@@ -431,10 +498,13 @@ public partial class App : Application
         {
             // 呈现器已把错误摘要写进窗口并等用户关闭，这里只记录并退出（对齐旧 CLI 的 stderr 通道）
             Console.Error.WriteLine($"Compression failed: {ex.Message}");
+            return CliExitCode.Failure;
         }
 
-        // 成功/取消/失败/前置不成立都要显式退出进程（CLI 无主窗口兜底关闭）
-        AppShutdown.Request(desktop.Shutdown);
+        // 成功/取消/失败/前置不成立都要显式退出进程（CLI 无主窗口兜底关闭）——由调用方做。
+        // 退出码只有「全部条目都成功」才是 0：部分失败说明有些文件没压进去，
+        // 脚本把 0 当成功会拿到残缺包。
+        return failedCount > 0 ? CliExitCode.Failure : CliExitCode.Success;
     }
 
     // ════════════════════════════════════════════════════════════════

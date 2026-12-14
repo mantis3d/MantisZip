@@ -96,6 +96,25 @@ public class BatchItem : INotifyPropertyChanged
     public long FailedFiles { get => _failedFiles; set { if (Set(ref _failedFiles, value)) NotifyBatchProperties(); } }
     public long OverwrittenFiles { get => _overwrittenFiles; set { if (Set(ref _overwrittenFiles, value)) NotifyBatchProperties(); } }
 
+    // ── 详细状态信息（用于批处理列表第 4 列显示：主状态 + 详细信息）──
+    private long _fileTotalBytes;
+    private long _batchProcessedBytes;
+    private long _batchTotalBytes;
+    private double? _compressionRatio;
+    private double? _batchPercentComplete;
+    private double? _filePercentComplete;
+    private string? _statusDetailText;  // 计算后的详细状态文本（如 "132.64 MB (92%)"、"67.3% · 89.4 MB/s · 剩余 00:00:12"）
+
+    public long FileTotalBytes { get => _fileTotalBytes; set { if (Set(ref _fileTotalBytes, value)) NotifyBatchProperties(); } }
+    public long BatchProcessedBytes { get => _batchProcessedBytes; set { if (Set(ref _batchProcessedBytes, value)) NotifyBatchProperties(); } }
+    public long BatchTotalBytes { get => _batchTotalBytes; set { if (Set(ref _batchTotalBytes, value)) NotifyBatchProperties(); } }
+    public double? CompressionRatio { get => _compressionRatio; set { if (Set(ref _compressionRatio, value)) NotifyBatchProperties(); } }
+    public double? BatchPercentComplete { get => _batchPercentComplete; set { if (Set(ref _batchPercentComplete, value)) NotifyBatchProperties(); } }
+    public double? FilePercentComplete { get => _filePercentComplete; set { if (Set(ref _filePercentComplete, value)) NotifyBatchProperties(); } }
+
+    /// <summary>详细状态文本（主状态旁显示的详细信息，如大小、压缩比、速度、剩余时间等）。</summary>
+    public string? StatusDetailText { get => _statusDetailText; set { if (Set(ref _statusDetailText, value)) NotifyBatchProperties(); } }
+
     // ── 密码徽标 ──
     private BatchPasswordState _passwordState;
     private string? _matchedPassword;

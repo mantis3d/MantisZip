@@ -262,6 +262,18 @@ public class PasswordService
     {
         try
         {
+            // AES 条目的 2 字节 verifier 是确定性的：读到了就一定判得准，读不到说明包结构坏了
+            // （本地头缺失 / 0x9901 扩展字段非法）。旧实现只返回 bool，把「读不到」也归成
+            // 「密码不对」，损坏包于是被报成密码错误、用户反复重输永远打不开 —— 这里先做三态判定把它摘出来。
+            // 7z / ZipCrypto 无法区分（错密码与真损坏同表现为 data error），仍走下面的既有分类（KI-016）。
+            if (engine is ZipEngine
+                && ZipEntryAccess.FindAnyAesEntryName(archivePath) is { } aesEntry
+                && ZipEntryAccess.CheckAesPassword(archivePath, aesEntry, password)
+                    == ZipEntryAccess.AesPasswordCheck.ArchiveDamaged)
+            {
+                return PasswordVerifyInfo.CorruptedOrInvalid("压缩包结构损坏：AES 条目的校验信息读不到");
+            }
+
             bool ok = QuickVerifyPassword(archivePath, password, engine);
             return ok ? PasswordVerifyInfo.Success() : PasswordVerifyInfo.WrongPassword();
         }

@@ -1,8 +1,8 @@
 # Avalonia CLI `--extract-here` / `--extract-to-name` 打开文件夹对齐
 
-> **状态**: 📋 待实施 | **创建**: 2026-08-20 | **优先级**: P2 | **预估工时**: 2-3h
+> **状态**: ✅ 已完成（2026-12-13） | **创建**: 2026-08-20 | **优先级**: P2 | **预估工时**: 2-3h（实测约 3h）
 > **来源**: [avalonia-wpf-diff-plan.md](avalonia-wpf-diff-plan.md) 待决策 #3
-> **当前核实**: CLI 路径（`RunExtractCliAsync`）仍无打开文件夹逻辑，`SmartOpenPathResolver` 仅在 UI 路径使用
+> **归档**: 2026-12-13 实施并归档，随 v0.5.10；实施记录见 [docs/progress-avalonia-detail.md](../../../docs/progress-avalonia-detail.md) 的 `2026-12-13` 条目
 
 ## 背景
 

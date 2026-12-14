@@ -9,6 +9,7 @@ namespace MantisZip.UI.Avalonia.Converters;
 
 /// <summary>
 /// 将 BatchItemStatus 转换为本地化状态文本。
+/// 支持 ConverterParameter="ShowProgress"：仅 InProgress 返回 true（显示进度百分比），其余返回 false。
 /// </summary>
 public class BatchStatusToTextConverter : IValueConverter
 {
@@ -16,6 +17,12 @@ public class BatchStatusToTextConverter : IValueConverter
     {
         if (value is BatchItemStatus status)
         {
+            // ConverterParameter="ShowProgress"：仅 InProgress 显示进度百分比
+            if (parameter is string param && param == "ShowProgress")
+            {
+                return status == BatchItemStatus.InProgress;
+            }
+            // 默认：返回本地化状态文本
             return status switch
             {
                 BatchItemStatus.Pending => LocalizationManager.T("Progress_Batch_Status_Pending"),
@@ -26,7 +33,8 @@ public class BatchStatusToTextConverter : IValueConverter
                 _ => status.ToString()
             };
         }
-        return string.Empty;
+        // 无效值时：ShowProgress 返回 false，默认返回空字符串
+        return parameter is string p && p == "ShowProgress" ? false : string.Empty;
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

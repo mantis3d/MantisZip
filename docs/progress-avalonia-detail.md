@@ -5,6 +5,112 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-13（晚）** — 发布说明：新开 v0.5.10 一节，覆盖输入控件与 CLI 两项（规则 18）
+（v0.5.10 发布说明）
+
+- **触发**：用户「先写 RELEASE_NOTES.md」。v0.5.9 章节原样保留，本轮只在文件顶部新增 `## v0.5.10` 及其「文件说明 / 更新内容」两节。
+- **口径拍板（用户答复）**：① `release_version` = 「新开 v0.5.10 一节，v0.5.9 原样保留」；② `v059_released` = 「已发过 v0.5.9，只是本机没拉到 tag」。⇒ 本机 tag 只到 `v0.5.8`、`main` 停在 `0.5.9`、`alpha` 在 `0.5.10`，这只是本地现象，**不能据本地 tag 反推版本是否发布**（先前的错误推断链条：`git tag -l` 最新 `v0.5.8` + `main..alpha` 16 笔 + `main` 的 `AppConstants.Version=0.5.9`）。
+- **写进去的四条**（`git log main..alpha -- src tests` 穷举，v0.5.9 之后的产品提交只有三笔，其中一笔含两项）：① `--unattended` / `--interactive` 两个宿主开关（`Services/CliHostPolicy.cs`）→ 「新增 / Features」；② 输入控件可编辑 / 悬停 / 聚焦 / 禁用四态视觉可辨（issue #86）→ 「修复 / Fixes」，判据是 **v0.5.9 已发布、用户拿得到「五态同像素」的版本**，属已发版本可感知缺陷；③ CLI 解压后打开真正装着文件的那一层（`--extract` 弹窗那个勾了没反应的死开关是同一笔）→ 修复节；④ 无人值守四种情形不再挂死 + 退出码 0/1/2/3 → 修复节（退出码本身是能力新增，但它是「无输出地永久挂死」这条失信 bug 的解法，与挂死写同一条，不拆成两条重复叙述）。
+- **刻意没写的**：① 阶段第五项「Core 临时目录根可注入」（`core-temp-root-injectable.md`，2-3h）**尚未开工**，`MantisZip.Core` 仍硬编码 `%TEMP%\MantisZip` ⇒ `v0.5.10 验收口径`最后一句未达成，不进发布说明；② v0.5.9 章节遗漏的四条（压缩端按包计数 `a0fe8fbd` / 体积卡 `2b96b997` / 批处理文件列表单行 `5d7df222` / 智能加根根名一次性迁移 `939a2998`，后两条在 `v0.5.8` tag 里没有）按用户「v0.5.9 已发布」的口径**不回补**——改已发布版本章节会让线上说明与实际发出的包不一致，是否另议由用户决定。
+- **格式**：每条先中文后英文、`**功能名** — 说明`、条目之间空行；中英各一到两句、镜像同长；`**新增 / Features**` 排在 `**修复 / Fixes**` 之前（与 v0.5.9 / v0.5.8 章节同序）；四个包名按 `0.5.10` 写。
+- **校验**：`RELEASE_NOTES.md` 字节复核 `bom=False / ctrl=0 / loneLF=0 / loneCR=0 / crlf=928 / endCRLF=True`，与 HEAD 同编码；`git diff --stat` = 26 insertions / 0 deletions（纯新增，v0.5.9 及以下一字未动）。
+
+**2026-12-13** — CLI 解压后打开目标文件夹接线（v0.5.10 第四项，计划 `cli-extract-open-folder.md`）
+- **触发**：v0.5.10 阶段第四项，计划 `.omo/plans/进行中/cli-extract-open-folder.md`（P2，2-3h）。开工前核 `AppConstants.Version` = `0.5.10`，与档位一致。用户对范围拍板选 A「全面对齐 WPF」：`--extract-here` / `--extract-to-name` / `--extract-smart` / `--extract` 四条单文件路径都接，多包批处理仍不接。
+- **WPF 原文核实**（计划里那个 ⚠「实施前需确认」的答案）：`git show 98ca7d42^:src/MantisZip.UI/AppPartials/App.Extract.cs` 里打开逻辑位于 `HandleExtractBatchCore` 的**完成分支**，条件 `settings.OpenFolderAfterExtract && allPaths.Count == 1 && lastDest != null && lastEngine != null` → `ResolveSmartOpenPathAsync(...)` → `OpenInExplorerStatic(openPath)`。`HandleExtractBatch` 只对 `mode == "extract"` 弹设置窗，随后把 `selectedMode` 映射成 `here`/`smart`/`toname`/`manual` 再统一调 `HandleExtractBatchCore` ⇒ **here / toname / smart / extract（弹窗）/ manual 五种模式全部生效**，不止计划正文写的 here + toname。时序是先 `SetComplete` 再打开再 `AutoCloseOrWaitAsync(2500)`（Avalonia 桌面路径是「先删包，再打开」，本处按「先打开再删包」执行，理由见下）。
+- **改了什么**（`src/MantisZip.UI.Avalonia/App.CliExtract.cs`）：
+  1. `RunCliExtractWithProgressAsync` 的 `SetExtractPostActions` 从 `openFolder: false, openFolderSeed: null` 改成 `openFolder: true` + `openFolderSeed: cliSettings.OpenFolderAfterExtract` —— 之前那个开关**连显示都不显示**。
+  2. 成功收尾：`AutoCloseOrWaitAsync` **之前**回读 `OpenFolderAfterExtractValue` / `DeleteArchiveAfterExtractValue`（关窗后窗口状态已不可靠，而倒计时内用户仍可切换这两个开关），关窗后 `if (openFolderAfterExtract && !hasFailures && !CliHostPolicy.IsUnattended) await OpenExtractedFolderAsync(...)`，最后才 `TryDeleteArchiveAfterExtract`。
+  3. 新增 `OpenExtractedFolderAsync(targetDir, archivePath, password, stripRoot, addRoot)`：定位走 `SmartOpenPathResolver`，Windows 下 `Process.Start(new ProcessStartInfo { FileName = openPath, UseShellExecute = true, Verb = "open" })`，异常只 `DebugLog`（与 `DefaultExtractPostActions` 同形）。
+  4. `PasswordRetryLoop` 的第二个返回值（实际用的密码）现在留在 `resolvedPassword` —— 收尾列已加密包要用它，形参那个可能是 null 或旧密码。
+  5. `CliExtractPostActions`：`SupportsOpenFolder` 从 `false` 改 `true` 并委托 `DefaultExtractPostActions`（`--extract` 弹窗里「解压后打开文件夹」此前是**死开关**：勾了没反应，还不报错），且无人值守时 `Task.CompletedTask`。
+  6. 多包批处理 `RunCliDirectExtractBatchAsync` 保持 `openFolder: false`，注释从「属挂起计划」改为写明判据（对齐 WPF `allPaths.Count == 1`，否则连弹 N 个窗口）。
+- **`Services/IExtractSession.cs`**：`DefaultExtractPostActions.OpenFolderAsync` 拆出带 `stripRoot` / `addRoot` 的重载 —— 智能解压的根策略在解压前就定了，没必要解完再列包猜（解压后源包可能已被「完成后删除压缩包」删掉）。原三参签名转调新重载并保持 `ConfigureAwait(false)`。
+- **三条边界（都是对齐 WPF + 本仓库既有契约）**：① **部分条目失败不打开** —— WPF 的打开逻辑只在 `failed == 0` 的 else 分支；② **无人值守不打开** —— `CliHostPolicy` 的语义是「无弹窗、确定性行为」，CI / 任务计划程序没有可见桌面，拉起资源管理器只会留下无人处理的进程；③ **先打开再删包** —— 删了源包，智能定位的 `ListEntriesAsync` 必然失败，只能退回 `dest`，用户会少进一层。
+- **测试**：新增 `tests/MantisZip.UI.Avalonia.Tests/CliExtractOpenFolderWiringTests.cs` 7 例源码文本守卫（`RepoRoot_IsLocatable` / 单文件叶子接线 + 旧死开关形态只剩批处理一处 / 关窗前回读 / 打开早于删包 / 批处理仍不接 / 弹窗能力位为真 / 无人值守拦截），沿用 `ExtractDefaultDestWiringTests` 的方法论。**诚实局限写在文件头**：只证明调用形态在，不证明资源管理器真的弹出来了（无头环境无从断言，真机验收见下）。写测试踩两个坑：正则里手写的换行/缩进必须先在归一化文本上验形态（`SetExtractPostActions( openFolder: true...` 与批处理那处 `SetExtractPostActions(openFolder: false...` 括号后空格不同）；关窗 `IndexOf` 必须从回读点往后找，否则会命中失败分支那处 `AutoCloseOrWaitAsync`。
+- **文档**：`docs/ARCHITECTURE.md` 的 `SmartOpenPathResolver` 消费者 3 处 → **5 处**（补 `DefaultExtractPostActions` 与 `App.OpenExtractedFolderAsync`），范围边界整段改写；`docs/superpowers/specs/2026-10-11-progress-window-status-line-design.md` 的能力位表把「CLI 批处理解压 → 📁 藏」拆成「CLI 单文件 ✅ / CLI 多包 藏」两行。
+- **真机验收未做**（本机为无头会话）：待用 `--extract-here` 解一个含单根目录的 zip 验证打开的是 `dest/my_project/`、散装包打开 `dest/`、`OpenFolderAfterExtract=false` 不打开、两包批处理不打开。
+- **校验**：`-Task build -Target avalonia` 0 警告；`-Task test -Target ui-tests --filter FullyQualifiedName~CliExtractOpenFolderWiring` 7 例全绿（`ok: true`）。
+- **未动**：版本号（规则 2）、其他 CLI 路径、`RELEASE_NOTES.md`（规则 18 待用户确认范围）。
+**2026-12-12（晚）** — CLI 无人值守健壮性：挂死修复 + 退出码 0/1/2/3 贯通（v0.5.10 第二项）
+- **触发**：v0.5.10 阶段第二项，计划 `cli-unattended-robustness.md`（P0，12-16h；完成后已归档至 `.omo/plans/已完成/`）。开工前核对 `AppConstants.Version` 为 `0.5.10`，与计划档位一致，无需询问升版本。
+- **改了什么**：新增两个类型 —— `src/MantisZip.UI.Avalonia/Services/CliHostPolicy.cs`（宿主判定 + 冲突 `ask→rename` + 密码入口 + 提权抑制）与 `src/MantisZip.UI.Avalonia/Models/CliExitCode.cs`（`Success=0 / Failure=1 / PasswordRequired=2 / Cancelled=3` + `FromOutcome`）。判定两档：命令行显式 `--unattended` / `--interactive`（**后者优先**），否则 `AttachConsole(ATTACH_PARENT_PROCESS)` 探查父控制台（成功=脚本/CI 拉起 ⇒ 无人值守；失败=Explorer 拉起 ⇒ 交互）。探测代码按 2026-11-28 探针实测结论写：先 attach 成功再 `GetConsoleProcessList` 数进程（count > 1），随后 `FreeConsole()` —— 未 attach 时该函数恒返回 0，所以「先 `GetConsoleWindow` 再数」恒假。
+- **宿主开关的摘除点有两处**（同一个坑写进代码注释了）：`Program.Main` 与 `App.OnFrameworkInitializationCompleted` 各调一次 `CliHostPolicy.ParseHostSwitches`（方法是幂等的）。原因：后者走 `Environment.GetCommandLineArgs()` 重新读命令行，与 `Main` 收到的 `args` 是**两个数组**；`Main` 那处必须在 `ShouldShowSplash` 之前摘，否则 `args[0]` 是开关名时会落到 `SplashTextSpec` 的 default 分支，本该完全无窗口的脚本路径会多闪一个 splash。
+- **四处交互退化**（`docs/CLI.md` 新增「无人值守行为」表格）：同名冲突且 `FileConflictAction=ask` → 静默改名（不覆盖、不丢数据）；加密包无可用密码 → **立即以 2 失败**，不弹密码框；目标目录不可写 → **不提权**，以 1 失败并在 stderr 写原因（`HandleElevationAsync` 入口一次性早退，因为该方法每一条分支都要弹 `ElevationFailedDialog` / `ElevationInfoDialog` / `ElevationDialog`，而 CLI 下 `desktop.MainWindow` 为 null 时会造一个 `IsVisible=false` 的临时 owner 再 `ShowDialog`，没人会点）；失败后压钉的进度窗 → **10 秒后自动关闭**（只在错误态；成功态仍按 `AppSettings.AutoCloseDelaySeconds`）。
+- **退出码贯通**：`CliExitCode` 四值经 `AppShutdown.Request(desktop.Shutdown, code)` 这一个漏斗出去（`AppShutdown.cs` 早就支持传码，40 处调用方零处传非零值）。`App.CliInfra.cs` 的 `RunWithPathCollector` 里 `onCollected` 抛异常那处从默认 0 改成 `Failure`；其余几处仍默认 0 是**有意的**（多实例转发成功、提权重启成功、`--help` / `--test` 都算正常完成），注释写明「不要在 `finally` 里补一个默认 0 的 `Request`，那会盖掉内层刚判定的失败码」。
+- **真机验证抓出三个「构建与单测全绿、跑起来就失效」的缺陷**（都不是语法问题，而是接线 / 判定遗漏）：
+  1. **`SetupUnattendedErrorTimeout` 漏接线**。该方法只在 `Services/CliProgressPresenter.cs` 被调用；解压自建进度窗的三处（`App.CliExtract.cs` 的单文件 `RunCliExtractWithProgressAsync`、批处理 `RunCliDirectExtractBatchAsync`、`App.CliCompress.cs` 的收集窗）**从未调用** ⇒ 损坏 / 截断 / 加密 / 冲突四条解压路径照样挂在 `progress-wait-manual begin` 之后永不退出。修法：`Dialogs/ProgressWindow.axaml.cs` 加只读属性 `EffectiveUnattendedErrorTimeoutMs`（`_unattendedErrorTimeoutMs > 0 ? 覆写值 : CliHostPolicy.IsUnattended ? UnattendedErrorCloseSeconds * 1000 : 0`），在 `AutoCloseOrWaitAsync` **进入等待时现算** —— 顺带覆盖了 `--compress-separate` 的「建窗早于宿主判定」时序问题：判定晚到也照样生效。`SetupUnattendedErrorTimeout` 由此降级为「测试 / 特例覆写」，不再要求每个建窗点都记得调一次（这才是它当初漏三处的根本原因）。
+  2. **批量失败行不触发兜底**。多包批处理里单包失败只 `UpdateBatchItemStatus(i, BatchItemStatus.Failed, msg)` → 置 ✗ 行 + `KeepOpenOnComplete = true`，但**不重建 `ErrorSummaryText`** ⇒ `HasErrors` 仍为 false ⇒ 只判 `HasErrors` 的兜底不生效（症状：`两包批处理(一好一坏)` 85016ms HUNG，其余全绿）。修法：判定改为 `_vm.HasErrors || _vm.HasFailures`（`ProgressViewModel.HasFailures` 是 `_batchItems?.Any(i => i.Status == BatchItemStatus.Failed) ?? false`）。
+  3. **无人值守缺密码退出码是 1 而非 2**。`RunCliExtractWithProgressAsync` 的 `catch (PasswordRetryCancelledException)` 把异常转成 `captureException`，随后走通用 `return CliExitCode.Failure`。修法：加局部 `bool passwordRequired`，catch 内 `if (CliHostPolicy.IsUnattended) passwordRequired = true;`，末尾 `return passwordRequired ? CliExitCode.PasswordRequired : CliExitCode.Failure`。
+- **测试**：`tests/MantisZip.UI.Avalonia.Tests/ProgressWindowUnattendedTimeoutTests.cs` 9 例全绿（`DefaultOverride_IsZero_DeferringToPolicy`、`SetupUnattendedErrorTimeout_ConvertsSecondsToMs_AndClampsNegatives`、`UnattendedErrorCloseSeconds_IsTen`、**`UnattendedHost_GetsFallbackTimeout_WithoutAnyExplicitWiring`**（核心回归：什么都不设也兜底）、`InteractiveHost_GetsNoFallbackTimeout`、`ExplicitOverride_WinsOverHostPolicy`、`PinnedErrorState_ClosesAfterTimeout`、**`PinnedBatchFailureOnly_StillClosesAfterTimeout`**（缺陷 2 的回归）、`PinnedSuccessState_IsNotAffectedByTimeout`）+ `CliHostPolicyTests`。类实现 `IDisposable`，构造与 `Dispose` 都调 `CliHostPolicy.ResetForTest()`，防无人值守态漏给同批次用例。
+- **写测试踩的坑（记下来省下一个人半天）**：`window.InitBatchMode(...)` 会 `FindResource("IconCheckmark")`，无头宿主没有资源字典时抛 `System.InvalidCastException : Unable to cast object of type 'Avalonia.UnsetValueType' to type 'Avalonia.Media.Geometry'`（`ProgressWindow.axaml.cs:730`）⇒ 用例内加 `using var icons = new AppIconResources();` + `using MantisZip.Core.Models;`（`BatchItemStatus` 在 Core，不在 UI 程序集）。
+- **验证脚本 `.omo/tmp/verify-cli-unattended.ps1` 的两处自身 bug**（都是「脚本写错了，不是产品坏了」）：① 只读目标用例原先把 `good.zip` 放在可写父目录、只把 `ro-target` 设只读，而 `--extract-here` 的落点是**包所在目录**（可写）⇒ 恒 exit 0。改为把包本身放进只读目录（`Make-Good $ro` + `icacls $ro /deny "${User}:(W)"` / `/remove:d`）。② 加密包用例 `ExpectMaxMs` 10000 → 20000：缺密码也走 10s 兜底、实测 12862ms，而上限只判「有没有挂死」不是性能指标。另注：`-WorkRoot` 必须传字面 Windows 路径（`-File` 参数里 `$env:TEMP` 不展开，会拼成 `F:\GitHub\MantisZip\:TEMP` 报「文件名、目录名或卷标语法不正确」）。
+- **最终真机结果（13 项全 PASS）**：正常 8396ms / 损坏 12697ms exit1 / 截断 12903ms exit1 / 加密无密码 12862ms **exit2** / 同名冲突 8260ms exit0 + dup 2 份 / 不存在包 656ms exit1 / 目标只读 1011ms exit1 / 两包批处理 12934ms exit1 / 损坏包作压缩源 7800ms exit0 / H5 显式 `--unattended` 8239ms / H6 `--interactive` 63016ms（应挂住，预期）。修复前这四条「损坏 / 截断 / 加密 / 冲突」全是 >12s 强杀。
+- **校验**：`-Task build -Target avalonia -c Release` 0 警告；`-Task test -Target ui-tests` 全量 **1224 通过 / 3 skip / 0 失败**；`-Task test -Target tests`（Core）全绿 21.5s；`-Task guards` **14 项全 ✅**（含 `textintegrity` 扫 `docs/` 与 `.omo/` 全部 `.md`）。
+- **一处如实记下的 flake**：第一次跑全量 ui-tests 时 `MainWindowViewModelCommentTests.LoadArchive_WithComment_ShowsCommentPreview` 报 *Test Case Cleanup Failure*（`System.InvalidOperationException`），单跑该类的 2 例全绿、重跑全量不复现 ⇒ 属既有清理竞态，与本改动无关，未按规则 21 登记（不满足「可判定复评条件」这一条，且无法稳定复现）。
+- **未动**：版本号（规则 2，用户未提发版，仍 0.5.10）、工程结构（不拆独立 CLI exe、不改 `OutputType=WinExe`）、输出重定向（`WinExe` 固有，明确不在本计划内）、`AppSettings.AutoCloseDelaySeconds` 默认值、GUI 压钉语义（`ProgressWindowPinTests` 仍绿）。
+**2026-12-12** — 文档：v0.5.13 更换为两份「条目信息列」计划，网页类内容预览顺延 v0.5.15；补回合并时被丢弃的三行计划
+- **触发**：用户「`format-aware-column-visibility.md` 和 `archive-encryption-method-column.md` 这两个计划是不是没排期？如果是，我想替换掉现在的 0.5.13，把现在的 0.5.13 内容排在 0.5.14 后面」。先查证再动笔 —— 因为「没排期」和「没登记」是两种完全不同的事故。
+- **查证**：两份计划在 `docs/PLAN.md` 中**零引用**（不是排在 P3 或被标注「待评估」，是整个文件名在文件里不存在）。把 `.omo/plans/未开始` + `进行中` 的 46 份计划逐一比对 PLAN.md，查无此项的正好三份：`format-aware-column-visibility.md`、`archive-encryption-method-column.md`、`content-info-grid-layout.md`。
+- **根因定位到合并**：`git show 01f915f3^1:docs/PLAN.md`（alpha 侧）= 0 命中，`01f915f3^2:docs/PLAN.md`（plans 侧）= 3 命中，`01f915f3:docs/PLAN.md`（合并结果）= 0 命中 ⇒ 解决冲突时整段取了 alpha 侧的 PLAN.md。而 `01f915f3` 的提交信息写的是「同时并入 plans 的 4 份新计划」，实际 4 份里只有 `drag-out-virtual-files.md` 的表格行进了 PLAN.md。三行原文（含工时与说明）完整存活在 `01f915f3^2:docs/PLAN.md:265-275`。
+- **重排结果**（用户选方案 A：队列不动、只顺延网页预览）：
+  | 版本 | 工时 | 内容 |
+  |---|---|---|
+  | v0.5.11 | 22-30h | 拖拽直接解压 · 收尾（主从式多投放区） ← 不动 |
+  | v0.5.12 | 41-64h | 拖出给第三方文件管理器 ← 不动 |
+  | **v0.5.13** | **23-30h** | **条目信息列：`format-aware-column-visibility`（6-8h）+ `archive-encryption-method-column`（17-22h）** ← 换掉原「网页类内容预览」 |
+  | **v0.5.14** | 18-26h | 压缩任务队列 P0–P2 ← 不动 |
+  | **v0.5.15** | 12-20h | 网页类内容预览 ← 原 v0.5.13 |
+  | **v0.5.16** | 32-44h + 2-3 天 | 新功能与债务 ← 原 v0.5.15 |
+- **为什么两份列计划同装一版**：`format-aware-column-visibility` 是机制（把「用户偏好」与「生效值」拆开、按格式判定列的可用性），`archive-encryption-method-column` 是它的第一个消费者 —— 后者的五列（加密方式 / 压缩方法 / CRC32 / 条目注释 / 文件名编码）**必须登记进前者的 `ColumnAvailability.IsSupported`**（`archive-encryption-method-column.md` §5.8 末尾与 §9 第 5 条已写明）。先做机制则 #90 顺手登记；反过来做要返工一次。两段合计 23-30h，与 v0.5.11（22-30h）、v0.5.14（18-26h）体量相当，属于「一个计划占一个版本」原则的合理例外。
+- **第三份去哪了**：`content-info-grid-layout.md`（9-12h）同样是本轮被丢弃的行，按用户决定**留 B 档、不进 v0.5.13**，但**补回了 B 档表格**（否则下次仍然看不见）。它在 B 档的理由是它与 #90 的「卡片两行」耦合：那两行现在写在旧 4 行模型（`AppSettings.cs:404-425` 的 8 个 `TileRowShow*` / `ContentRowShow*` bool）上，槽位化后要改写，计划自估返工 2-3h。先做网格则 #90 只加两个槽位 id、不新增 bool —— 所以下一轮择优时它优先。
+- **一处必须写下来的判据冲突**：`docs/PLAN.md` 分档判据第 3 条是「削减失信 bug 优先于增加功能面」，而网页类内容预览（压缩包里选中 `.htm` 时丢图丢样式）**正是命中该条才插队进 A 档的**。它现在排到了 #90 之后 —— 这是用户拍板对优先级的覆盖，不是判据推导的结果。因此新阶段注记里写明「若 v0.5.15 之后它再被后推，要重新评估，不要照旧结论继续顺延」，避免三个月后有人翻到旧结论以为判据支持后置。
+- **`docs/PLAN.md` 的具体改动**：
+  - 原 v0.5.13（网页类内容预览）位置整段插入新阶段：6 条 `>` 注记（分工、登记通道、返工代价、判据冲突、B 档兄弟计划、验收口径）+ 两张「做什么 / 工时分项」表 + 验收口径 + 「明确不做」四条
+  - 网页预览段**整节搬迁**到队列段之后（不是就地改标题 —— 就地改会让 v0.5.15 段留在 v0.5.14 之前，编号与顺序对不上），并加「2026-12-12 再顺延」注记、`**v0.5.13 验收口径**` 改 v0.5.15
+  - 债务段标题与两处「尾部缓冲」文字改 v0.5.16；`:97` 的「Office 预览切片 3 并进 v0.5.15」→ v0.5.16；B 档头部 ④「后移到 v0.5.15」→ v0.5.16
+  - `**最后更新**` 2026-12-11 → **2026-12-12**
+  - **A 档执行约定新增第 5 条「当前排期（2026-12-12 起，以各阶段标题为准）」**：标题以外那些「2026-x-x 排期变更」注记记的是**当时的编号**（原文常出现「原 v0.5.13」字样），阶段一换号它们全部歧义，这条权威行把口径钉在标题上
+  - B 档补回 `content-info-grid-layout` 行（9-12h，末尾注明「2026-12-12 补回本表」与 `01f915f3` 丢行原因）
+  - 依赖链图新增一条：`format-aware-column-visibility（v0.5.13 第一项）── ColumnAvailability 登记通道 ──▶ archive-encryption-method-column（v0.5.13 第二项）── 卡片两行 ──▶ content-info-grid-layout（B 档）`
+- **四份计划头部同步**：`format-aware-column-visibility.md` 加「**排期**: v0.5.13 第一项（2026-12-12 用户拍板）」+ 排期理由 + 前置改写（原「与 #90 无代码顺序依赖」→「排期上先于 #90」）；`archive-encryption-method-column.md` 加「**排期**: v0.5.13 第二项」+ 排期说明（含五列登记义务与 B 档兄弟计划）；`compress-job-queue.md` 档位行补「2026-12-12 用户拍板『替换 v0.5.13』时本阶段**不动**」；`html-mht-chm-preview.md` 加「**排期**: v0.5.15」+ 顺延说明。
+- **执行中的两次返工（教训，下次别再犯）**：
+  1. 第一版改号脚本用三引号多行字符串写文本块，里面的裸 `\n` 直接落盘 → `docs/PLAN.md` 出现 **23 个 loneLF**（`bytecheck` 报 `loneLF=23`）。改为 `crlf()` 归一函数，让 `sub` / `sub_all` 内部对 `new` 一律归一后再替换。
+  2. 第一版就地替换新阶段标题，导致 v0.5.15 网页预览段**留在 v0.5.14 队列段之前**（编号跳号、顺序颠倒）；且搬迁时把债务标题整个替换掉。改为「切出 → 摘除 → 插到债务段之前 → 保留债务标题」。**教训：改号类任务里「换标题」与「换位置」是两件事，一旦编号改变就意味着顺序改变，必须显式做搬迁而不是只改字符串。**
+- **校验**：`pwsh -File scripts\verify-repo.ps1 -Task check` → 版本 0.5.10 六处一致、三语 1586 key、14 项守卫全过（含 `textintegrity` 扫 `docs/` 与 `.omo/` 全部 `.md`）；五份 Markdown 字节复核 `bom=False / loneLF=0 / loneCR=0 / ctrl=0`，`endCRLF` 与 HEAD 逐份一致。
+- **未动**：版本号（规则 2，用户未提发版）、产品代码、`RELEASE_NOTES.md`（规则 18 属发版动作，本次是纯排期）。
+
+**2026-12-11（晚）** — 文档：阶段重排「一个计划占一个版本」，拖拽收尾独立为 v0.5.11，分段着色退 B 档
+- **触发**：用户「进度条分段着色往后推迟，要不要把这两个拖拽计划单独出一个版本？否则他们放到哪个版本都是导致版本太大？」
+- **核查结论**：拖出给第三方本来就是专版（41-64h），不需要再拆；真正的病灶是 v0.5.10 把「已完成的输入控件 + CLI 的 P0 挂死修复 + 拖拽收尾 22-30h + 两个小项」挤成 42-61h。判断依据是「一个计划占一个版本」——纯样式件没有理由等 22-30h 的拖拽真机验收一起发版。
+- **重排结果**（用户拍板）：
+  | 版本 | 工时 | 内容 |
+  |---|---|---|
+  | v0.5.10 | 约 20-31h（剩余 12-18h） | 输入控件（✅ 已完成）+ CLI 无人值守 P0 + CLI 打开文件夹 + Core 临时根 |
+  | v0.5.11 | 22-30h | **拖拽直接解压 · 收尾（主从式多投放区）** ← 从 v0.5.10 整段移出 |
+  | v0.5.12 | 41-64h | 拖出给第三方文件管理器 |
+  | v0.5.13 | 12-20h | 网页类内容预览（去掉分段着色） |
+  | v0.5.14 | 18-26h | 压缩任务队列 P0–P2 |
+  | v0.5.15 | 32-44h + 2-3 天 | 新功能与债务 |
+- **为什么 v0.5.11 先于 v0.5.12**：两个拖拽改同一处代码（`OverlayRender` 渲染路径 / `ExecuteAfterDropAsync` 松手契约 / 中性态可见性语义），语序颠倒要返工重画；相邻两版也保证覆层行渲染器的设计思路不会凉。
+- **`progress-bar-segments.md` 退 B 档**：重核发现它的落点「独立总进度条」在 v0.5.9 就被底纹版整块删除（`ProgressWindow.axaml` 那 13 行现在是 StatCard「总大小」卡，全文只剩 `:556` 的单文件进度条），`Controls/SegmentProgressBar.cs` 全仓 0 引用；「底纹只在完整档、分段条服务其他三档」的互补判据也失效（底纹现在五档共用）。计划头补「已退回 B 档 + 退档理由 + 复评条件（v0.5.10 发布后用满一个版本周期看叠加收益）」，`docs/PLAN.md` 的 B 档表格新增一行。
+- **顺带修掉的旧账**：①`docs/PLAN.md` v0.5.15 标题工时 22-30h → **32-44h + 2-3 天**（表内加总一直是后者）；②v0.5.13 段末那条「2026-12-04 并入 v0.5.10」重复注记删除（v0.5.10 已自述）；③v0.5.10 标题 42-61h 与表内 40-57h 的口径不一致 —— 按新表重算为 **约 20-31h**，输入控件行的工时列写明「6-9h + 守卫与死代码 2-4h」使加总对得上；④v0.5.12 段内 8 处「v0.5.10 的 Task 7」→ v0.5.11。
+- **涉及文件 8 个**：`docs/PLAN.md`（+49/-27）、`.omo/plans/未开始/drag-out-virtual-files.md`（+14/-13）、`.omo/plans/未开始/progress-bar-segments.md`（+8/-3）、`.omo/plans/未开始/compress-job-queue.md`（+1/-1）、`.omo/plans/进行中/drag-drop-direct-extract.md`（+1/-1）、`docs/KNOWN_ISSUES.md`（+1/-1，KI-027 里引用的队列阶段号 v0.5.12 → v0.5.14）、`docs/PROGRESS.md`（+2/-0）、`docs/progress-avalonia-detail.md`（+19/-0）。
+- **未改**：`AppConstants.Version` 仍为 **0.5.10**（规则 2，本阶段还没发版）；`.omo/plans/已完成/*` 与 `docs/PROGRESS.md` / 本文里 12-11 之前的 v0.5.x 历史陈述一律不动（记的是「当时怎么排的」）。
+- **验证**：`-Task check` ok=True（版本 0.5.10 六处 / 三语 1586 key / 14 项守卫全部通过）；五个文件 `bom=False / loneLF=0 / loneCR=0 / ctrl=0`，行尾 CRLF 与尾部换行状态均与 HEAD 一致。
+
+**2026-12-11** — 文档：合并 `plans` 与 `beta` 到 `alpha`，阶段排期按 alpha 口径重编号
+- **beta 并入（4 笔产品代码）**：`5d7df222` 批处理文件列表单行显示；`91e1b6bd` WinZip AES 密码校验改用条目本地头偏移定位数据区（issue #98）；`dba8f0f0` 损坏的 AES 包不再被报成「密码错误」；`939a2998` 智能加根默认根名补一次性迁移。**合并时必须重新构建 + 跑测试**：四笔都基于 12-05 前后的基线，文本无冲突不代表语义无冲突（`ProgressWindow.axaml` / `ProgressViewModel.cs` / `AppSettings.cs` / `PasswordService.cs` 同期都在 alpha 上动过）。
+- **冲突总数 1 处**（`docs/PROGRESS.md`）：两边都在 12 月榜首插入同日条目。解法是 beta 的 `12-10` 放在「12-11 合并」之后、「12-08 拖出立项」之前。`ProgressWindow.axaml` 等源文件全部自动合并成功。
+
+- **背景**：`origin/plans` 自 2c37af7b 起有 7 笔纯文档提交（规则 19 允许），但两边对 v0.5.9 / v0.5.10 的划分已分叉 —— alpha（12-03 收窄）的 v0.5.9 = 进度窗底纹、v0.5.10 = 输入控件 + 拖拽收尾 + 碎片清仓；plans（12-08 插队）的 v0.5.9 = 拖拽收尾、v0.5.10 = 拖出给第三方。两份 `docs/PLAN.md` 无法直接并。
+- **用户拍板（三问三答）**：①排期**以 alpha 为准**、plans 的文档并进来重编号；②beta 的 4 笔修复**一起合**；③合并后 `plans` **快进追上 alpha**，分支保留但内容同步。
+- **重编号映射**：plans 的「拖出给第三方」v0.5.10 → **v0.5.11**；网页预览 v0.5.11 → **v0.5.12**；压缩任务队列 v0.5.12 → **v0.5.13**；新功能与债务 v0.5.13 → **v0.5.14**。alpha 的 v0.5.9 / v0.5.10 原样保留。
+- **`docs/PLAN.md` 4 处冲突的处理**：①文档头取「2026-12-11 / 0.5.10」；②v0.5.9/v0.5.10 边界补回 plans 独有的 4 个历史追加块（`二次/三次/四次/五次追加`），其中「后推到 v0.5.11」改 **v0.5.12**；③plans 的拖出阶段整段重编号后接在 v0.5.10 之后；④plans 的 `### 阶段（待定版本号）` 整节删除，改留一行「已并入 v0.5.10」记录。
+- **交叉引用同步 15 处**：`:100` Office 切片 3 → v0.5.14；`:135`/`:209`/`:220` 分段着色 → v0.5.12；拖出阶段的 `v0.5.9 Task 7` → v0.5.10（4 处）、`明确不做`里的参数条带 → v0.5.10；`:241` 队列窗 → v0.5.13；`:249`/`:250`/`:252` 尾部缓冲 → v0.5.14；`:261` B 档头部 → v0.5.14；`:267` P0–P2 → v0.5.13；`:340` 依赖链 → v0.5.12。
+- **「进行中」/「已归档」两张表**：`拖拽直接解压 · 视觉层收尾` 与 `压缩加速三开关 UI 收敛` 取 plans 版（措辞更新过、「已排入」改为 v0.5.10）；`VirtualFileDataObject` 归档行取 plans 版（含「2026-12-08 部分回归」说明，位置改为 v0.5.11）。
+- **`docs/PROGRESS.md`**：12-08 条目（拖出立项）置于 12 月最前，版本号与 9 处交叉引用按新编号改写；新增 12-11 合并里程碑。**`docs/progress-avalonia-detail.md`** 的 12-08 条目同步（标题 `v0.5.10` → `v0.5.11`，补一行「并入 alpha 后重编号」）。
+- **本地化/序列化**：零产品代码改动，`-Task check` ok=True（版本 0.5.10 六处 / 三语 1586 key / 14 项守卫）。
 
 **2026-12-08（守卫 + ComboBox 状态色）** — ComboBox 悬停 / 按下 / 禁用态改用输入态主题色（issue #86 收尾）
 
@@ -25,6 +131,38 @@
 **踩坑**：无头用例里若把 `App.axaml` 的 `<FluentTheme />` 一并搬到 `Window.Styles`，FluentTheme 作为 `IResourceProvider` 会在**窗口作用域**被查到，比 Application 级主题字典更近，于是「键明明加了却测出旧色」——第一版测试就这样假红了两次。正确做法是搬 App 样式时**跳过 `FluentTheme`**（它属于 Application 级，由用例开头统一补一份）。
 
 **文档同步**：`AGENTS.md` 规则 4 输入控件小节补「ComboBox 状态色只能写进主题字典」与回归入口；`docs/MAINTENANCE.md` §4 `inputbg` 行补 ①b 双向检查与 2026-12-08 事故、覆盖边界补「只查键名在不在，解析期遮蔽由渲染测试兜」。
+
+**2026-12-08** — 计划立项：拖出给第三方文件管理器（标准虚拟文件 + 悬停切换区，v0.5.11）
+
+- **用户指令**（原文）：「那个你看没用就删掉吧，然后是更新计划还是怎样？」→ 删掉一次性探针脚本 `scripts/probe-dragdrop.ps1`（从未入库），并按拍板的「固定 Ctrl」「写计划 + 插阶段 + 级联重编号一次提交」推进。
+- **取证方式**：临时探针直调 `DoDragDrop`，逐个模式测「落点最终 `dwEffect` + 实际落盘个数 + 内容校验」。四个会原样复发的坑全部记进计划 §1.4：①`tymed` 是位掩码（Explorer Drop 阶段传 `tymed=13`），按 `== TYMED_HGLOBAL` 判断会把内容请求回 `DV_E_FORMATETC` ⇒「文件收下了但内容空」；②`dwAspect` 同样是位掩码（目标常传 `3`）；③`FileContents` 用自定义 `IStream` 时被读成全 0（长度对、内容全 0，极易误判成功）；④`IStream` vtable 索引 `Read=3`/`Write=4`，写成 4 时「校验」实际在覆盖数据。
+- **修饰键实测**（同一虚拟文件、同一落点）：不按 `COPY(1)`、**Ctrl `COPY(1)` 可用**、Shift `MOVE(2)`（语义是移动，不采用）、**Alt `NONE(0)` 不可用** —— Alt+拖拽被占用为「创建快捷方式」，需要真实路径，Explorer 在 Alt 下**完全不请求** `FileGroupDescriptorW` / `FileContents`（Drop 阶段只问 `cf=50087/49574/50094/49573` 这些内部 Shell 格式）。
+- **区域判定**：Explorer（`CabinetWClass` / `DirectUIHWND`）与 Total Commander（`TTOTAL_CMD` / `LCLListBox`）内部都只采到 **1 个区域** ⇒ 蓝区只能整窗一层淡底，画不出「文件区边界」；`dwEffect` 在两者上都可驱动（既见 `NONE(0)` 也见非 0），故蓝区的触发条件是「我们的决策 == 交给目标」**且** `dwEffect != NONE`，不能只看后者（Explorer 悬停时也报 `COPY`）。
+- **方案要点**：①Core 新增「解码进调用方 Stream」（`ArchiveEntryExtractor` 现只有 memory / head / head-tail 三档）；②`ArchiveVirtualFiles` 负责快照 → 描述符 → 格式枚举 → `GetData` 分发，表示能力在交付前就判掉（格式只 ZIP/7z、路径无非法段且 <260、加密条目需会话内已有密码、目录展开非空）；③≤64 MB 走 `TYMED_HGLOBAL`，更大走 `TYMED_ISTREAM`；④`CustomDataObject` 的 `EnumFormatEtc` 扩成三条并按 `Available` 裁剪；⑤设置项只决定「认不出落点窗口时怎么办」，Explorer 等认得的窗口**永远默认我们自己解压**、Ctrl 临时反过来。
+- **为什么单独一阶段**：用户拍板不与 v0.5.10 的 Task 7 一次做完 —— 两个方向（拖出给第三方 vs 我们自己解压的覆层）混在一个阶段会互相拖累验收；但本阶段仍排在 v0.5.10 之后，因为蓝区复用 Task 7 的覆层形态。
+- **交付**：`docs/PLAN.md` 插入新阶段（合并后编号为 v0.5.11，约 33-51h，四项功能行 + 验收口径 + 明确不做），原三段顺延为 v0.5.12 / v0.5.13 / v0.5.14，9 处交叉引用同步，VirtualFileDataObject 归档行的废弃理由改写；新增计划文档 `drag-out-virtual-files.md`（398 行）；`docs/PROGRESS.md` 12 月里程碑一条。**未改任何产品代码、未动版本号**。验证：`-Task check` ok=True（版本 0.5.9 六处 / 三语 1584 key / 13 项守卫）；三份文档 `bom=False` / `loneLF=0` / `loneCR=0` / 无控制字符 / 结尾 CRLF。
+- **2026-12-11 并入 alpha 后重编号**：alpha 侧把 v0.5.9 收窄为「进度窗」、v0.5.10 定为「输入控件 + 拖拽收尾 + 碎片清仓」，本阶段相应由 v0.5.10 顺延为 **v0.5.11**，其后网页预览 → v0.5.12、压缩任务队列 → v0.5.13、新功能与债务 → v0.5.14；计划文档 `drag-out-virtual-files.md` 内的阶段号引用（12 处 v0.5.9 → v0.5.10、3 处 v0.5.10 → v0.5.11）同步改写。
+
+**2026-12-07** — 计划立项：内容视图信息区多列化（槽位网格 + 逐槽位开关）
+
+- **用户指令**（原文）：「我刚想到一个问题，如果增加信息列，文件列表的"内容视图"就会因为信息列太多而导致每个条目占用空间太高，你看看，然后跟我讨论。」→ 实测讨论后拍板「按D推进，我本来就有计划让内容视图显示更多的数据，比如图片的像素尺寸或者音频的时长，所以改成双列甚至是三列是必须要做的。」再答「1，先不改。2，直接换成"每个槽位一个开关"。」
+- **实测数据（本次关键取证）**：临时 `[AvaloniaFact]` 真实物化 Content `ItemTemplate` 泵布局读 `Bounds.Height` —— Content 单行 **155px**（= Padding 8×2 + 信息块 139px），信息块 139 = 名称 19 + 4×`ControlHeightSm`(26) + 3×`SpacingXxs`(4)；缩略图只有 128px ⇒ **行高由文字驱动，不是图片**。硬加 #90 两行 → 199 + 16 = **215px（+39%）**。改 2–3 列后信息块 75px → 行高 **144px（−7%）**、容量 4 → 6；即使三列三行（8 槽位）105px 仍 ≤ 128px，行高不动。Tile 默认两行时 275px，加两行 335px（+22%）。
+- **在四个方案中做的取舍**：A 加密状态做名称行尾小锁徽标（零增长但要改状态机、且压缩方法仍无处放）；B 卡片一行并联「AES-256 · Deflate」（+19%，需改行机制支持「一行两项」）；C 保持 #90 原样（默认关，开了就 215px）；D 信息区改多列网格（−7% 且容量翻倍，但要动 15 处联动 + 假列头 + 三个回归测试）。用户选 D，理由明示为「本来就计划显示更多数据」——即 D 的价值不在消化 #90 两行，而在腾出后续字段（像素尺寸 / 音频时长）的位置。
+- **为什么不并入 #90**：`#90` 是「数据从哪来」（62KB，含 Core 自解析 ZIP 中央目录、五列联动、实测语料），本计划是「容器怎么排」；并入会让 #90 从 17–22h 涨到 23–31h，并让 `card-metadata-head-window` / `format-aware-column-visibility` 被迫依赖 #90 的「卡片那半部分」。⇒ 新立 [`.omo/plans/未开始/content-info-grid-layout.md`](../.omo/plans/未开始/content-info-grid-layout.md)（约 280 行，8 项实现清单，估 9–12h），`docs/PLAN.md` B 档追加一行并置于 `format-aware` 与 `#90` 两行之前（建议先落地）。
+- **方案要点**：① 抽 `Controls/CardInfoSlot` 控件（7 个 StyledProperty：`LabelText` / `ValueText` / `Ratio` / `FileBarBrush` / `DirBarBrush` / `UseDirBarBrush` / `ShowBar`），把重复 4 遍（#90 后会变成 6 遍）的「76px 标签列 + 双数据条 + 值」与那段崩溃告警注释收成一处 —— `ColumnDefinition.Width` 不得绑 `DynamicResource` 的 2026-11-07 崩溃坑位因此只剩一个。② 信息区改 `UniformGrid Columns="{DynamicResource ContentInfoColumns}"`，列数由 **ItemsControl（单实例）** 的 `SizeChanged` 按 `clamp(floor((宽 − 缩略图 − 内边距 − 间距) / 190), 1, 3)` 算并写入 view 级资源（不在每项里算，避免万级条目滚动卡顿）。选 `UniformGrid` 而非 `WrapPanel` 的依据是 `Dialogs/ProgressWindow.axaml:830-834` 已反编译确认「跳过 `IsVisible=false` 的子项、不占列位」——正是「关槽位即回流」需要的语义。③ 设置模型 8 个 bool → `TileInfoSlots` / `ContentInfoSlots` 两个 `List<string>`（有序 id `size` / `compressedSize` / `ratio` / `date`；#90 追加 `encryption` / `compressionMethod`），旧 bool 降级为 `bool?` + `[JsonIgnore(WhenWritingNull)]` 的 `Legacy*` 过渡属性，由 `AppSettings.ApplyMigrations` 一次性迁移后置 `null`（下一版连属性一起删）；**资源键名 `ThumbnailContentRow*Visible` 不变** ⇒ Tile 侧 XAML 一行都不用改。④ 假列头容器 `StackPanel` → `WrapPanel`（#90 加到 6 单元后窄窗不被裁），单元顺序/`Tag`/`Tapped`/箭头 `x:Name` 全部不动 ⇒ 排序三态与箭头状态机零改动。
+- **本轮明确不做**：Tile 平铺布局多列化（用户「1，先不改」）；按格式隐藏槽位（归 `format-aware`）；槽位拖拽重排；新字段数据层本身（归 #90 / `card-metadata`）；假列头与正文列真正对齐。
+- **交付**：新增计划文档（含 8 项实现清单、9 类自动化验收、8 条手动验收、7 条风险对策、5 条待确认）；`docs/PLAN.md` 更新「最后更新」+ B 档一行。**未改任何产品代码**。验证：`-Task check` 全绿（版本 0.5.9 六处 / 三语 1584 key / 13 项守卫）；两份改动文件 `bom=False` / `loneLF=0` / `loneCR=0` / 无控制字符 / 结尾 CRLF。
+
+**2026-12-03** — 计划立项：条目信息列（加密方式 #90 / 按格式自动隐藏不可用列）
+
+- **用户指令**（原文）：「我注意到很多信息是针对不同格式的，那么是不是要加上『不可用的信息列自动隐藏』功能比较好？」，随后逐项拍板「1视图菜单。2默认开。3不出现。」
+- **起因**：讨论 issue #90（[详情列显示加密方式](https://github.com/mantis3d/MantisZip/issues/90)）时发现不同条目信息对不同格式意义不同——加密方式只在 ZIP/7z/RAR 有值，压缩后大小只在 ZIP/ISO/`.tar` 有值；现状是所有列常驻，用户点开 `.tar` 会看到整列空白。
+- **关键设计点（这也是本计划的主要工时）**：`Views/MainWindow.axaml.cs:905-936` 的 `CaptureColumnStates()` 里 `Visible = col.IsVisible` **一个 bool 同时充当「用户偏好」与「当前生效值」**（`Models/WindowStateManager.cs:132` 的 `ColumnStateDto` 也只有 `ColumnId/Width/Visible/DisplayIndex`）。直接做自动隐藏会在关窗时把系统写的 `false` 落盘，用户「我在 zip 里手动关掉某列」的偏好就被格式切换永久污染。⇒ 方案定「偏好 / 生效值分离」：`ColumnStateDto` 加 `bool? UserVisible`（旧 JSON 用 `UserVisible ??= Visible` 回退），只有列头右键菜单的点击写偏好，格式切换只重算生效值。
+- **其他定案**：判定**按格式不按条目**（同包混合加密条目必须逐条显示，那正是 #90 的价值）；开关放**视图菜单**（与「数据条」同区，仓库惯例是「浏览时随时切的进视图菜单、设一次不动的进设置窗」）、默认**开**；不支持的列在列头菜单里**不出现**而非置灰；卡片行（Tile/Content 四行 × 2 布局）同步跟随。
+- **交付**：新增 [`.omo/plans/未开始/format-aware-column-visibility.md`](../.omo/plans/未开始/format-aware-column-visibility.md)（约 430 行，10 项实现清单，估 6–8h）；`docs/PLAN.md` B 档追加一行。**未改任何产品代码**。
+- **同时完成的前置计划**：同批整理 [`.omo/plans/未开始/archive-encryption-method-column.md`](../.omo/plans/未开始/archive-encryption-method-column.md)（issue #90 本体，2026-11-27 定稿）并在 `docs/PLAN.md` 补登一行。
+- **条目信息扩展三项已并入 #90（2026-12-03 定案）**：用户就「CRC32 / ZIP 条目注释 / ZIP 文件名编码」三问拍板「并进 #90 计划」、就「两份计划是否合并」拍板「保持两份」。三项与加密方式/压缩方法共用**同一次中央目录解析**（注释现在被 `ZipBinaryRewriter.cs:246` 的 `/* skip file comment */` 丢弃、文件名编码可由 `CdEntry.Flags` bit11 判定、`ArchiveItem.Crc32` 在 Core 两侧本就已填值只是 UI 零消费者），故拆开反而会导致 `ZipEntryMethodReader` 被两次改造。⇒ #90 计划从「2 列」扩为「5 列 + 2 卡片行」，工时 14–18h → **17–22h**；`docs/PLAN.md` 对应行同步。诊断型三列**只进详情列不进卡片**（卡片是「一眼扫过」场景，长注释会被省略号截断）。
+- **计划文档自查精修**：逐条核对 48 处 `文件:行` 引用，修正 2 处行号（`MainWindowViewModel.cs` 的 `[RelayCommand]` 在 `:2311`、方法体从 `:2312` 起；`ColumnStateDto` 是 `public sealed class` 而非私有嵌套类），并把三处方案细化——`ColumnAvailability` 拆成 `IsSupported` / `SupportsCompressedSize` / `SupportsEntryMethods` 三个具名方法（要求 `GetCompressedSizeAvailable` 收口成单一实现，否则加格式必然漂移）、列显隐偏好改动改走**事件回调**（`ArchiveContentView` 拿不到 `MainWindow` 私有状态，范式抄既有 `CardHeaderSortRequested`）、`ApplyColumnVisibility()` 从 VM 读开关与格式（`MainWindow` 全类不持有 `AppSettings`，`:1317` 注释明确「`AppSettings.Load()` 每次读磁盘，不在此调用」）。
 
 **2026-12-05（守卫）** — 新增 `inputbg` 守卫：输入控件的底色与边框必须由主题键独占（规则 4）
 
@@ -135,6 +273,44 @@
 **验证**：`-Task version` 六处一致（0.5.10）；`-Task check` 三项全绿；`docs/PLAN.md` 阶段标题层级正确（v0.5.5 … v0.5.13 共 10 个 `###`，无「待定版本号」残留小节）；三个文档 + 计划文件 `bom=False / loneLF=0 / loneCR=0 / ctrl=0`。
 
 ---
+
+**2026-12-10** — 包内根目录「智能加根」的默认根名写着 `{parent}`、实际按压缩包文件名跑（出厂默认改了却没配套迁移）
+
+**Purpose**：用户报告设置页「默认根目录名」的提示写着默认 `{parent}`，但实测不是。本机 `%LOCALAPPDATA%\MantisZip\settings.json` 里是 `"CompressRootName": ""`、`"CompressRootMode": 2`（智能加根）。
+
+**根因（数据迁移缺失，不是渲染逻辑错）**
+
+`9453ce9d`（2026-11-30，随 v0.5.8 发布）把 `src/MantisZip.UI.Avalonia/Models/AppSettings.cs` 里 `CompressRootName` 的出厂值从 `""` 改成 `"{parent}"`，`src/MantisZip.UI.Avalonia/Resources/Defaults/settings.json` 同步改了。但读盘链路 `Load()` → `LoadCore()` → `TryReadSettings()` → `ApplyMigrations()` **只做反序列化，没有默认值迁移**：
+
+- 升级用户磁盘上遗留的 `""` 原样读到内存，`CompressSettingsViewModel.cs` 的 `WrapRoot = settings.CompressRootName;` 拿到的就是空串；
+- 执行期 `ArchiveRootPolicy.ResolveWrapName` 的空串分支 `if (string.IsNullOrEmpty(raw)) return GetWrapName(null, fallbackArchivePath);` 回落到「压缩包文件名去扩展名」；
+- 新默认只对 `CreateWithDefaults()`（全新安装）生效。当时的细节文档自己写了「本机已有的 `"CompressRootName": ""` 不会被覆盖，新默认只对全新安装生效」，等于默认接受了「文字说 A、实际按 B」。
+
+**修法（一次性按版本号迁移）**
+
+`AppSettings` 新增 `CompressRootNameDefaultsVersion`（0 = 0.5.8 之前写盘，1 = 已对齐），`ApplyMigrations` 里调 `MigrateCompressRootNameDefaults`：
+
+```csharp
+internal static void MigrateCompressRootNameDefaults(AppSettings settings)
+{
+    if (settings.CompressRootNameDefaultsVersion >= CurrentCompressRootNameDefaultsVersion)
+        return;
+
+    // 只补「空 / 纯空白」：用户填过任何内容（字面名或别的模板）都原样保留
+    if (string.IsNullOrWhiteSpace(settings.CompressRootName))
+        settings.CompressRootName = "{parent}";
+
+    settings.CompressRootNameDefaultsVersion = CurrentCompressRootNameDefaultsVersion;
+}
+```
+
+**为什么按版本号而不是「看到空串就补」**：「留空 = 用压缩包文件名」是既有合法语义（用户可主动清空）。仅凭 `""` 分不出「旧版遗留」与「用户刻意清空」，凭空串判断会让用户第二次启动时被改回 `{parent}`。版本号随值一起落盘，第二个版本起不再补。
+
+**配套**：出厂快照 `Resources/Defaults/settings.json` 加 `"CompressRootNameDefaultsVersion": 1`；三语 `Settings_Compress_RootName_Hint` 把「出厂默认 {parent}」改成「默认 {parent}」（迁移后旧机也真是 `{parent}`，措辞不再有「出厂 vs 实际」的落差）。
+
+**回归测试**：`tests/MantisZip.UI.Avalonia.Tests/AppSettingsResilienceTests.cs` 五例 —— 旧空串被补、缺键被补、自定义名保留、迁移后主动清空仍生效（断言重载后仍为 `""`）、`CompressRootNameDefaultsVersion = 1` 时幂等。后两例专门钉住「不能靠空串判断」。
+
+**注意**：`edit` 工具会抹掉 UTF-8 BOM，三份 `strings.*.json` 都是带 BOM 的，改完必须按字节核对（`efbbbf` + 全 CRLF）。
 
 **2026-12-04（补充）** — 进度窗完整档「总大小」卡在压缩全程不出现（派生属性漏通知）
 
@@ -5053,6 +5229,29 @@ partial void OnStatsTotalSizeValueChanged(string value) =>
 
 ## 共享层（Core / ShellExt / 构建）
 这些变更影响两项目共用代码，按时间从新到旧排列。
+
+#### v0.5.9 (2026-12-10) 修复：WinZip AES 密码校验写死 offset 0，首个加密条目在目录条目之后时正确密码被判错（issue #98）
+
+  - **起因**：issue #98 报告「加密 ZIP 输入正确密码仍提示密码错误」，报告者的包是 7-Zip 打的。复核他的包字节布局后确认与密码编码（#91）无关——那批缺陷已在 v0.5.8 修完，这里的包用的是纯 ASCII 密码。
+  - **根因**：`src/MantisZip.Core/Utils/ZipEntryAccess.cs` 的 `VerifyAesPassword` 调私有方法 `OpenArchiveFile(archivePath, out dataStart)`，后者内部写死 `ReadDataStart(fs, 0)`。ZIP 规范允许在首个加密条目之前放**未加密的目录条目**（7-Zip 收目录时会写 `folder/`，method=0、flags=0、compsize=0），此时加密条目的 `LocalHeaderOffset != 0`，从 offset 0 读出的「salt」其实是下一个 LFH 的签名 `50 4B 03 04`、verifier 读到 `0000` ⇒ PBKDF2 派生值与包里存的恒不相等，**正确密码 100% 被判错**。实测语料 `folder/sample.txt` 的真实数据区在 95，误读起点是 37，两处派生出的 verifier 分别是 `0e75`（匹配）与 `2bf3`（不匹配）。
+  - **为什么症状极其误导**：解压路径 `OpenAesReadStream` 一直用的是 `ReadDataStart(fs, info.LocalHeaderOffset)`，从来没有这个缺陷。所以用户看到的是「包能打开、条目列得出来、拖去 7-Zip 也能解，只有本应用说密码错」。这也是同一类包在「纯文件、无目录条目」时不复现的原因——那种包第一个条目就在 offset 0，恰好被写死的 0 蒙对。
+  - **影响面**：`VerifyAesPassword` 经 `QuickVerifyPassword` / `QuickVerifyPasswordEx` 扇出到 7 处 UI 与 CLI 调用点（打开包时的 Phase B 校验、会话缓存密码复核、解压窗手动解锁、`PasswordRetryLoop`、CLI `ResolveCliPassword`）——**任一路径遇到这种包都判错**，不是只在打开时错一次。修复后同时覆盖这 7 处，无需改调用方。
+  - **改法**：`VerifyAesPassword` 内改为 `using var fs = File.Open(...); long dataStart = ReadDataStart(fs, info.Value.LocalHeaderOffset);`，删除 `OpenArchiveFile`（全仓唯一调用者就是它，`grep OpenArchiveFile` 归零）；`ReadDataStart` 的 XML 注释补一段 `<para>` 明确「调用方必须传当前条目自己的偏移，不能用 0 代替，因为第一个条目可能是未加密的目录条目」，让下一个人改代码时先看到这条约束。
+  - **为什么顺手删而不保留重载**：`OpenArchiveFile` 的签名把「打开文件」和「定位到 offset 0」绑死，只要它还在，下一次复用就会复制同一个 bug。删掉后 `ReadDataStart` 成为唯一入口且必须显式传偏移，编译器替你记住这条契约。
+  - **语料**：新增 `tests/corpus/winzip-aes/aes-after-folder.zip`（349 B，7-Zip 26.02 用 `7z a -tzip -mem=AES256 -poffset-test aes-after-folder.zip folder` 生成，SHA-256 `9a8642…4791`），布局 = LFH@0 `folder/`（Store、未加密、数据区 37）+ LFH@37 `folder/sample.txt`（AES-256/Deflate、数据区 95），只有一条真实文件。**必须传目录才能造出这个形状**：`7z a ... folder/sample.txt` 只写 1 个条目在 offset 0，MantisZip 自己的压缩路径（只收集文件路径、不写目录条目）同样造不出来，所以这个缺陷一直活到用户从外面拿包进来。README 里记了生成命令、字节布局表与「换 7-Zip 版本需重新核对偏移」的警告。
+  - **回归测试**（`tests/MantisZip.Tests/ZipWinZipAesTests.cs` 新增 3 例）：① `VerifyAesPassword_FirstAesEntryAfterDirectory_ReturnsTrue` 用真实 7-Zip 语料，同时断言错密码仍为 `false`（防「恒返回 true」式假修复）② `OpenReadStream_FirstAesEntryAfterDirectory_DecryptsContent` 解出 `test\n`，把「解压路径本来就对」钉住，避免将来有人把两处逻辑合并成一处又搞错 ③ `VerifyAesPassword_AesEntryAfterDirectory_ReturnsTrue` 用 SharpZipLib 现场造包（先写 `folder/` 再写 AES 条目），做不依赖外部工具的等价覆盖。
+  - **红绿验证**：把修复临时回退成 `ReadDataStart(fs, 0)` 后重跑，①③ 准确转红、② 仍绿，恢复后 21 例全绿；② 在修复前后都绿——这个「没变红」本身就是证据：缺陷只在校验路径，解压路径从未受影响。
+  - **验证**：`-Task build -Target core` 0 警告；`-Task test -Target tests` 通过（23.9s，2 条存量警告）；`--filter FullyQualifiedName~ZipWinZipAesTests` 21 例全过。
+
+#### v0.5.9 (2026-12-10) 修复：损坏的 AES 压缩包被报成「密码错误」（issue #98 同片代码）
+
+  - **起因**：修 issue #98 时顺手看到 `VerifyAesPassword` 末尾的 `catch (InvalidFormatException) { return false; }` ——「读不到 verifier」和「密码不对」在返回值上是同一个 `false`，于是**包坏了也会被报成密码错**。用户于是对着一个永远打不开的包反复重输密码。
+  - **为什么 AES 这一条能安全区分，而 7z 不能**：WinZip AES 条目带 2 字节 verifier，密码对不对是**确定性**判定——读到了 verifier，匹配与否就是结论；读不到（本地头签名缺失 / `0x9901` 扩展字段非法 / 密文长度算不出来），只能是包结构坏了。两者不重叠。7z 与 ZipCrypto 则相反：AES-CBC 下错密码本身就表现为 `data error`，与真损坏同信号，**分不出来**，那部分维持原样并留在 `docs/KNOWN_ISSUES.md` 的 KI-016。
+  - **改法**：`ZipEntryAccess` 新增三态 `enum AesPasswordCheck { Match, Mismatch, ArchiveDamaged }` 与 `CheckAesPassword`；`VerifyAesPassword` 保留为 `CheckAesPassword(...) == Match` 的薄壳（既有 8 处调用方零改动、语义不变）。`PasswordService.QuickVerifyPasswordEx` 先做三态判定，命中 `ArchiveDamaged` 直接返回 `CorruptedOrInvalid`，不再落到「bool 为 false ⇒ 密码错」的死路。
+  - **为什么只改 `QuickVerifyPasswordEx` 而不动 `QuickVerifyPassword`**：后者返回 `bool`，调用方（Phase B 会话密码复核等）只需要「这个密码能不能用」，损坏包最终仍会在后续加载里以真实错误暴露；要改它就得改签名并波及 8 处调用点，收益不抵风险。`QuickVerifyPasswordEx` 才是**面向用户报文案**的那一层，修在这里恰好覆盖全部 12 处「损坏 / 密码错」分支。
+  - **回归测试**：Core 层 `CheckAesPassword_CorruptLocalHeader_ReturnsArchiveDamaged`（SharpZipLib 造包后抹掉加密条目的 LFH 签名，断言正确密码与错密码**都**是 `ArchiveDamaged`）；UI 层 `QuickVerifyPasswordEx_CorruptAesLocalHeader_ReturnsCorruptedOrInvalid`（同样手法走公开入口，断言 `CorruptedOrInvalid`）。两条都先断言完好包是 `Match`/`Mismatch` 再做破坏，避免把「恒返回损坏」当成修好。
+  - **红绿验证**：把三态折回 `Mismatch` 后，Core 用例准确转红（`Expected: ArchiveDamaged / Actual: Mismatch`）；把 `QuickVerifyPasswordEx` 的三态分支摘掉后，UI 用例转红（`Expected: CorruptedOrInvalid / Actual: WrongPassword`）。恢复后两个套件全绿。
+  - **验证**：`-Task build -Target core` 与 `-Target avalonia` 均 0 警告；`-Task test -Target tests`、`-Target ui-tests` 全量通过；`-Task check`、`-Task guards`、`-Task i18n` 全绿。
 
 #### v0.5.9 (2026-12-03) 构建：`*.lscache` 停止入库，清掉误提交两年的 IDE 缓存
 

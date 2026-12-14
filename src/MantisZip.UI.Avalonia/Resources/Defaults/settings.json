@@ -110,6 +110,7 @@
   "CompressFileConflictAction": "ask",
   "CompressRootMode": 2,
   "CompressRootName": "{parent}",
+  "CompressRootNameDefaultsVersion": 1,
   "ExtractRootMode": 2,
   "FileNameTemplateDialog": "{name:auto}",
   "FileNameTemplateQuick": "",

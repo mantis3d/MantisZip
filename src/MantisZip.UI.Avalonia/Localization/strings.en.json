@@ -1,4 +1,7 @@
 ﻿{
+  "Cli_StatusNoValidPath": "No valid path given",
+  "Cli_StatusPasswordRequired": "Password required",
+  "Cli_StatusNeedElevation": "Target folder is not writable and elevation prompts are suppressed in unattended mode",
   "Progress_Stats_All": "All",
   "Progress_List_NoMatch": "No matching entries",
   "Progress_List_ShowAll": "Show all",
