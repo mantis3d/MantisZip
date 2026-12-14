@@ -335,7 +335,7 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
                                 CoreLog.Info($"CompressAsync: NGroup branch — {groups.Count} groups (degree={degree}), {compressGroup.Count} compress / {storeGroup.Count} store");
 
                                 // 每组一个 tempZip，组内 mt=off；并行度来自组间而非 7z 内部线程
-                                var tempDir = Path.Combine(Path.GetTempPath(),
+                                var tempDir = Path.Combine(TempPaths.Dir,
                                     "mz_ngroup_" + Guid.NewGuid().ToString("N"));
                                 Directory.CreateDirectory(tempDir);
                                 var tempZips = new string[groups.Count];
@@ -514,7 +514,7 @@ var zipMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
                                 return; // N 组路径完成，跳过单组 7z 与标准 foreach
                             }
 
-                            var tempZip = Path.Combine(Path.GetTempPath(), $"mantiszip_mt_{Guid.NewGuid():N}.zip");
+                            var tempZip = Path.Combine(TempPaths.Dir, $"mantiszip_mt_{Guid.NewGuid():N}.zip");
                             try
                             {
                                 CoreLog.Info($"CompressAsync: MultiThreaded mode — {storeGroup.Count} store, {compressGroup.Count} compress via 7z mt=on");

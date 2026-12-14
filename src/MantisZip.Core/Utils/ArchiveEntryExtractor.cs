@@ -649,7 +649,7 @@ public static class ArchiveEntryExtractor
     /// 便于「整条目读回」测试统一断言「超限时这里没有留下大文件」。
     /// </summary>
     private static string HeadExtractTempDir =>
-        Path.Combine(Path.GetTempPath(), "MantisZip", "HeadExtract");
+        TempPaths.GetTempDir("HeadExtract");
 
     /// <summary>
     /// 整条目落盘兜底（tar / tar.gz、固实 7z）：把整条目提取到临时文件再整体读回。

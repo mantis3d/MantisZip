@@ -24,6 +24,9 @@ MantisZip-0.5.10-Setup-WebSetup.exe requires internet during installation. Manti
 - **无人值守下四种情形不再挂死，脚本能拿到真实退出码** — 损坏包、截断包、加密包缺密码、同名冲突原本都会让命令行永久停住，现在都会自行收尾并返回 0 成功 / 1 失败 / 2 缺密码 / 3 取消，冲突自动改名而不覆盖旧文件。
 - **Unattended runs no longer hang on four cases, and scripts get real exit codes** — damaged archives, truncated archives, encrypted archives without a password and name clashes used to hang the command line forever; each now finishes on its own and returns 0 success / 1 failure / 2 password required / 3 cancelled, with clashes renamed instead of overwritten.
 
+- **便携版不再往系统盘写临时文件** — 便携模式下压缩/解压用的临时镜像、删条目暂存、字体与元数据预览过去一律落在系统 `%TEMP%\MantisZip`，现在改到程序目录旁的 `Data\Temp`；临时盘空间预检也跟着看同一个盘，不会再出现「按 C: 判空间、往 D: 写」。
+- **The portable build no longer writes temp files to the system drive** — temporary mirrors for compression, staging for deleted entries, and font/metadata preview files used to land in the system `%TEMP%\MantisZip`; in portable mode they now go to `Data\Temp` beside the program, and the free-space check looks at that same drive instead of judging by `C:`.
+
 ## v0.5.9
 
 ### 文件说明 / File Description

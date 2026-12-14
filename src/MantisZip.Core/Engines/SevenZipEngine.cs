@@ -2391,7 +2391,7 @@ public class SevenZipEngine : IArchiveEngine
             }
 
             // 2. 将保留条目解压到临时目录（逐项提取，支持 solid 归档）
-            var tempDir = Path.Combine(Path.GetTempPath(), "MantisZip", "DeleteTemp", Guid.NewGuid().ToString());
+            var tempDir = Path.Combine(TempPaths.GetTempDir("DeleteTemp"), Guid.NewGuid().ToString());
             try
             {
                 Directory.CreateDirectory(tempDir);
@@ -2446,7 +2446,7 @@ public class SevenZipEngine : IArchiveEngine
                 }
 
                 // 3. 用 SharpSevenZipCompressor 重打包
-                var tempArchive = Path.Combine(Path.GetTempPath(), "MantisZip", "DeleteTemp",
+                var tempArchive = Path.Combine(TempPaths.GetTempDir("DeleteTemp"),
                     $"{Guid.NewGuid()}.7z");
                 try
                 {
