@@ -125,6 +125,12 @@ public partial class App : Application
         // 必须由 UI 层在启动时注入脱敏逻辑，否则 Core 日志中的路径不会被脱敏。
         CoreLog.Initialize(appSettings.EnableDebugLogging, appSettings.LogPrivacyMode);
 
+        // ── Core 层临时目录根注入（便携模式延伸）──
+        // Core 无法引用 AppSettings，11 处临时落点（压缩分组镜像 / 删条目暂存 / 元数据落盘 / 字体预览）
+        // 原本一律写 %TEMP%\MantisZip，便携模式下与「不污染系统」目标相悖。惰性注入与 CoreLog 同理：
+        // 便携判定在启动早期完成，用 Func 包一层避免注入时机早于判定的顺序依赖。
+        TempPaths.DirOverride = AppSettings.GetTempDir;
+
         // ── 启动时清理临时目录（对齐 WPF App.xaml.cs:141）—— fire-and-forget，不阻塞 UI ──
         _ = Task.Run(CleanTempOnStartupCore);
 

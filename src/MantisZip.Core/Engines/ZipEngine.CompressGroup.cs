@@ -269,7 +269,7 @@ public partial class ZipEngine
             }
 
             // 创建临时目录
-            var tempDir = Path.Combine(Path.GetTempPath(), "MantisZip", "Rebuild", Guid.NewGuid().ToString());
+            var tempDir = Path.Combine(TempPaths.GetTempDir("Rebuild"), Guid.NewGuid().ToString());
             var tempArchive = tempDir + ".new.zip";
             try
             {
@@ -540,7 +540,7 @@ public partial class ZipEngine
                                 fsOut.Dispose();
 
                                 // 独立临时目录：外层已有 tempDir（Phase 1/2 内容目录），勿 shadow
-                                var ngTempDir = Path.Combine(Path.GetTempPath(),
+                                var ngTempDir = Path.Combine(TempPaths.Dir,
                                     "mz_ngroup_" + Guid.NewGuid().ToString("N"));
                                 Directory.CreateDirectory(ngTempDir);
                                 var tempZips = new string[groups.Count];
@@ -689,7 +689,7 @@ public partial class ZipEngine
                             }
                             else
                             {
-                            var tempZip = Path.Combine(Path.GetTempPath(), $"mantiszip_mt_{Guid.NewGuid():N}.zip");
+                            var tempZip = Path.Combine(TempPaths.Dir, $"mantiszip_mt_{Guid.NewGuid():N}.zip");
                             var storeStreams = new List<FileStream>();
                             int mtProcessedFiles = 0;
                             try
@@ -1049,7 +1049,7 @@ public partial class ZipEngine
             }
 
             // 创建临时目录和工作文件
-            var tempDir = Path.Combine(Path.GetTempPath(), "MantisZip", "DeleteTemp", Guid.NewGuid().ToString());
+            var tempDir = Path.Combine(TempPaths.GetTempDir("DeleteTemp"), Guid.NewGuid().ToString());
             var tempArchive = tempDir + ".new.zip";
 
             // 使用 SharpCompress IArchive 完成验证 + 确定保留项 + 提取
@@ -1604,12 +1604,15 @@ public partial class ZipEngine
 
         // 临时空间预检：MT 需要「源镜像 + 每组 temp zip + 最终包」，峰值约 2× 输入。
         // 空间不足时回落串行（串行直接写输出，不占系统临时盘）。
+        // 盘符必须与真实落点同源（<see cref="TempPaths.DriveRoot"/>）：便携模式下临时文件写在
+        // exe 旁 Data/Temp，若这里仍查 %TEMP% 的盘，会出现「在 D: 写、却按 C: 判空间」，
+        // 空间不足时不会回落串行，压缩到一半写满盘。
         // Deflate64 无法回落（串行 writer 写不了 method 9），只能继续 7z 路径。
         if (!needsSevenZipForDeflate64)
         {
             try
             {
-                var tempRoot = Path.GetPathRoot(Path.GetTempPath());
+                var tempRoot = TempPaths.DriveRoot;
                 if (!string.IsNullOrEmpty(tempRoot))
                 {
                     long available = new DriveInfo(tempRoot).AvailableFreeSpace;
@@ -1914,7 +1917,7 @@ compr.CompressionMethod = MapZipMethodToS7Z(options.ZipCompressionMethod);
         //    当 CompressGroup 文件全在同一子目录时，整个目录被剥掉，条目只剩文件名。
         //    解决方案：创建镜像目录结构的临时目录，用 CompressDirectory 压缩——
         //    7z 保留目录内相对路径（如 testpath/文本/.gitignore）。
-        var tempDir = Path.Combine(Path.GetTempPath(), $"mantiszip_mt_dir_{Guid.NewGuid():N}");
+        var tempDir = Path.Combine(TempPaths.Dir, $"mantiszip_mt_dir_{Guid.NewGuid():N}");
         try
         {
             // 镜像拷贝：把每个文件复制到临时目录（为让 7z 保留相对路径）。

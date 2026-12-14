@@ -487,9 +487,14 @@ public sealed class ArchiveEntryToMemoryTests : IClassFixture<ArchiveEntryExtrac
     /// 快照落盘兜底的临时目录（Core 的 <c>%TEMP%\MantisZip\HeadExtract</c>），
     /// 用于断言超限条目**没有**在该目录留下超过上限的文件。
     /// </summary>
+    /// <remarks>
+    /// 根必须从 <c>TempPaths</c> 取而不是写死 <c>Path.GetTempPath()</c>：
+    /// 2026-12 起 Core 的临时根可由 UI 注入（便携模式 → <c>Data/Temp</c>），
+    /// 写死的话断言会看着一个已经没人写的目录、恒真通过。
+    /// </remarks>
     private static Dictionary<string, long> SnapshotHeadExtractDir()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "MantisZip", "HeadExtract");
+        var dir = MantisZip.Core.Utils.TempPaths.GetTempDir("HeadExtract");
         var snapshot = new Dictionary<string, long>();
         if (!Directory.Exists(dir))
             return snapshot;

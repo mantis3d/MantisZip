@@ -5210,6 +5210,21 @@ partial void OnStatsTotalSizeValueChanged(string value) =>
 ## 共享层（Core / ShellExt / 构建）
 这些变更影响两项目共用代码，按时间从新到旧排列。
 
+#### v0.5.10 (2026-12-14) Core 临时目录根可注入：便携模式不再往系统 TEMP 写临时文件
+
+  - **触发**：v0.5.10 阶段第五项，计划 `core-temp-root-injectable.md`（P2，2-3h）。开工前核 `AppConstants.Version` = `0.5.10`，与档位一致。
+  - **缺口**：便携模式（`Portable.txt` → exe 旁 `Data/`）已把 UI 层全部路径重定向到 `DataDir`，但 Core 层十余处 `Path.Combine(Path.GetTempPath(), ...)` 写死了系统 TEMP ⇒ 「便携 = 不污染系统」在压缩/解压主路径上并不成立。用户拍板选「全量对齐：10 处 + 空间预检」。
+  - **实测是 11 处落点 + 1 处预检（立项写的 6 处已过期）**：立项后新增了 5 处「无 `MantisZip` 子目录」的直接落点 —— `mz_ngroup_*`（N 组并行压缩分组目录，`ZipEngine.Compress.cs` 与 `ZipEngine.CompressGroup.cs` 各一处）、`mantiszip_mt_*`（多线程临时包，同样两处）、`mantiszip_mt_dir_*`（目录镜像，为让 7z 保留相对路径）。它们形状与 `%TEMP%\MantisZip\<sub>` 不同，只按立项表搜索会漏掉。
+  - **第 12 处才是真正的坑：空间预检**。`IsMultiThreadedEligible` 里原本 `new DriveInfo(Path.GetPathRoot(Path.GetTempPath())).AvailableFreeSpace`，判断「临时盘放不放得下 2× 输入」，不足则回落串行。只改落点不改它，便携模式（exe 在 D:、`%TEMP%` 在 C:）会「往 D: 写、按 C: 判空间」——C: 宽裕就照走 MT，D: 写满时压缩中途失败，而报错指向的是输出盘或无盘符，排查成本极高。
+  - **新增 `src/MantisZip.Core/Utils/TempPaths.cs`**（`internal static`）：`Dir`（当前生效根）、`GetTempDir(subDir)`、`DriveRoot`（`Path.GetPathRoot(Dir)`，给预检用）、`DirOverride`（`Func<string?>?`）、`UseIsolatedDirForTests`（测试钩子，句柄栈式恢复）。**惰性 `Func` 而非 `string`**：便携判定依赖 exe 旁 `Portable.txt`，属启动早期确定的进程级状态，惰性求值避免「注入早于判定完成」的顺序依赖。
+  - **与立项方案的两处偏差**：① 立项写 `public static` + `Func<string>?`，落地是 `internal static` + `Func<string?>?` —— Core 的三处 `InternalsVisibleTo`（UI / `MantisZip.Tests` / `MantisZip.UI.Avalonia.Tests`）已覆盖，`internal` 足够且不扩大公开 API；用 `string?` 表达「未注入」比靠委托为 null 更贴近事实，两条通道收敛到同一回落分支。② 立项要求 WPF 同步注入 —— WPF 已删除。
+  - **注入点**：`src/MantisZip.UI.Avalonia/App.axaml.cs` 的 `OnFrameworkInitializationCompleted`，紧跟 `CoreLog.Initialize` 之后、`CleanTempOnStartupCore` 与 CLI 分发之前 ⇒ 覆盖正常启动、CLI 压缩、CLI 解压、Shell 拉起全部路径。写的是 `TempPaths.DirOverride = AppSettings.GetTempDir;`（方法组，天然惰性），不复制 `GetTempDir()` 的实现。
+  - **默认行为逐字节不变**：未注入时 `Dir` 恒为 `Path.Combine(Path.GetTempPath(), "MantisZip")`，与改造前完全相同 —— ShellExt 与 Core 测试这类不注入的宿主不受影响。空白串 / null 注入同样回落到默认值（否则临时根变成空路径，文件会写到当前工作目录）。
+  - **测试**：新增 `tests/MantisZip.Tests/Utils/TempPathsTests.cs` 6 例（默认回落逐字节比对 / 注入跟随 / `DriveRoot` 跟随 / 嵌套句柄栈式恢复 / 空白与 null 注入回落）；新增 `TempPathsCollection.cs` 声明 `[CollectionDefinition("TempPaths", DisableParallelization = true)]` —— 本组用例改进程级静态，与「快照 `%TEMP%\MantisZip\HeadExtract`」那类用例并行交错会偶发红，且只在特定调度下出现、复现成本极高（与 `ArchiveHeadMemory` / `RegistryTests` 同一处置）。
+  - **顺带修掉一个会让断言恒真通过的写法**：`ArchiveEntryToMemoryTests.SnapshotHeadExtractDir` 原本把根写死成 `Path.Combine(Path.GetTempPath(), "MantisZip", "HeadExtract")`，改成 `TempPaths.GetTempDir("HeadExtract")`。不修的话，一旦注入生效，这个快照会一直看着一个已经没人写的目录、`DoesNotContain` 永远成立 —— 测试还是绿的，但它已经不再检查任何东西。
+  - **验证**：`-Task build -Target core/avalonia/tests` 全 0 错误；`-Task test -Target tests` 通过、`TempPathsTests` 单跑 6/6；`-Task test -Target ui-tests` 通过（65.4s）；`-Task guards` 14 项全通过。
+  - **未做（明确留白）**：① 便携模式真机验收 —— 需在带 `Portable.txt` 的目录跑一次「压缩大目录 + 打开字体/元数据预览」确认 `Data/Temp` 下出现 `Rebuild` / `DeleteTemp` / `HeadExtract` / `Fonts` 子目录且系统 `%TEMP%\MantisZip` 不再新增文件，本机为无头会话做不了；② UI 层 `PreviewViewModel` 那两处 `%TEMP%\MantisZip\Preview` 硬编码未一并改（用户定的范围是 Core 层 10 处 + 预检），它们与 `AppSettings.GetTempDir()` 同值，但便携模式下会成为同一缺口的下一个来源。
+
 #### v0.5.9 (2026-12-10) 修复：WinZip AES 密码校验写死 offset 0，首个加密条目在目录条目之后时正确密码被判错（issue #98）
 
   - **起因**：issue #98 报告「加密 ZIP 输入正确密码仍提示密码错误」，报告者的包是 7-Zip 打的。复核他的包字节布局后确认与密码编码（#91）无关——那批缺陷已在 v0.5.8 修完，这里的包用的是纯 ASCII 密码。
