@@ -148,9 +148,7 @@
                          Text="{Binding FileNameTemplate}"
                          Watermark="{Binding LocalizedStrings[Compress_FileNameTemplate_Placeholder]}"
                          MinHeight="{DynamicResource ControlHeightSm}"
-                         Background="{DynamicResource ThemeSurfaceBgBrush}"
-                         Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                         BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                         Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
                 <!-- 插入占位符：菜单项由控件按 FileNameTemplate.Placeholders 生成，插到光标处 -->
                 <controls:PlaceholderInsertButton Grid.Column="2"
                                                   TargetTextBox="{Binding #FileNameTemplateBox}"
@@ -186,9 +184,7 @@
                          IsReadOnly="{Binding IsOutputFileNameReadOnly}"
                          IsVisible="{Binding !IsTemplateErrorVisible}"
                          MinHeight="{DynamicResource ControlHeightSm}"
-                         Background="{DynamicResource ThemeSurfaceBgBrush}"
-                         Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                         BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                         Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
                 <!-- 模板非法时用红色提示原位替换文件名（同一格、同一最小高度），
                      避免另起一行把下方内容顶下去 -->
                 <Border Grid.Column="1"

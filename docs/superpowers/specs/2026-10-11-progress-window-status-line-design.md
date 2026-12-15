@@ -343,7 +343,8 @@ Row 6 列结构不变（Auto, *, Auto, Auto）
 | 流程 | 📁 打开目录 | 🗑 删原包 | 依据 |
 |---|---|---|---|
 | 主窗口解压六流程（对话框/原地/命名/到/智能/选中条目，含 `ExtractFlow`） | ✅ | ✅ | 两者既有接线齐备（`MainWindowViewModel:2351/:2510` + 六处 `TryDeleteArchiveAfterExtract`） |
-| CLI 批处理解压（`App.axaml.cs`） | **藏** | ✅ | CLI 打开目录未接线（属挂起计划 `cli-extract-open-folder.md`，本次不扩张 CLI 行为） |
+| CLI 单文件解压（`App.CliExtract.cs`） | ✅ | ✅ | 2026-12-13 接线（计划 `cli-extract-open-folder.md`）：收尾关窗后、删包前按开关最终值打开 |
+| CLI 多包批处理解压（`App.CliExtract.cs`） | **藏** | ✅ | 对齐 WPF `allPaths.Count == 1`：多包连弹 N 个窗口，有意不接 |
 | 拖拽解压（`DragDropService`） | ✅ | **藏** | 拖拽解压本就不动原包，补线 = 新行为，不做 |
 | 压缩 / 测试压缩包 / 其它 | **藏** | **藏** | 与解压后置动作无关 |
 

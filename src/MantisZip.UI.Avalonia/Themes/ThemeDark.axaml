@@ -30,8 +30,13 @@
   <Color x:Key="ThemeTabHeaderFg">#FFE0E0E0</Color>
   <Color x:Key="ThemeTabHover">#FF2A3A5A</Color>
   <!-- ComboBox -->
-  <Color x:Key="ThemeComboBoxBg">#FF252525</Color>
-  <Color x:Key="ThemeComboBoxBorder">#FF3E3E3E</Color>
+  <Color x:Key="ThemeComboBoxBg">#FF2E2E2E</Color>
+  <Color x:Key="ThemeComboBoxBorder">#FF7A7A7A</Color>
+  <!-- 输入控件四态（issue #86）：深色阶梯现状已达标，只补输入态三档。 -->
+  <Color x:Key="ThemeInputBg">#FF2E2E2E</Color>
+  <Color x:Key="ThemeInputBorder">#FF7A7A7A</Color>
+  <Color x:Key="ThemeInputHoverBg">#FF383838</Color>
+  <Color x:Key="ThemeInputDisabledBg">#FF3E3E3E</Color>
 
   <!-- ════════════════════════════════════════════ -->
   <!-- 紧凑度模式间距资源 (Normal) — 亮暗共用同值 -->
@@ -88,6 +93,11 @@
   <SolidColorBrush x:Key="ThemeTabHoverBrush" Color="{StaticResource ThemeTabHover}" />
   <SolidColorBrush x:Key="ThemeComboBoxBgBrush" Color="{StaticResource ThemeComboBoxBg}" />
   <SolidColorBrush x:Key="ThemeComboBoxBorderBrush" Color="{StaticResource ThemeComboBoxBorder}" />
+  <!-- 输入控件四态画刷（issue #86）：由 App.axaml 的 TextBox / ComboBox 样式表消费 -->
+  <SolidColorBrush x:Key="ThemeInputBgBrush" Color="{StaticResource ThemeInputBg}" />
+  <SolidColorBrush x:Key="ThemeInputBorderBrush" Color="{StaticResource ThemeInputBorder}" />
+  <SolidColorBrush x:Key="ThemeInputHoverBgBrush" Color="{StaticResource ThemeInputHoverBg}" />
+  <SolidColorBrush x:Key="ThemeInputDisabledBgBrush" Color="{StaticResource ThemeInputDisabledBg}" />
 
   <!-- ════════════════════════════════════════════ -->
   <!-- Fluent Theme Overrides — Button            -->
@@ -112,12 +122,12 @@
   <!-- ════════════════════════════════════════════ -->
   <!-- Fluent Theme Overrides — TextBox / TextControl -->
   <!-- ════════════════════════════════════════════ -->
-  <SolidColorBrush x:Key="TextControlBackground" Color="#FF2A2A2A" />
-  <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FF2A2A2A" />
+  <SolidColorBrush x:Key="TextControlBackground" Color="{StaticResource ThemeInputBg}" />
+  <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="{StaticResource ThemeInputHoverBg}" />
   <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="{StaticResource ThemeButtonBg}" />
-  <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FF2A2A2A" />
-  <SolidColorBrush x:Key="TextControlBorderBrush" Color="#FF555555" />
-  <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#FF555555" />
+  <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="{StaticResource ThemeInputBg}" />
+  <SolidColorBrush x:Key="TextControlBorderBrush" Color="{StaticResource ThemeInputBorder}" />
+  <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="{StaticResource ThemeInputBorder}" />
   <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="{StaticResource ThemeBorder}" />
   <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{StaticResource ThemeAccent}" />
   <SolidColorBrush x:Key="TextControlForeground" Color="{StaticResource ThemeTextPrimary}" />

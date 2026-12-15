@@ -162,6 +162,18 @@ public partial class App : Application
         string[] originalArgs,
         IClassicDesktopStyleApplicationLifetime desktop)
     {
+        // 无人值守：这个方法的每一条分支都要弹窗（ElevationFailedDialog / ElevationInfoDialog /
+        // ElevationDialog），而 CLI 下 desktop.MainWindow 为 null 时会造一个 IsVisible=false 的
+        // 临时 owner 再 ShowDialog —— 没人会点，进程永久挂起。所有分支的结局都是「没提权、没解压」，
+        // 所以直接在入口一次性早退，不必逐个分支堵。
+        if (CliHostPolicy.IsUnattended)
+        {
+            var message = string.Join("; ", unwritable);
+            Console.Error.WriteLine($"{LocalizationManager.T("Cli_StatusNeedElevation")}: {message}");
+            App.DebugLog($"HandleElevationAsync: unattended, unwritable='{message}'");
+            return false;
+        }
+
         var owner = desktop.MainWindow;
 
         if (IsElevated())
@@ -354,7 +366,9 @@ public partial class App : Application
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"RunWithPathCollector ({pipeName}): onCollected failed: {ex.Message}");
-                    AppShutdown.Request(desktop.Shutdown);
+                    // 收集后的流程根本没起来（onCollected 抛异常）：这是失败，脚本必须能看见。
+                    // 其余几处默认 0 是有意的——多实例转发成功、提权重启成功、--help/--test 都算正常完成。
+                    AppShutdown.Request(desktop.Shutdown, CliExitCode.Failure);
                 }
             });
         });

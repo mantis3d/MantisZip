@@ -32,9 +32,7 @@
                     Grid.Column="1"
                     Height="24"
                     SelectionChanged="ZipEncodingOrMethod_SelectionChanged"
-                    Background="{DynamicResource ThemeComboBoxBgBrush}"
-                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                    BorderBrush="{DynamicResource ThemeComboBoxBorderBrush}" />
+                    Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
         </Grid>
 
         <!-- ZIP 压缩方法：Store/Deflate 等 -->
@@ -51,9 +49,7 @@
                     Grid.Column="1"
                     Height="24"
                     SelectionChanged="ZipEncodingOrMethod_SelectionChanged"
-                    Background="{DynamicResource ThemeComboBoxBgBrush}"
-                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                    BorderBrush="{DynamicResource ThemeComboBoxBorderBrush}" />
+                    Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
         </Grid>
 
         <!-- ═══════ ZIP 自适应压缩三开关 ═══════ -->
@@ -129,9 +125,7 @@
           <ComboBox x:Name="MethodCombo"
                     Grid.Column="1"
                     Height="24"
-                    Background="{DynamicResource ThemeComboBoxBgBrush}"
-                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                    BorderBrush="{DynamicResource ThemeComboBoxBorderBrush}" />
+                    Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
         </Grid>
 
         <!-- 7z 固实压缩复选框：启用后将所有文件作为单个数据块压缩，压缩率更高但随机访问变慢 -->
@@ -167,9 +161,7 @@
             <ComboBox x:Name="SolidBlockSizeCombo"
                       Grid.Column="0"
                       Height="24"
-                      Background="{DynamicResource ThemeComboBoxBgBrush}"
                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                      BorderBrush="{DynamicResource ThemeComboBoxBorderBrush}"
                       SelectionChanged="SolidBlockSizeCombo_SelectionChanged" />
             <!-- 自定义固实块大小输入：单位 MB，仅选「自定义」且固实开启时显示（规则 6：隐藏而非禁用） -->
             <StackPanel x:Name="CustomSolidSizePanel"
@@ -182,9 +174,7 @@
                        Width="80"
                        Height="24"
                        PlaceholderText="MB"
-                       Background="{DynamicResource ThemeSurfaceBgBrush}"
-                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                       BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                       Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
               <TextBlock Text="{Binding CustomSolidSizeHint, RelativeSource={RelativeSource AncestorType=UserControl}}"
                          VerticalAlignment="Center"
                          Foreground="{DynamicResource ThemeTextSecondaryBrush}"
@@ -211,9 +201,7 @@
             <ComboBox x:Name="DictSizeCombo"
                       Grid.Column="0"
                       Height="24"
-                      Background="{DynamicResource ThemeComboBoxBgBrush}"
                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                      BorderBrush="{DynamicResource ThemeComboBoxBorderBrush}"
                       SelectionChanged="DictSizeCombo_SelectionChanged" />
             <!-- 自定义字典大小输入：单位 MB，仅选「自定义」时显示（规则 6：隐藏而非禁用） -->
             <StackPanel x:Name="CustomDictSizePanel"
@@ -227,9 +215,7 @@
                        Height="24"
                        PlaceholderText="MB"
                        TextChanged="CustomDictSizeBox_TextChanged"
-                       Background="{DynamicResource ThemeSurfaceBgBrush}"
-                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                       BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                       Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
               <TextBlock Text="{Binding CustomDictSizeHint, RelativeSource={RelativeSource AncestorType=UserControl}}"
                          VerticalAlignment="Center"
                          Foreground="{DynamicResource ThemeTextSecondaryBrush}"
@@ -260,9 +246,7 @@
           <ComboBox x:Name="WordSizeCombo"
                     Grid.Column="1"
                     Height="24"
-                    Background="{DynamicResource ThemeComboBoxBgBrush}"
-                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                    BorderBrush="{DynamicResource ThemeComboBoxBorderBrush}" />
+                    Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
         </Grid>
 
         <!-- 7z 匹配查找器：匹配算法选择，影响压缩速度与压缩率 -->
@@ -278,9 +262,7 @@
           <ComboBox x:Name="MatchFinderCombo"
                     Grid.Column="1"
                     Height="24"
-                    Background="{DynamicResource ThemeComboBoxBgBrush}"
-                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                    BorderBrush="{DynamicResource ThemeComboBoxBorderBrush}" />
+                    Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
         </Grid>
       </StackPanel>
 

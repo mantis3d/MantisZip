@@ -48,6 +48,9 @@
 | **KI-022** | 「解压选中项到…」与「拖拽兜底」两个入口的初始目录仍是 `父目录\包名`，与解压设置对话框改后的「父目录」不一致 | 功能一致性 | — | 已修复（两处改传父目录，包名那层交给 `RootMode`；`ExtractDefaultDestWiringTests` 防复发） | 已修复（2026-11-24） |
 | **KI-023** | `.mht/.mhtml` 预览的天花板是 Chromium 自己的 MHTML 实现：IE 时代第三方工具存的 MHT 可能白屏，脚本与表单被禁，部分 content-encoding 不支持 | 功能留白 | 等上游 | Edge/WebView2 放开 MHTML 兼容性（可跟踪 Chromium MHTML 相关 issue 是否关闭） | 阻塞中 |
 | **KI-024** | `test_encoding/` 下有 37 个构建产物被 git 跟踪（6 个 `bin/Debug/net9.0/` + 31 个 `obj/`），合计 0.6MB，是 `.gitignore` 加 `bin/` `obj/` 规则之前的存量 | 仓库卫生 | 缺决策 + 成本超阈值 | 下次清理仓库存量产物时（与其它误入库文件合并一次 `git rm --cached` 提交）；或有人报告 clone 体积异常时 | 阻塞中 |
+| **KI-025** | 进度窗列表档 5 张可点过滤卡在压缩流程下恒显示「出错 0」「已覆盖 0」 | 交互 / 口径 | 缺决策 | 用户对「列表档也隐藏两卡」与「完整档也显示 0」两个方向之一拍板时；或压缩侧真的有了逐条目 `Failed` / `Overwritten` 上报 | 阻塞中 |
+| **KI-027** | 列表档批处理终态「全部」条数与实际行数随机不一致（3 / 6 / 30 都出现过） | 竞态 / 口径 | 等计划（`compress-job-queue`） | `compress-job-queue.md` 开工时；或用户把「全部 N」当成压缩包数来报障时 | 阻塞中 |
+| **KI-028** | 预览用 HTML 临时文件写死系统 TEMP，便携模式下仍往 `%TEMP%\MantisZip\Preview` 写 | 功能留白 | 缺决策（本次范围只到 Core 层） | 便携模式真机验收时；或用户报告「便携版用过预览后系统 TEMP 里留下 MantisZip 目录」时 | 阻塞中 |
 
 ---
 
@@ -302,9 +305,19 @@
 - **发现**：2026-12-04（进度窗并卡真机取证时，同一脚本连跑三次得到三种结果）
 - **现象**：862 宽列表档、5 个源目录各 6 个文件的批量压缩跑完，「全部」过滤卡显示 **3**（只 3 行）、**6**（6 行）或 **30**（30 行，滚动可见）三种值随机出现；「已完成」卡随之变成 3 / 6 / 30。
 - **证据**：`src/MantisZip.UI.Avalonia/ViewModels/ProgressViewModel.cs` 的 `ListAllCountText => _entryItems.Count`；`ClearEntryItems()` 在 `SetCurrentBatchItem()` 切档时被调用（清空全部条目行），而播种走 `src/MantisZip.UI.Avalonia/Services/CompressFlow.cs` 的 `TrySeedEntryItemsInBackground`（后台 `Task`，一次性播全部 30 条）。**两者是两条独立的异步消息**：播种晚于最后一次切档 ⇒ 30 条全留；播种早于切档 ⇒ 被清到只剩当前档案的 6 条；清空发生在播种中途 ⇒ 剩 3 条。
-- **为什么现在不修**：列表档逐条目行在批处理下的语义本身没有定论（应该显示「当前档案的条目」还是「全部档案的条目」），这是产品决策不只是竞态；而且修法要么让播种按档案分片、要么取消切档清空，两者都会改到 presenter 与批处理行的时序，属于 v0.5.12 `compress-job-queue.md` 的范畴。
+- **为什么现在不修**：列表档逐条目行在批处理下的语义本身没有定论（应该显示「当前档案的条目」还是「全部档案的条目」），这是产品决策不只是竞态；而且修法要么让播种按档案分片、要么取消切档清空，两者都会改到 presenter 与批处理行的时序，属于 v0.5.14 `compress-job-queue.md` 的范畴。
 - **复评条件**：① `compress-job-queue.md` 开工时；② 有用户把「全部 N」当成「压缩包数」来报障时（可提前单独修）。
 - **关联**：`.omo/plans/未开始/compress-job-queue.md`；`docs/PROGRESS.md` 2026-12-04 条目；KI-025（列表档过滤卡压缩流程恒 0，同属列表档口径问题）。
+
+## KI-028 预览用 HTML 临时文件写死系统 TEMP，便携模式下仍污染 `%TEMP%\MantisZip\Preview`
+
+- **发现**：2026-12-14（实施 `core-temp-root-injectable.md` 时核实 Core 侧 11 处落点，顺带扫到 UI 侧同一缺口）
+- **现象**：便携模式（exe 旁 `Portable.txt` → `Data/`）下 Core 层临时文件已全部改走 `TempPaths`（落在 `Data/Temp`），但 WebView 预览用的 HTML 文件仍写死 `Path.GetTempPath()` ⇒ 便携模式跑过预览之后，系统 `%TEMP%\MantisZip\Preview` 里会留下 `preview_<guid>.html`，「便携 = 不污染系统」在预览路径上仍不成立。
+- **证据**：`src/MantisZip.UI.Avalonia/ViewModels/PreviewViewModel.cs:1044` 与 `:3333` 都是 `Path.Combine(Path.GetTempPath(), "MantisZip", "Preview", $"preview_{Guid.NewGuid():N}.html")`；同属预览链路、早已走 `AppSettings.GetTempDir()` 的对照点有两处 —— `src/MantisZip.UI.Avalonia/Services/PreviewService.cs:826` 的 `GetPreviewTempDir()` 与 `src/MantisZip.UI.Avalonia/ViewModels/SettingsWindowViewModel.cs:2780`。
+- **为什么现在不修**：**用户定的范围就是 Core 层**。`core-temp-root-injectable.md` 的验收口径是「Core 层 10 处 + 空间预检」，UI 层预览这两处在计划评审时明确列为范围外；非便携模式下两者取值与 `AppSettings.GetTempDir()` 完全相同，只有便携模式下才表现为缺口，因此不影响当前发布判据。
+- **复评条件**：① 便携模式真机验收时（与 `core-temp-root-injectable.md` 留白①同一次动作）确认 `%TEMP%\MantisZip\Preview` 仍在被写入；② 有用户报告「便携版用过预览后系统 TEMP 里留下 MantisZip 目录」时。
+- **关联**：`.omo/plans/已完成/core-temp-root-injectable.md` §实施结果「未做（明确留白）」第 ② 条；`docs/progress-avalonia-detail.md` 的 `v0.5.10 (2026-12-14) Core 临时目录根可注入` 条目。
+
 ## 档案区（已修 / 不会修）
 > 修掉或决定放弃的条目移到这里，**保留 commit 或理由**。不要删行 —— 下次撞到同一个栈，靠这里判断「上次怎么处理的」。
 

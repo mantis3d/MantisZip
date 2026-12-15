@@ -566,18 +566,14 @@
                   <StackPanel Width="210" Margin="0,0,16,12" Spacing="{DynamicResource SpacingXxs}">
                     <TextBlock FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}" Text="显式主题色（Background/Foreground/BorderBrush）" />
                     <NumericUpDown Width="140" Minimum="0" Maximum="1000" Value="{Binding NumericValue}"
-                                   Background="{DynamicResource ThemeSurfaceBgBrush}"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
                   </StackPanel>
                   <!-- 18 显式主题色 + 左滚轮 -->
                   <StackPanel Width="210" Margin="0,0,16,12" Spacing="{DynamicResource SpacingXxs}">
                     <TextBlock FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}" Text="显式主题色 + 左滚轮" />
                     <NumericUpDown Width="140" Minimum="0" Maximum="1000" Value="{Binding NumericValue}"
                                    ButtonSpinnerLocation="Left"
-                                   Background="{DynamicResource ThemeSurfaceBgBrush}"
-                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                                   Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
                   </StackPanel>
                 </WrapPanel>
               </StackPanel>
@@ -628,6 +624,94 @@
                     </StackPanel>
                   </StackPanel>
                 </WrapPanel>
+              </StackPanel>
+            </Border>
+
+
+            <!-- Block C2：输入控件状态矩阵（issue #86 验收入口）
+                 行 = 状态，列 = 控件。修复后「可编辑 / 悬停 / 焦点 / 禁用 / 只读」五态
+                 必须一眼可分：可编辑近白底 + 强边框、悬停压暗一档、禁用再压一档、
+                 只读/内联（flush）完全透明融进容器。悬停与焦点两行需手动交互观察。 -->
+            <Border BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                    CornerRadius="{DynamicResource BorderRadius}" Padding="{DynamicResource SpacingMdThk}">
+              <StackPanel Spacing="{DynamicResource SpacingSm}">
+                <TextBlock Text="输入控件状态矩阵（TextBox / NumericUpDown / ComboBox / AutoCompleteBox × 五种状态）"
+                           FontSize="13" FontWeight="SemiBold" />
+                <TextBlock FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}" TextWrapping="Wrap"
+                           Text="同一行四个控件应呈现同一种底色语义：可编辑=近白底+深边框，悬停=压暗一档，禁用=明显更灰，只读(flush)=完全透明只留文字。悬停行请手动把鼠标移上去观察。" />
+
+                <!-- 表头行 -->
+                <Grid ColumnDefinitions="130,*,*,*,*" Margin="0,0,0,2">
+                  <TextBlock Grid.Column="0" Text="状态" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="TextBox" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" Margin="4,0" />
+                  <TextBlock Grid.Column="2" Text="NumericUpDown" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" Margin="4,0" />
+                  <TextBlock Grid.Column="3" Text="ComboBox" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" Margin="4,0" />
+                  <TextBlock Grid.Column="4" Text="AutoCompleteBox" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" Margin="4,0" />
+                </Grid>
+
+                <!-- 行 1：可编辑（常态）——近白底 + 深边框 -->
+                <Grid ColumnDefinitions="130,*,*,*,*">
+                  <TextBlock Grid.Column="0" Text="可编辑" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" />
+                  <TextBox Grid.Column="1" Text="可编辑文本" Margin="4,0" />
+                  <NumericUpDown Grid.Column="2" Value="8" Classes="intOnly" Margin="4,0" />
+                  <ComboBox Grid.Column="3" SelectedIndex="0"
+                            ItemsSource="{Binding ThreadCountOptions}" Margin="4,0" />
+                  <AutoCompleteBox Grid.Column="4" Text="可编辑文本" Margin="4,0"
+                                   ItemsSource="{Binding Formats}" />
+                </Grid>
+
+                <!-- 行 2：悬停（需手动移入鼠标）——底色压暗一档 -->
+                <Grid ColumnDefinitions="130,*,*,*,*">
+                  <TextBlock Grid.Column="0" Text="悬停（鼠标移入）" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" />
+                  <TextBox Grid.Column="1" Text="鼠标悬停这里" Margin="4,0" />
+                  <NumericUpDown Grid.Column="2" Value="8" Classes="intOnly" Margin="4,0" />
+                  <ComboBox Grid.Column="3" SelectedIndex="0"
+                            ItemsSource="{Binding ThreadCountOptions}" Margin="4,0" />
+                  <AutoCompleteBox Grid.Column="4" Text="鼠标悬停这里" Margin="4,0"
+                                   ItemsSource="{Binding Formats}" />
+                </Grid>
+
+                <!-- 行 3：键盘焦点（Tab 或点入）——强调色边框 -->
+                <Grid ColumnDefinitions="130,*,*,*,*">
+                  <TextBlock Grid.Column="0" Text="焦点（点入）" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" />
+                  <TextBox Grid.Column="1" Text="点进来有强调色边框" Margin="4,0" />
+                  <NumericUpDown Grid.Column="2" Value="8" Classes="intOnly" Margin="4,0" />
+                  <ComboBox Grid.Column="3" SelectedIndex="0"
+                            ItemsSource="{Binding ThreadCountOptions}" Margin="4,0" />
+                  <AutoCompleteBox Grid.Column="4" Text="点进来有强调色边框" Margin="4,0"
+                                   ItemsSource="{Binding Formats}" />
+                </Grid>
+
+                <!-- 行 4：禁用——再压一档，必须与可编辑态明显不同 -->
+                <Grid ColumnDefinitions="130,*,*,*,*">
+                  <TextBlock Grid.Column="0" Text="禁用" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" />
+                  <TextBox Grid.Column="1" Text="禁用文本" IsEnabled="False" Margin="4,0" />
+                  <NumericUpDown Grid.Column="2" Value="8" Classes="intOnly" IsEnabled="False" Margin="4,0" />
+                  <ComboBox Grid.Column="3" SelectedIndex="0" IsEnabled="False"
+                            ItemsSource="{Binding ThreadCountOptions}" Margin="4,0" />
+                  <AutoCompleteBox Grid.Column="4" Text="禁用文本" IsEnabled="False" Margin="4,0"
+                                   ItemsSource="{Binding Formats}" />
+                </Grid>
+
+                <!-- 行 5：只读 / 内联（flush）——完全透明，只剩文字 -->
+                <Grid ColumnDefinitions="130,*,*,*,*">
+                  <TextBlock Grid.Column="0" Text="只读 / 内联（flush）" FontSize="11" VerticalAlignment="Center"
+                             Foreground="{DynamicResource ThemeTextSecondaryBrush}" />
+                  <TextBox Grid.Column="1" Classes="flush" Text="只读，无底无框" IsReadOnly="True"
+                           BorderThickness="0" Padding="0" Margin="4,0" VerticalAlignment="Center" />
+                  <AutoCompleteBox Grid.Column="4" Classes="flush" Text="内联输入，无底无框"
+                                   BorderThickness="0" Padding="0" Margin="4,0"
+                                   ItemsSource="{Binding Formats}" />
+                </Grid>
               </StackPanel>
             </Border>
 

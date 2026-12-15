@@ -198,7 +198,7 @@ public static class FontParser
         string? outPath = null;
         try
         {
-            var dir = Path.Combine(Path.GetTempPath(), "MantisZip", "Fonts");
+            var dir = TempPaths.GetTempDir("Fonts");
             Directory.CreateDirectory(dir);
             outPath = Path.Combine(dir, $"woff_{Path.GetFileNameWithoutExtension(filePath)}_{Guid.NewGuid():N}.ttf");
 

@@ -1,4 +1,7 @@
 ﻿{
+  "Cli_StatusNoValidPath": "没有找到可用的路径",
+  "Cli_StatusPasswordRequired": "缺少密码",
+  "Cli_StatusNeedElevation": "目标目录不可写，且无人值守模式下不会弹提权对话框",
   "Progress_Stats_All": "全部",
   "Progress_List_NoMatch": "没有匹配的条目",
   "Progress_List_ShowAll": "显示全部",

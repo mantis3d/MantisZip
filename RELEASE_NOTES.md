@@ -1,3 +1,32 @@
+## v0.5.10
+
+### 文件说明 / File Description
+
+MantisZip-0.5.10-Setup-WebSetup.exe 是需要联网才能安装的。MantisZip-0.5.10-Setup-Offline.exe 是离线安装包。MantisZip-0.5.10-Portable.zip 是便携版，解压即用。MantisZip-0.5.10-Portable-Web.zip 是无依赖便携版，需要电脑安装有 .NET 10 运行时才能正常使用。
+
+MantisZip-0.5.10-Setup-WebSetup.exe requires internet during installation. MantisZip-0.5.10-Setup-Offline.exe is a fully offline installer. MantisZip-0.5.10-Portable.zip is the portable version, extract and run. MantisZip-0.5.10-Portable-Web.zip is a dependency-free portable version that requires the .NET 10 runtime to be installed on your computer.
+
+### 更新内容 / Changelog
+
+**新增 / Features**
+
+- **命令行新增 `--unattended` 与 `--interactive` 开关** — 任务计划程序与没有控制台的 CI 环境会被判成交互式，显式写 `--unattended` 才保证全程不弹窗；在终端里想逐个确认时反过来写 `--interactive`。
+- **New `--unattended` and `--interactive` switches on the command line** — task scheduler and console-less CI environments are treated as interactive, so pass `--unattended` to keep every dialog away; use `--interactive` when you do want to confirm each step in a terminal.
+
+**修复 / Fixes**
+
+- **输入框终于能看出能不能改** — 可编辑、悬停、聚焦、禁用四种状态现在都有肉眼可辨的底色与边框差异，浅色与深色主题都是如此；状态行、地址栏编辑态、侧栏搜索框这类内联输入仍保持无底无框。
+- **You can finally tell an input box is editable** — editable, hover, focus and disabled states now differ visibly in both light and dark themes, while inline fields such as status lines, the address-bar editor and the sidebar search keep their borderless look.
+
+- **命令行解压后会打开真正装着文件的那一层** — `--extract-here` / `--extract-to-name` / `--extract-smart` / `--extract` 四条路径在勾选「完成后打开文件夹」后生效，`--extract` 弹窗里的这个开关此前勾了没反应；多包批处理仍不打开。
+- **The command line opens the layer that actually holds the files** — the four single-archive paths (`--extract-here`, `--extract-to-name`, `--extract-smart`, `--extract`) now honour "open folder when finished", and that switch in the `--extract` dialog used to do nothing; batch runs over several archives still open nothing.
+
+- **无人值守下四种情形不再挂死，脚本能拿到真实退出码** — 损坏包、截断包、加密包缺密码、同名冲突原本都会让命令行永久停住，现在都会自行收尾并返回 0 成功 / 1 失败 / 2 缺密码 / 3 取消，冲突自动改名而不覆盖旧文件。
+- **Unattended runs no longer hang on four cases, and scripts get real exit codes** — damaged archives, truncated archives, encrypted archives without a password and name clashes used to hang the command line forever; each now finishes on its own and returns 0 success / 1 failure / 2 password required / 3 cancelled, with clashes renamed instead of overwritten.
+
+- **便携版不再往系统盘写临时文件** — 便携模式下压缩/解压用的临时镜像、删条目暂存、字体与元数据预览过去一律落在系统 `%TEMP%\MantisZip`，现在改到程序目录旁的 `Data\Temp`；临时盘空间预检也跟着看同一个盘，不会再出现「按 C: 判空间、往 D: 写」。
+- **The portable build no longer writes temp files to the system drive** — temporary mirrors for compression, staging for deleted entries, and font/metadata preview files used to land in the system `%TEMP%\MantisZip`; in portable mode they now go to `Data\Temp` beside the program, and the free-space check looks at that same drive instead of judging by `C:`.
+
 ## v0.5.9
 
 ### 文件说明 / File Description

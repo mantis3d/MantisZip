@@ -4,7 +4,6 @@
              xmlns:models="clr-namespace:MantisZip.UI.Avalonia.Models"
              xmlns:services="clr-namespace:MantisZip.UI.Avalonia.Services"
              xmlns:local="clr-namespace:MantisZip.UI.Avalonia.Views"
-
              x:Class="MantisZip.UI.Avalonia.Views.PreviewPanel"
              x:Name="ThisPanel"
              x:DataType="vm:PreviewViewModel">
@@ -86,9 +85,7 @@
                   Height="{DynamicResource ControlHeight}"
                   Margin="{DynamicResource SpacingXxsThk}"
                   VerticalAlignment="Center"
-                  Background="{DynamicResource ThemeSurfaceBgBrush}"
                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                  BorderBrush="{DynamicResource ThemeBorderBrush}"
                   ToolTip.Tip="{Binding LocalizedStrings[Preview_Tooltip_Encoding]}">
           <ComboBox.ItemContainerTheme>
             <ControlTheme TargetType="ComboBoxItem">
@@ -280,11 +277,11 @@
         <!-- 文本预览：支持自定义字体、字号，只读显示 -->
         <ScrollViewer IsVisible="{Binding IsTextVisible}">
           <TextBox Text="{Binding TextContent}"
+                   Classes="flush"
                    IsReadOnly="True"
                    TextWrapping="Wrap"
                    FontFamily="{Binding TextPreviewFontFamily}"
                    FontSize="{Binding FontSize}"
-                   Background="{DynamicResource ThemeSurfaceBgBrush}"
                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                    BorderThickness="0" />
         </ScrollViewer>
@@ -792,11 +789,11 @@
                   Background="{DynamicResource ThemeSurfaceBgBrush}"
                   Padding="{DynamicResource SpacingMdThk}">
       <TextBox Text="{Binding HtmlSourceContent}"
+               Classes="flush"
                IsReadOnly="True"
                AcceptsReturn="True"
                TextWrapping="Wrap"
                FontFamily="Consolas"
-               Background="{DynamicResource ThemeSurfaceBgBrush}"
                BorderThickness="0" />
     </ScrollViewer>
 

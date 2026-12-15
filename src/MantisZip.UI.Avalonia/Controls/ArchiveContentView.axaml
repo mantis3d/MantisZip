@@ -168,12 +168,11 @@
           <TextBox Grid.Row="2"
                    MinHeight="{DynamicResource ControlHeightSm}"
                    x:Name="TreeSearchBox"
+                   Classes="flush"
                    Text="{Binding TreeFilterText}"
                    PlaceholderText="{Binding LocalizedStrings[Tree_Filter]}"
                    Margin="4,0,4,2"
-                   Background="{DynamicResource ThemeWindowBgBrush}"
-                   Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                   BorderBrush="{DynamicResource ThemeBorderBrush}" />
+                   Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
           <!-- TreeView with IsExpanded/IsVisible bindings -->
           <TreeView Grid.Row="3"
                     ItemsSource="{Binding FolderTreeItems}"

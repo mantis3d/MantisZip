@@ -67,9 +67,7 @@
                x:Name="SearchBox"
                MinHeight="{DynamicResource ControlHeightSm}"
                TextChanged="SearchBox_TextChanged"
-               Background="{DynamicResource ThemeSurfaceBgBrush}"
-               Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-               BorderBrush="{DynamicResource ThemeBorderBrush}" />
+               Foreground="{DynamicResource ThemeTextPrimaryBrush}" />
     </Grid>
 
     <!-- Row 1: 路径列表 / 目录树 -->

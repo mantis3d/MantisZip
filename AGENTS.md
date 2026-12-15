@@ -46,7 +46,7 @@ dotnet test tests\MantisZip.UI.Avalonia.Tests\MantisZip.UI.Avalonia.Tests.csproj
 | `pwsh -File scripts\verify-repo.ps1 -Task build -Target avalonia` | 构建并把 MSBuild 输出压成「文件:行:列 + 错误码」（项目级诊断无行列号时只显示 csproj 路径，如 restore/NU1301 失败） |
 | `pwsh -File scripts\verify-repo.ps1 -Task test -Target ui-tests` | 跑测试 |
 | `pwsh -File scripts\verify-repo.ps1 -Task i18n` / `-Task version` | 单项检查 |
-| `pwsh -File scripts\verify-repo.ps1 -Task guards` | 规则守卫：文本文件完整性（规则 26）/ 快捷键登记（规则 10.1）/ i18n 绑定登记（规则 13）/ 文件选择器（规则 16）/ 图标登记（规则 8）/ 意图-执行接缝（规则 20）/ 数字输入受控（规则 22）/ 反序列化显式 options（规则 23）/ 设置项接线（规则 23）/ 格式身份单一入口（规则 23）/ 按钮样式选型（规则 4）/ 资源键定义（规则 4）/ 门面文档时效性（规则 3） |
+| `pwsh -File scripts\verify-repo.ps1 -Task guards` | 规则守卫：文本文件完整性（规则 26）/ 快捷键登记（规则 10.1）/ i18n 绑定登记（规则 13）/ 文件选择器（规则 16）/ 图标登记（规则 8）/ 意图-执行接缝（规则 20）/ 数字输入受控（规则 22）/ 反序列化显式 options（规则 23）/ 设置项接线（规则 23）/ 格式身份单一入口（规则 23）/ 按钮样式选型（规则 4）/ 资源键定义（规则 4）/ 输入控件底色归主题（规则 4）/ 门面文档时效性（规则 3） |
 | 追加 `-Json` | 机器可读输出（插件内部用） |
 
 - `-Target`：`avalonia`（默认）/ `core` / `shell` / `tests` / `ui-tests` / `solution`
@@ -54,7 +54,7 @@ dotnet test tests\MantisZip.UI.Avalonia.Tests\MantisZip.UI.Avalonia.Tests.csproj
 - **退出码 0 = 通过，1 = 有问题** ⇒ CI 可直接用；`-Json` 时 `ok` 字段同义
 - `-Task test` 有一条**兜底**：`dotnet test` 失败且没有解析到任何编译诊断（= 测试根本没跑起来，如 VSTest testhost 在受限环境里无法打开父进程句柄）时，自动改用 `dotnet exec <测试程序集>` 直跑 xunit v3 的 MTP 入口，绕开 testhost；JSON 里 `runner` 为 `mtp`、`fallbackFrom` 为 `vstest`。编译错误或真实用例失败**不会**触发兜底
 - agent 面板里对应工具名：`mantiszip_verify` / `mantiszip_i18n` / `mantiszip_version` / `mantiszip_guards`（DSH 本地插件 `tools/dsh-plugin-mantiszip`，薄壳而已）
-- **换机器 / 换 agent 接手，或要改这套门禁时，先读 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)**：组成图、每个 task 干什么、十三条守卫的覆盖边界、CI 七步门禁、反直觉实现（删掉会复发的写法）、环境坑、有意留白
+- **换机器 / 换 agent 接手，或要改这套门禁时，先读 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)**：组成图、每个 task 干什么、十四条守卫的覆盖边界、CI 七步门禁、反直觉实现（删掉会复发的写法）、环境坑、有意留白
 
 ## Architecture（速查）
 
@@ -164,6 +164,12 @@ When releasing a new version, update the version string in ALL of these location
   protected override Type StyleKeyOverride => typeof(Button);
   ```
   （2026-11-12 实测：`Controls/PlaceholderInsertButton.cs` 漏写时 `clicks=0`，补上后正常。参照 `ProgressPauseGate` 之外的自定义控件统一照此办理）
+- **输入控件（`TextBox` / `NumericUpDown` / `ComboBox` / `AutoCompleteBox` / `MaskedTextBox`）的背景与边框由主题键独占，禁止逐控件设 `Background` / `BorderBrush`**（issue #86，2026-12-05）：
+  - 颜色一律来自 `ThemeInputBgBrush` / `ThemeInputBorderBrush` / `ThemeInputHoverBgBrush` / `ThemeInputDisabledBgBrush`（成对进 `ThemeLight.axaml` + `ThemeDark.axaml`），四态样式集中在 `App.axaml` 里 `TextBox ... /template/ Border#PART_BorderElement` 那几条
+  - 标签上写 `Background="{DynamicResource ThemeSurfaceBgBrush}"` 这类**看着无害、实际是本地值压住样式**——它让主题改不动输入框，而且不报错、不警告。2026-12-05 一次性清掉了 19 个文件 116 处这种死代码
+  - 需要「无底无框」的内联框（只读状态行、地址栏编辑态、侧栏搜索框、预览正文）→ 挂 `Classes="flush"`，**不要**手写 `Background="Transparent"` + `BorderThickness="0"`
+  - 为什么需要穿透模板：`App.axaml` 的全局 `Style Selector="ScrollViewer"` 会命中输入控件模板内部的 `ScrollViewer#PART_ScrollViewer`，把 `Border#PART_BorderElement` 整个盖住；所以另有四条 `<控件> /template/ ScrollViewer { Background=Transparent }`，**必须写在全局 ScrollViewer 样式之后**（Avalonia 无 CSS specificity，后者胜）
+  - 回归：`tests/MantisZip.UI.Avalonia.Tests/InputControlContrastTests.cs`（两主题四键存在 + 三档 WCAG 阈值 + 四条源码绊线）；肉眼回归入口是「UI 测试窗」的 Block C2 状态矩阵
 
 ### 规则 5：紧凑度模式资源键名约定
 

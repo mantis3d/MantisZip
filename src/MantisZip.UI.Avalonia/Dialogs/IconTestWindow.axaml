@@ -47,9 +47,7 @@
                  Margin="16,0,0,0"
                  Height="{DynamicResource ControlHeight}"
                  FontSize="12"
-                 Background="{DynamicResource ThemeSurfaceBgBrush}"
                  Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                 BorderBrush="{DynamicResource ThemeBorderBrush}"
                  Padding="6,2" />
 
         <!-- 关闭按钮 -->
@@ -112,8 +110,8 @@
             <DataGridTemplateColumn Header="PathIcon 资源键" Width="130">
               <DataTemplate DataType="models:IconTestItem">
                 <TextBox Text="{Binding ResourceKey}"
+                         Classes="flush"
                          IsReadOnly="True"
-                         Background="Transparent"
                          FontSize="12"
                          Margin="0" Padding="0"
                          BorderThickness="0"
