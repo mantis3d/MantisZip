@@ -41,8 +41,10 @@ MantisZip-0.5.9-Setup-WebSetup.exe requires internet during installation. Mantis
 
 - **进度窗口五档全部改成卡片行底纹进度** — 「极简 / 标准 / 详细 / 完整 / 列表」五个档位都用卡片本身的底纹表示进度，不再另设一根独立总进度条；窗口变窄时卡片自动切窄度量（只留标题、字号降一档），不会折行。
 - **All five progress layouts now fill the stat cards themselves** — the five layouts (minimal / standard / detailed / full / list) show progress as a fill inside each card instead of a separate overall bar, and cards switch to a narrower metric when the window gets small rather than wrapping.
+- ![进度窗口](docs/images/version/v0.5.9/ProgressWindowsNewLayoutDetail.png)
 - **列表档的卡片可以直接点了过滤** — 列表档顶部是「已完成 / 跳过 / 出错 / 已覆盖 / 全部」五张可点卡，点「出错」列表只剩失败条目、再点一次回到全部；没有匹配条目时给出空状态提示，而不是一片空白。
 - **The cards in list mode are now filters** — the list layout puts five clickable cards (done / skipped / failed / overwritten / all) along the top; clicking "failed" narrows the list to failures and clicking again restores everything, with an empty state when nothing matches.
+- ![过滤](docs/images/version/v0.5.9/ProgressWindowsFilter.png)
 - **底部信息合并成一条窄条** — 百分比、已用时间、剩余时间与结束后的汇总（生成了几个包、压缩后多大）收进底部同一条里，进度窗口整体少一行。
 - **The footer is now a single bar** — percentage, elapsed time, remaining time and the end-of-run summary (how many archives were made and their size) share one narrow bar, so the window is one row shorter.
 
