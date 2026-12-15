@@ -7,7 +7,7 @@
 - **技术栈**: .NET 10 + Avalonia 12 + SharpCompress + SharpSevenZip
 
 ## 版本
-- **当前版本**: 0.5.10
+- **当前版本**: 0.5.11
 - **发布日期**: 2026-07-22
 
 ## 变更记录结构
@@ -26,6 +26,8 @@
 按月分组，每月按日期从新到旧排列。
 
 #### 2026-12
+
+- **12-15** — **版本号升级到 0.5.11，v0.5.10 阶段收口归档** —— 按 Version bump checklist 六处同步升到 `0.5.11`（`AppConstants.cs` / `.csproj` / `PLAN.md` / `PROGRESS.md` / 两个 `installer*.iss`），`docs/PLAN.md` 的 v0.5.10 阶段标题补 ✅ 已完成 2026-12-14、排期行与「开工前确认版本号」注记同步刷新；`RELEASE_NOTES.md` 顶部新开 v0.5.11 占位节（只写文件说明，更新内容待该版阶段开工后补）。未打 tag（用户明确「不打 tag，直接升 0.5.11」）。
 
 - **12-13** — **CLI 解压后打开目标文件夹接线（v0.5.10 第四项）** —— WPF 的 `HandleExtractBatchCore` 在完成分支有一行 `if (settings.OpenFolderAfterExtract && allPaths.Count == 1 && ...) OpenInExplorerStatic(openPath)`，Avalonia 移植 CLI 时整段跳过：同一个设置项在 GUI 有效、在 CLI 无效，用户勾了「解压后打开文件夹」跑 `--extract-here` 时什么都没发生（`SetExtractPostActions(openFolder: false, openFolderSeed: null)` ⇒ 开关连显示都没有）。本轮把单文件叶子接上（`openFolder: true` + 初值镜像设置），收尾在关窗之前回读开关最终值（倒计时内用户仍可切换），**先打开再删包**（删了源包 `ListEntriesAsync` 必失败，智能定位只能退回 dest，用户会少进一层），定位复用 `SmartOpenPathResolver` 并新增带 `stripRoot`/`addRoot` 的重载（智能解压已知根策略时不列包直接判层）。顺带修好两处同源缺口：**`--extract` 弹窗的复选框是死开关**（`CliExtractPostActions.SupportsOpenFolder => false` 让能力位恒假，用户勾了没反应还不报错）已改成真能力位并委托 `DefaultExtractPostActions`；多包批处理**有意保持不接线**并写明判据（对齐 WPF `allPaths.Count == 1`，否则 N 个包连弹 N 个资源管理器窗口）。三条边界也一并钉住：部分条目失败不打开（对齐 WPF 只在 `failed == 0` 的 else 分支打开）、无人值守不打开（CI / 任务计划程序没有可见桌面，拉起窗口只会留无人处理的进程）、打开失败只记 `DebugLog` 不影响已成功的解压。新增 `CliExtractOpenFolderWiringTests` 7 例源码文本守卫（开关接线 / 关窗前回读 / 打开早于删包 / 批处理仍不接 / 弹窗能力位真 / 无人值守拦截），红绿验证通过；`docs/ARCHITECTURE.md` 的 `SmartOpenPathResolver` 消费者从 3 处改 5 处并改写范围边界、`docs/superpowers/specs/2026-10-11-progress-window-status-line-design.md` 的能力位表拆出「CLI 单文件 / CLI 多包」两行。
 

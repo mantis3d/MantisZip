@@ -5,6 +5,15 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-15** — 版本号升级 v0.5.11（6 处同步）
+
+- **口径**：用户「先把版本更新到 v0.5.11吧」⇒ 只升版本号与台账，不进入 v0.5.11 阶段的功能开发；v0.5.10 视为已完成并收口（阶段标题 ✅ 2026-12-14）。
+- **六处**：`src/MantisZip.UI.Avalonia/AppConstants.cs:11`、`src/MantisZip.UI.Avalonia/MantisZip.UI.Avalonia.csproj:14`、`docs/PLAN.md:7`、`docs/PROGRESS.md:10`、`installer.iss:6`、`installer-selfcontained.iss:8`，全部 `0.5.10` → `0.5.11`；`pwsh -File scripts/verify-repo.ps1 -Task version` 六处一致。
+- **不打 tag**：用户选「不打 tag，直接升 0.5.11」⇒ 不创建 `v0.5.10` tag、不推送，`release.yml` 不会被触发；v0.5.10 的发布说明已在前一轮写入 `RELEASE_NOTES.md`，历史不补。
+- **RELEASE_NOTES**：用户选「现在开一个占位节」⇒ 顶部新增 `## v0.5.11`，只含「文件说明 / File Description」两段（四个包名 `MantisZip-0.5.11-*`），「更新内容 / Changelog」留空待阶段开工后按规则 18 补。
+- **文档同步**：`docs/PLAN.md` 最后更新改 2026-12-15、v0.5.10 阶段标题补完成标记、`> 5. 当前排期` 行改为「v0.5.11 起从拖拽收尾继续」、v0.5.13 前的版本号注记改为「目前是 0.5.11」。
+- **实现细节**：改写脚本用 UTF-8 严格往返校验（非法字节直接抛错、往返字节不一致拒绝落盘），写后复验 BOM / 控制字符 / loneLF；中文锚点用 Latin1 往返会因多字节字符被拆散而匹配失败，本次改为 UTF-8。
+
 **2026-12-13（晚）** — 发布说明：新开 v0.5.10 一节，覆盖输入控件与 CLI 两项（规则 18）
 （v0.5.10 发布说明）
 

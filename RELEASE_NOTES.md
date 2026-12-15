@@ -1,3 +1,13 @@
+## v0.5.11
+
+### 文件说明 / File Description
+
+MantisZip-0.5.11-Setup-WebSetup.exe 是需要联网才能安装的。MantisZip-0.5.11-Setup-Offline.exe 是离线安装包。MantisZip-0.5.11-Portable.zip 是便携版，解压即用。MantisZip-0.5.11-Portable-Web.zip 是无依赖便携版，需要电脑安装有 .NET 10 运行时才能正常使用。
+
+MantisZip-0.5.11-Setup-WebSetup.exe requires internet during installation. MantisZip-0.5.11-Setup-Offline.exe is a fully offline installer. MantisZip-0.5.11-Portable.zip is the portable version, extract and run. MantisZip-0.5.11-Portable-Web.zip is a dependency-free portable version that requires the .NET 10 runtime to be installed on your computer.
+
+### 更新内容 / Changelog
+
 ## v0.5.10
 
 ### 文件说明 / File Description
