@@ -70,6 +70,11 @@ public static class ExtractFlow
     /// <param name="conflictDialog">Ask 冲突弹窗回调（null 时 Ask 降级为引擎默认处理）。</param>
     /// <param name="progressTitle">进度窗口标题（拖拽 = Status_DragExtractingTo，右键 = Status_Extracting）。</param>
     /// <param name="allowDeleteArchive">是否显示「解压后移入回收站」开关（拖拽解压传 false 隐藏，spec §11.2 D18）。</param>
+    /// <param name="nameEncoding">文件名代码页（null = 自动检测）。</param>
+    /// <param name="rootMode">
+    /// 包内根目录四态（拖拽覆盖层投放格传入；null/默认 = 原样）。
+    /// 非原样时由 <see cref="ExtractRootPlan"/> 解析出要剥/要加的根段。
+    /// </param>
     public static async Task<SelectedItemsExtractResult> RunSelectedItemsExtractionAsync(
         string archivePath,
         string? password,
@@ -81,7 +86,8 @@ public static class ExtractFlow
         Func<FileConflictInfo, Task<(FileConflictAction Action, bool ApplyToAll)>>? conflictDialog,
         string progressTitle,
         bool allowDeleteArchive = true,
-        string? nameEncoding = null)
+        string? nameEncoding = null,
+        RootDirectoryMode rootMode = RootDirectoryMode.Original)
     {
         var pw = new ProgressWindow(progressTitle);
         pw.InitCancellation();
@@ -131,10 +137,12 @@ public static class ExtractFlow
             var progress = pw.CreatePauseAwareProgress(
                 ProgressViewModel.CreateBackgroundProgress(pw, p => pw.SetProgress(p)));
 
+            var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, entries, archivePath);
             await new SelectedItemsExtractService().ExtractEntriesAsync(
                 archivePath, password, entries, destinationPath,
                 conflictAction, currentFolder, preserveFullPath,
-                liveConflictDialog, progress, pw.CancellationToken, nameEncoding, liveConflictPolicy);
+                liveConflictDialog, progress, pw.CancellationToken, nameEncoding, liveConflictPolicy,
+                stripRoot, addRoot);
 
             // 成功：标记批处理行完成 + 尊重 KeepOpenOnComplete 图钉（对齐 RunWithProgress 语义）
             pw.UpdateBatchItemStatus(0, BatchItemStatus.Completed);

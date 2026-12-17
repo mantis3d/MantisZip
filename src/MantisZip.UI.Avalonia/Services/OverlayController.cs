@@ -1,7 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
+using MantisZip.Core.Abstractions;
+using MantisZip.Core.Utils;
 
 namespace MantisZip.UI.Avalonia.Services;
 
@@ -9,9 +15,15 @@ namespace MantisZip.UI.Avalonia.Services;
 /// Controls an existing overlay window (Avalonia Window) via Win32 API from a background thread.
 /// The window itself is created by Avalonia on the UI thread; this class only does cross-thread
 /// operations: UpdateLayeredWindow (position + size + content in one atomic call).
+/// 主从式覆盖层：主区域 = 目标目录 + 预览树（逐行渲染），条带 = 参数格 + 动作格。
 /// </summary>
 internal class OverlayController : IDisposable
 {
+    private const uint ColorWhite = 0x00FFFFFF;
+    private const uint ColorMuted = 0x00B0B0B0;
+    private const uint ColorWarning = 0x0020E0FF;
+    private const uint ColorDark = 0x00101010;
+
     private nint _hwnd;
     private readonly nint _mainHwnd;
     private Thread? _trackingThread;
@@ -24,29 +36,40 @@ internal class OverlayController : IDisposable
     private bool _isOwnApp;
     private readonly object _stateLock = new();
 
-    // Preview image (set from UI thread after async render completes)
-    private volatile PreviewImageData? _preview;
+    // 投放区内容（拖拽开始前一次传入）
+    private IReadOnlyList<OverlayZone> _zones = Array.Empty<OverlayZone>();
+    private IReadOnlyList<ArchiveItem> _expanded = Array.Empty<ArchiveItem>();
+    private string _currentFolder = "";
+    private string _archivePath = "";
+    private bool _defaultPreserveFullPath;
+    private RootDirectoryMode _defaultRootMode;
 
-    /// <summary>
-    /// Holds a pre-rendered bitmap to be composited into the overlay.
-    /// Called from any thread; background thread reads via volatile.
-    /// </summary>
-    public void SetPreview(byte[] bgraPixels, int imageWidth, int imageHeight)
-    {
-        _preview = new PreviewImageData
-        {
-            Pixels = bgraPixels,
-            Width = imageWidth,
-            Height = imageHeight
-        };
-    }
+    // 当前悬停格
+    private int _hoveredZoneIndex = -1;
+    private DragDropChoice? _hoveredChoice;
 
-    public class PreviewImageData
-    {
-        public byte[] Pixels { get; init; } = Array.Empty<byte>();
-        public int Width { get; init; }
-        public int Height { get; init; }
-    }
+    // 落点目录枚举快照（后台线程写、跟踪线程读）
+    private volatile TargetSnapshot? _snapshot;
+    private string? _candidateDir;
+    private long _candidateSince;
+    private int _enumerateVersion;
+    private string? _enumerationInFlightDir;
+    private int _tick;
+
+    private sealed record TargetSnapshot(
+        string Dir,
+        IReadOnlySet<string> ExistingNames,
+        IReadOnlyDictionary<string, IReadOnlySet<string>> ChildNames);
+
+    private sealed record ZoneCell(string Title, string? Detail, bool Enabled, bool IsAction);
+
+    private sealed record PaintModel(
+        OverlayLayoutResult Layout,
+        IReadOnlyList<OverlayLine> Lines,
+        IReadOnlyList<ZoneCell> Cells,
+        int HoveredCellIndex);
+
+    private readonly record struct TextRegion(int X, int Y, int Width, int Height);
 
     public OverlayController(nint hwnd, nint mainHwnd)
     {
@@ -64,6 +87,39 @@ internal class OverlayController : IDisposable
     public bool IsOverOwnWindow
     {
         get { lock (_stateLock) return _isOwnApp; }
+    }
+
+    /// <summary>松手时悬停格的选择（无悬停 = null，沿用设置默认）。</summary>
+    public DragDropChoice? HoveredChoice
+    {
+        get { lock (_stateLock) return _hoveredChoice; }
+    }
+
+    /// <summary>
+    /// 拖拽开始前一次传入投放区清单与展开后的条目；后续切格只在内存里重算，不读压缩包。
+    /// </summary>
+    public void SetContent(
+        IReadOnlyList<OverlayZone> zones,
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        string archivePath,
+        bool defaultPreserveFullPath,
+        RootDirectoryMode defaultRootMode)
+    {
+        lock (_stateLock)
+        {
+            _zones = zones;
+            _expanded = expanded;
+            _currentFolder = currentFolder ?? "";
+            _archivePath = archivePath ?? "";
+            _defaultPreserveFullPath = defaultPreserveFullPath;
+            _defaultRootMode = defaultRootMode;
+            _hoveredChoice = null;
+            _hoveredZoneIndex = -1;
+        }
+        // 强制重新按新内容去抖枚举
+        _candidateDir = null;
+        _snapshot = null;
     }
 
     public void Start()
@@ -169,7 +225,7 @@ internal class OverlayController : IDisposable
         bool isOwnApp = _mainHwnd != nint.Zero && target == _mainHwnd;
 
         // Update color
-        DropTargetDetector.DropTargetStatus newStatus = status;
+        uint color;
         lock (_stateLock)
         {
             _currentStatus = status;
@@ -187,6 +243,7 @@ internal class OverlayController : IDisposable
                     _ => 0x0000D7FF, // Warm gold
                 };
             }
+            color = _currentColor;
         }
 
         // Position + opacity
@@ -207,34 +264,359 @@ internal class OverlayController : IDisposable
         double breath = 80 + 40 * Math.Sin(_tick * Math.PI / 10);
         byte breathAlpha = (byte)Math.Clamp(breath, 40, 120);
 
-        // Render overlay via UpdateLayeredWindow (from background thread, supports color + text)
         try
         {
-            // Abbreviate long paths for small windows
-            string displayText = status == DropTargetDetector.DropTargetStatus.Success && !string.IsNullOrEmpty(displayPath)
-                ? AbbreviatePath(displayPath)
-                : displayPath;
-
-            // Build user-friendly display text based on status
-        string overlayText = isOwnApp
-            ? LocalizationManager.T("DragOverlay_OwnWindow")
-            : status switch
-            {
-                DropTargetDetector.DropTargetStatus.Success => LocalizationManager.T("DragOverlay_TargetPath", displayText),
-                DropTargetDetector.DropTargetStatus.Warning => displayText,
-                _ => LocalizationManager.T("DragOverlay_DragToFolder")
-            };
-
-        OverlayRender(_hwnd, _currentColor, overlayText, rect.Left, rect.Top, w, h, breathAlpha, _preview, status);
+            RenderFrame(rect, w, h, breathAlpha, color, status, isOwnApp, displayPath);
         }
         catch (Exception ex)
         {
-            App.DebugLog($"[Overlay] OverlayRender CRASHED: {ex.GetType().Name}: {ex.Message}");
+            App.DebugLog($"[Overlay] RenderFrame CRASHED: {ex.GetType().Name}: {ex.Message}");
         }
 
         _tick++;
     }
-    private int _tick;
+
+    private void RenderFrame(NativeMethods.RECT rect, int w, int h, byte breathAlpha, uint color,
+        DropTargetDetector.DropTargetStatus status, bool isOwnApp, string displayPath)
+    {
+        IReadOnlyList<OverlayZone> zones;
+        IReadOnlyList<ArchiveItem> expanded;
+        string currentFolder;
+        string archivePath;
+        bool defaultPreserve;
+        RootDirectoryMode defaultRoot;
+        lock (_stateLock)
+        {
+            zones = _zones;
+            expanded = _expanded;
+            currentFolder = _currentFolder;
+            archivePath = _archivePath;
+            defaultPreserve = _defaultPreserveFullPath;
+            defaultRoot = _defaultRootMode;
+        }
+
+        bool targetValid = status == DropTargetDetector.DropTargetStatus.Success
+                           && !isOwnApp
+                           && !string.IsNullOrEmpty(displayPath);
+
+        // ── 落点变化：去抖 150ms 后在后台线程枚举一次目录 ──
+        string? validDir = targetValid ? displayPath : null;
+        if (!string.Equals(validDir, _candidateDir, StringComparison.OrdinalIgnoreCase))
+        {
+            _candidateDir = validDir;
+            _candidateSince = Environment.TickCount64;
+            var old = _snapshot;
+            if (old != null && !string.Equals(old.Dir, validDir, StringComparison.OrdinalIgnoreCase))
+                _snapshot = null;
+        }
+        long now = Environment.TickCount64;
+        var snap = _snapshot;
+        bool inFlight;
+        lock (_stateLock)
+        {
+            inFlight = validDir != null
+                       && string.Equals(_enumerationInFlightDir, validDir, StringComparison.OrdinalIgnoreCase);
+        }
+        if (validDir != null
+            && now - _candidateSince >= 150
+            && (snap == null || !string.Equals(snap.Dir, validDir, StringComparison.OrdinalIgnoreCase))
+            && !inFlight)
+        {
+            StartEnumeration(validDir, zones, expanded, currentFolder, archivePath);
+        }
+
+        // ── 布局与悬停格 ──
+        var tier = OverlayLayout.GetTier(w, h);
+        IReadOnlyList<OverlayZone> displayZones = tier == OverlayTier.Minimal
+            ? DragZoneCatalog.BuildMinimal(zones, defaultPreserve, defaultRoot)
+            : zones.Take(5).ToList();
+        bool hasAction = displayZones.Count > 0 && displayZones[displayZones.Count - 1].IsAction;
+        var layout = OverlayLayout.Compute(w, h, displayZones.Count, hasAction);
+
+        int hovered = -1;
+        if (displayZones.Count > 0 && NativeMethods.GetCursorPos(out var cursor))
+        {
+            int relX = cursor.X - rect.Left;
+            int relY = cursor.Y - rect.Top;
+            for (int i = 0; i < layout.ZoneRects.Count; i++)
+            {
+                var r = layout.ZoneRects[i];
+                if (relX >= r.X && relX < r.X + r.Width && relY >= r.Y && relY < r.Y + r.Height)
+                {
+                    if (IsZoneSelectable(displayZones[i], targetValid))
+                        hovered = i;
+                    break;
+                }
+            }
+        }
+
+        OverlayZone? hoveredZone = hovered >= 0 ? displayZones[hovered] : null;
+        DragDropChoice? choice = hoveredZone == null
+            ? null
+            : new DragDropChoice(hoveredZone.IsAction, hoveredZone.PreserveFullPath, hoveredZone.RootMode);
+        lock (_stateLock)
+        {
+            _hoveredZoneIndex = hovered;
+            _hoveredChoice = choice;
+        }
+
+        // ── 主区域行 ──
+        string pathLine = targetValid
+            ? NormalizeLine(LocalizationManager.T("DragOverlay_TargetPath", AbbreviatePath(displayPath)))
+            : isOwnApp
+                ? LocalizationManager.T("DragOverlay_OwnWindow")
+                : status == DropTargetDetector.DropTargetStatus.Warning
+                    ? NormalizeLine(displayPath)
+                    : LocalizationManager.T("DragOverlay_DragToFolder");
+
+        bool actionHovered = hoveredZone is { IsAction: true };
+        var mainLines = new List<OverlayLine>();
+        if (tier == OverlayTier.Minimal)
+        {
+            if (actionHovered)
+                mainLines.Add(new OverlayLine(LocalizationManager.T("DragZone_OpenDialogHint"), ColorWhite));
+            else
+                mainLines.Add(new OverlayLine(pathLine, targetValid ? ColorWhite : ColorWarning));
+        }
+        else if (actionHovered)
+        {
+            mainLines.Add(new OverlayLine(LocalizationManager.T("DragZone_OpenDialogHint"), ColorWhite));
+        }
+        else
+        {
+            mainLines.Add(new OverlayLine(pathLine, targetValid ? ColorWhite : ColorWarning));
+            AppendTreeLines(mainLines, tier, targetValid, hoveredZone, defaultPreserve, defaultRoot,
+                displayPath, snap, expanded, currentFolder, archivePath);
+        }
+
+        // ── 条带格子 ──
+        var cells = BuildCells(displayZones, tier, targetValid, displayPath,
+            expanded, currentFolder, archivePath);
+
+        var model = new PaintModel(layout, mainLines, cells, hovered);
+        OverlayRender(_hwnd, color, rect.Left, rect.Top, w, h, breathAlpha, model);
+    }
+
+    private static bool IsZoneSelectable(OverlayZone zone, bool targetValid)
+        => zone.IsAction || targetValid;
+
+    private static void AppendTreeLines(
+        List<OverlayLine> lines,
+        OverlayTier tier,
+        bool targetValid,
+        OverlayZone? zone,
+        bool defaultPreserve,
+        RootDirectoryMode defaultRoot,
+        string displayPath,
+        TargetSnapshot? snap,
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        string archivePath)
+    {
+        if (!targetValid)
+            return;
+
+        bool snapReady = snap != null && string.Equals(snap.Dir, displayPath, StringComparison.OrdinalIgnoreCase);
+        if (!snapReady)
+        {
+            lines.Add(new OverlayLine(LocalizationManager.T("DragOverlay_Checking"), ColorMuted));
+            return;
+        }
+
+        bool preserve = zone?.PreserveFullPath ?? defaultPreserve;
+        var rootMode = zone?.RootMode ?? defaultRoot;
+
+        var topInfos = DragConflictPreview.ResolveTopLevelInfos(expanded, currentFolder, preserve, rootMode, archivePath);
+        if (topInfos.Count == 0)
+            return;
+
+        var conflict = DragConflictPreview.Compare(
+            topInfos.Select(t => t.Name).ToList(), snap!.ExistingNames);
+        var conflictSet = new HashSet<string>(conflict.ConflictedTopLevels, StringComparer.OrdinalIgnoreCase);
+
+        // 条目列表：(Name, IsDir, Indent, Conflicts)
+        var entries = new List<(string Name, bool IsDir, int Indent, bool Conflicts)>();
+        bool singleRootAlwaysWrap = rootMode == RootDirectoryMode.AlwaysWrap
+                                    && topInfos.Count == 1
+                                    && topInfos[0].IsDirectory
+                                    && conflictSet.Contains(topInfos[0].Name);
+
+        foreach (var (name, isDir) in topInfos)
+        {
+            bool conflicted = conflictSet.Contains(name);
+            entries.Add((name, isDir, 0, conflicted));
+            if (singleRootAlwaysWrap && conflicted && snap.ChildNames.TryGetValue(name, out var childNames))
+            {
+                var second = DragConflictPreview.ResolveSecondLevelInfos(
+                    expanded, currentFolder, preserve, rootMode, archivePath, name);
+                foreach (var (childName, childIsDir) in second)
+                {
+                    bool childConflict = childNames.Contains(childName);
+                    entries.Add((childName, childIsDir, 1, childConflict));
+                }
+            }
+        }
+
+        int maxLines = tier == OverlayTier.Normal ? 8 : 3;
+        int show = entries.Count;
+        bool more = false;
+        if (entries.Count > maxLines)
+        {
+            show = Math.Max(0, maxLines - 1);
+            more = true;
+        }
+
+        for (int i = 0; i < show && i < entries.Count; i++)
+        {
+            var e = entries[i];
+            string text = (e.Conflicts ? "⚠ " : "") + e.Name + (e.IsDir ? "/" : "");
+            lines.Add(new OverlayLine(text, ColorWhite, e.Conflicts, e.Indent + 1));
+        }
+
+        if (more)
+        {
+            int remaining = entries.Count - show;
+            lines.Add(new OverlayLine(
+                LocalizationManager.T("DragOverlay_MoreItems", remaining), ColorMuted));
+        }
+    }
+
+    private static List<ZoneCell> BuildCells(
+        IReadOnlyList<OverlayZone> displayZones,
+        OverlayTier tier,
+        bool targetValid,
+        string displayPath,
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        string archivePath)
+    {
+        var cells = new List<ZoneCell>(displayZones.Count);
+        foreach (var zone in displayZones)
+        {
+            bool enabled = IsZoneSelectable(zone, targetValid);
+            string title = zone.Title;
+            if (zone.SameAsDefault && tier != OverlayTier.Minimal)
+                title = title + " · " + LocalizationManager.T("DragZone_SameAsDefault");
+
+            string? detail = null;
+            if (tier == OverlayTier.Normal && !zone.IsAction && targetValid)
+            {
+                var tops = DragConflictPreview.ResolveTopLevels(
+                    expanded, currentFolder, zone.PreserveFullPath, zone.RootMode, archivePath);
+                string sample = tops.Count > 0
+                    ? Path.Combine(displayPath, tops[0])
+                    : displayPath;
+                detail = AbbreviatePath(sample, 3);
+            }
+
+            cells.Add(new ZoneCell(title, detail, enabled, zone.IsAction));
+        }
+        return cells;
+    }
+
+    private void StartEnumeration(
+        string dir,
+        IReadOnlyList<OverlayZone> zones,
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        string archivePath)
+    {
+        int version;
+        lock (_stateLock)
+        {
+            version = ++_enumerateVersion;
+            _enumerationInFlightDir = dir;
+        }
+
+        // 预判 AlwaysWrap 单根目录（内存计算，不读盘）
+        var alwaysWrapRoots = new List<string>();
+        foreach (var z in zones)
+        {
+            if (z.IsAction || z.RootMode != RootDirectoryMode.AlwaysWrap)
+                continue;
+            var tops = DragConflictPreview.ResolveTopLevelInfos(
+                expanded, currentFolder, z.PreserveFullPath, z.RootMode, archivePath);
+            if (tops.Count == 1 && tops[0].IsDirectory)
+                alwaysWrapRoots.Add(tops[0].Name);
+        }
+
+        Task.Run(() =>
+        {
+            try
+            {
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
+                {
+                    var name = Path.GetFileName(entry);
+                    if (!string.IsNullOrEmpty(name))
+                        names.Add(name);
+                }
+
+                var child = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var root in alwaysWrapRoots.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!names.Contains(root))
+                        continue;
+                    var path = Path.Combine(dir, root);
+                    if (!Directory.Exists(path))
+                        continue;
+                    var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+                        {
+                            var n = Path.GetFileName(entry);
+                            if (!string.IsNullOrEmpty(n))
+                                set.Add(n);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        App.DebugLog($"[Overlay] Enumerate child failed: {ex.GetType().Name}: {ex.Message}");
+                    }
+                    child[root] = set;
+                }
+
+                lock (_stateLock)
+                {
+                    if (version == _enumerateVersion)
+                        _snapshot = new TargetSnapshot(dir, names, child);
+                }
+            }
+            catch (Exception ex)
+            {
+                App.DebugLog($"[Overlay] Enumerate target failed: {ex.GetType().Name}: {ex.Message}");
+                lock (_stateLock)
+                {
+                    if (version == _enumerateVersion)
+                    {
+                        _snapshot = new TargetSnapshot(
+                            dir,
+                            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                            new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase));
+                    }
+                }
+            }
+            finally
+            {
+                lock (_stateLock)
+                {
+                    if (version == _enumerateVersion)
+                        _enumerationInFlightDir = null;
+                }
+            }
+        });
+    }
+
+    private static string NormalizeLine(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text;
+        return text.Replace("\n ", " ", StringComparison.Ordinal)
+            .Replace('\n', ' ')
+            .Replace('\r', ' ')
+            .Trim();
+    }
 
     private static (DropTargetDetector.DropTargetStatus Status, string ClassName, string DisplayPath) ClassifyWindow(nint hWnd)
     {
@@ -283,8 +665,8 @@ internal class OverlayController : IDisposable
     /// <summary>
     /// Abbreviates a long filesystem path by keeping drive + first directory,
     /// removing middle components, and showing the last 2 directories.
-    /// Ex: "C:\Users\Admin\Documents\Projects\MantisZip\src\Core"
-    ///   → "C:\Users\...\src\Core"
+    /// Ex: "C:\\Users\\Admin\\Documents\\Projects\\MantisZip\\src\\Core"
+    ///   → "C:\\Users\\...\\src\\Core"
     /// Threshold: paths with ≤5 components are returned unchanged.
     /// </summary>
     private static string AbbreviatePath(string path, int threshold = 5)
@@ -306,13 +688,11 @@ internal class OverlayController : IDisposable
     }
 
     /// <summary>
-    /// Render overlay content using UpdateLayeredWindow (color + border + text + preview).
-    /// Called from background thread; creates a 32bpp BGRA bitmap.
-    /// Uses SourceConstantAlpha (window-wide) for breathing — border and text breathe
-    /// with the background but use high-contrast bright colors and a drop shadow
-    /// to remain clearly readable at minimum breathAlpha.
+    /// 逐行渲染覆盖层（UpdateLayeredWindow）。主区域行 + 条带格子共用同一套行渲染器：
+    /// 先画像素缓冲（背景 / 条带底色 / 冲突行底 / 分隔线 / 悬停格高亮），
+    /// 再用 GDI 逐行 DrawText（暗影 + 主字），最后修正 GDI 弄坏的 alpha。
     /// </summary>
-    private static void OverlayRender(nint hwnd, uint colorBgr, string text, int posX, int posY, int w, int h, byte breathAlpha, PreviewImageData? preview, DropTargetDetector.DropTargetStatus status)
+    private static void OverlayRender(nint hwnd, uint colorBgr, int posX, int posY, int w, int h, byte breathAlpha, PaintModel model)
     {
         if (hwnd == nint.Zero || w <= 0 || h <= 0) return;
 
@@ -351,203 +731,222 @@ internal class OverlayController : IDisposable
             int stride = w * 4;
             byte[] pixels = new byte[stride * h];
 
-            // ── Calculate areas that should stay opaque (border, text, preview/icon) ──
-            const int iconSize = 60;
-            bool hasPreview = preview != null && preview.Pixels.Length > 0 && preview.Width > 0 && preview.Height > 0;
-            int previewX = (w - iconSize) / 2;
-            int previewY = h - borderThickness - 8 - iconSize + 10;
-            int textTop = borderThickness + 8;
-            int textBottom = hasPreview ? previewY - 8 : h - borderThickness - 8;
-
-            // Fill: background breathes (alpha=breathAlpha, pre-multiplied).
-            // Only border gets alpha=255. Text area and preview area are NOT made opaque here —
-            // GDI will draw text/icon later, and we'll detect changed pixels to fix their alpha.
+            // Fill: background breathes (alpha=breathAlpha, pre-multiplied); border opaque.
             for (int y = 0; y < h; y++)
             {
                 bool isBorderY = y < borderThickness || y >= h - borderThickness;
-
                 for (int x = 0; x < w; x++)
                 {
                     bool isBorder = isBorderY || x < borderThickness || x >= w - borderThickness;
-
                     int idx = y * stride + x * 4;
                     if (isBorder)
                     {
-                        // Border uses same color as background but fully opaque (no breathing)
-                        pixels[idx + 0] = bgB; // B
-                        pixels[idx + 1] = bgG; // G
-                        pixels[idx + 2] = bgR; // R
-                        pixels[idx + 3] = 255; // A (fully opaque)
+                        pixels[idx + 0] = bgB;
+                        pixels[idx + 1] = bgG;
+                        pixels[idx + 2] = bgR;
+                        pixels[idx + 3] = 255;
                     }
                     else
                     {
-                        // Pre-multiplied background with breathing alpha
-                        pixels[idx + 0] = (byte)(bgB * breathAlpha / 255); // B
-                        pixels[idx + 1] = (byte)(bgG * breathAlpha / 255); // G
-                        pixels[idx + 2] = (byte)(bgR * breathAlpha / 255); // R
-                        pixels[idx + 3] = breathAlpha; // A (breathes 40-120)
+                        pixels[idx + 0] = (byte)(bgB * breathAlpha / 255);
+                        pixels[idx + 1] = (byte)(bgG * breathAlpha / 255);
+                        pixels[idx + 2] = (byte)(bgR * breathAlpha / 255);
+                        pixels[idx + 3] = breathAlpha;
                     }
                 }
             }
 
-            // ── Preview image (composited below text when available) ──
-            if (hasPreview && preview != null)
+            var layout = model.Layout;
+            int mainLeft = borderThickness;
+            int mainRight = layout.HorizontalStrip ? w - borderThickness : w - layout.StripThickness;
+            int mainTop = borderThickness + 4;
+            int mainBottom = layout.HorizontalStrip ? h - layout.StripThickness : h - borderThickness;
+
+            // ── 条带底色（稍暗，与主区域区分）与分隔线 ──
+            if (layout.HorizontalStrip)
             {
-                CompositeImage(pixels, w, h, preview.Pixels, preview.Width, preview.Height,
-                    previewX, previewY, iconSize, iconSize);
+                for (int y = Math.Max(0, h - layout.StripThickness); y < h; y++)
+                {
+                    bool isBorderY = y < borderThickness || y >= h - borderThickness;
+                    for (int x = borderThickness; x < w - borderThickness; x++)
+                    {
+                        if (isBorderY) continue;
+                        int idx = y * stride + x * 4;
+                        pixels[idx + 0] = (byte)(pixels[idx + 0] * 0.65);
+                        pixels[idx + 1] = (byte)(pixels[idx + 1] * 0.65);
+                        pixels[idx + 2] = (byte)(pixels[idx + 2] * 0.65);
+                    }
+                }
+            }
+            else
+            {
+                for (int y = borderThickness; y < h - borderThickness; y++)
+                {
+                    for (int x = Math.Max(0, w - layout.StripThickness); x < w - borderThickness; x++)
+                    {
+                        int idx = y * stride + x * 4;
+                        pixels[idx + 0] = (byte)(pixels[idx + 0] * 0.65);
+                        pixels[idx + 1] = (byte)(pixels[idx + 1] * 0.65);
+                        pixels[idx + 2] = (byte)(pixels[idx + 2] * 0.65);
+                    }
+                }
+            }
+
+            if (layout.SeparatorRect is { } sep)
+                BlendRect(pixels, w, h, stride, sep.X, sep.Y, sep.X + sep.Width, sep.Y + sep.Height,
+                    200, 200, 200, 200);
+
+            // ── 悬停格高亮 ──
+            if (model.HoveredCellIndex >= 0 && model.HoveredCellIndex < layout.ZoneRects.Count)
+            {
+                var hr = layout.ZoneRects[model.HoveredCellIndex];
+                BlendRect(pixels, w, h, stride, hr.X, hr.Y, hr.X + hr.Width, hr.Y + hr.Height,
+                    210, 210, 210, 210);
+            }
+
+            // ── 主区域行布局（常规档：按最长一行紧致定宽 + 整块居中） ──
+            int tierMainFontSize = OverlayLayout.GetMainFontSize(model.Layout.Tier, w, h);
+            var textLayout = OverlayLayout.ComputeMainText(
+                model.Layout.Tier, w, h, mainLeft, mainRight, mainTop, mainBottom,
+                model.Lines, text => MeasureTextWidth(hdcMem, text, tierMainFontSize));
+            var lineLayouts = new List<(OverlayLine Line, NativeMethods.RECT Rect)>();
+            foreach (var row in textLayout.Rows)
+            {
+                lineLayouts.Add((row.Line, new NativeMethods.RECT
+                {
+                    Left = row.Left,
+                    Top = row.Top,
+                    Right = row.Right,
+                    Bottom = row.Bottom
+                }));
+            }
+
+            // 冲突行底：半透明红，宽度与内容块一致（常规档整块宽；紧凑/极小档沿用主区宽）
+            foreach (var (line, r) in lineLayouts)
+            {
+                if (!line.IsWarning) continue;
+                int top = Math.Max(mainTop, r.Top);
+                int bottom = Math.Min(mainBottom, r.Bottom);
+                if (bottom <= top) continue;
+                BlendRect(pixels, w, h, stride,
+                    textLayout.BlockLeft, top, Math.Max(textLayout.BlockLeft + 1, textLayout.BlockRight), bottom,
+                    208, 48, 48, 110);
             }
 
             // Write pixel data to DIB before GDI text overlay
             Marshal.Copy(pixels, 0, bitsPtr, pixels.Length);
 
-            // Main text — with single drop-shadow for readability
-            if (!string.IsNullOrEmpty(text) && text.Length > 0)
+            var regions = new List<TextRegion>();
+            GdiSetBkMode(hdcMem, 1); // TRANSPARENT
+
+            const uint dtMainFlags = 0x0000 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // left|vcenter|singleline|endellipsis|noprefix
+            const uint dtCellFlags = 0x0001 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // center|vcenter|singleline|endellipsis|noprefix
+
+            // ── 主区域文字 ──
+            if (lineLayouts.Count > 0)
             {
-                GdiSetBkMode(hdcMem, 1); // TRANSPARENT
-
-                const uint dtCenter = 0x0001;
-                const uint dtWordBreak = 0x0010;
-                const uint dtNoClip = 0x0100;
-                const uint dtCalcRect = 0x0400;
-                const uint dtEditControl = 0x2000;
-                // DT_EDITCONTROL enables character-level line breaking (edit-control style),
-                // so long words without spaces (file paths) wrap at character boundaries.
-                const uint dtFormat = dtCenter | dtWordBreak | dtNoClip | dtEditControl;
-
-                // Font size proportional to window dimensions (simple, predictable)
-                int baseDim = Math.Min(w, h);
-                int chosenSize = baseDim switch
-                {
-                    >= 500 => 36,
-                    >= 350 => 28,
-                    >= 250 => 24,
-                    >= 180 => 20,
-                    _ => 16
-                };
-
-                int availableHeight = textBottom - textTop;
-
-                // Draw with chosen size
-                var hFont = GdiCreateFont(-chosenSize, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+                var hFont = GdiCreateFont(-tierMainFontSize, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
                 if (hFont != nint.Zero)
                 {
                     var oldFont = GdiSelectObject(hdcMem, hFont);
-
-                    // Measure again with chosen size for centering
-                    var measureRect = new NativeMethods.RECT { Left = 20, Top = 0, Right = w - 20, Bottom = 0 };
-                    GdiDrawText(hdcMem, text, text.Length, ref measureRect, dtFormat | dtCalcRect);
-                    int textHeight = measureRect.Bottom;
-
-                    int vOffset = Math.Max(0, (availableHeight - textHeight) / 2);
-                    int adjustedTop = textTop + vOffset;
-
-                    var baseRect = new NativeMethods.RECT { Left = 20, Top = adjustedTop, Right = w - 20, Bottom = textBottom };
-
-                    // Shadow: single offset at (+2,+2)
-                    GdiSetTextColor(hdcMem, 0x00101010); // near-black
-                    var shadowRect = new NativeMethods.RECT
+                    foreach (var (line, rect) in lineLayouts)
                     {
-                        Left = baseRect.Left + 2,
-                        Top = baseRect.Top + 2,
-                        Right = baseRect.Right + 2,
-                        Bottom = baseRect.Bottom + 2
-                    };
-                    GdiDrawText(hdcMem, text, text.Length, ref shadowRect, dtFormat);
-
-                    // Main text: white
-                    GdiSetTextColor(hdcMem, 0x00FFFFFF);
-                    GdiDrawText(hdcMem, text, text.Length, ref baseRect, dtFormat);
-
+                        DrawTextLine(hdcMem, line.Text, line.Color, rect, dtMainFlags, regions);
+                    }
                     GdiSelectObject(hdcMem, oldFont);
                     GdiDeleteObject(hFont);
                 }
             }
 
-            // ── Status icon (only when no real preview image) ──
-            if (!hasPreview)
+            // ── 条带格子文字 ──
+            int cellTitleSize = model.Layout.Tier switch
             {
-                string iconChar = status switch
+                OverlayTier.Normal => 13,
+                OverlayTier.Compact => 12,
+                _ => 16
+            };
+            int cellDetailSize = 11;
+            bool drawDetail = model.Layout.Tier == OverlayTier.Normal;
+
+            nint? titleFont = null;
+            nint? detailFont = null;
+            try
+            {
+                titleFont = GdiCreateFont(-cellTitleSize, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+                if (drawDetail)
+                    detailFont = GdiCreateFont(-cellDetailSize, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+
+                for (int i = 0; i < model.Cells.Count && i < layout.ZoneRects.Count; i++)
                 {
-                    DropTargetDetector.DropTargetStatus.Success => "\u2713", // ✓ check mark
-                    DropTargetDetector.DropTargetStatus.Warning => "\u26A0", // ⚠ warning sign
-                    _ => ""
-                };
+                    var cell = model.Cells[i];
+                    var zr = layout.ZoneRects[i];
+                    bool hovered = i == model.HoveredCellIndex;
+                    uint textColor = hovered
+                        ? ColorDark
+                        : cell.Enabled ? ColorWhite : ColorMuted;
 
-                if (!string.IsNullOrEmpty(iconChar))
-                {
-                    uint iconColor = status switch
+                    if (titleFont is { } tf && tf != nint.Zero)
                     {
-                        DropTargetDetector.DropTargetStatus.Success => 0x0060E090, // Bright green-blue BGR
-                        DropTargetDetector.DropTargetStatus.Warning => 0x0020E0FF, // Bright amber/yellow BGR
-                        _ => 0x00FFFFFF
-                    };
-
-                    var hIconFont = GdiCreateFont(-56, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI Symbol");
-                    if (hIconFont != nint.Zero)
-                    {
-                        var oldIconFont = GdiSelectObject(hdcMem, hIconFont);
-                        GdiSetBkMode(hdcMem, 1);
-
-                        // Icon shadow: single offset at (+1,+1)
-                        GdiSetTextColor(hdcMem, 0x00101010);
-                        var iconBaseRect = new NativeMethods.RECT
+                        var oldFont = GdiSelectObject(hdcMem, tf);
+                        NativeMethods.RECT titleRect;
+                        NativeMethods.RECT? detailRect = null;
+                        if (drawDetail && !string.IsNullOrEmpty(cell.Detail) && detailFont is { } df && df != nint.Zero)
                         {
-                            Left = previewX + 4, Top = previewY + 4,
-                            Right = previewX + iconSize + 4, Bottom = previewY + iconSize + 4
-                        };
-                        var iconShadowRect = new NativeMethods.RECT
+                            int titleH = (int)(zr.Height * 0.58);
+                            titleRect = new NativeMethods.RECT
+                            {
+                                Left = zr.X + 4, Top = zr.Y + 2,
+                                Right = zr.X + zr.Width - 4, Bottom = zr.Y + 2 + titleH
+                            };
+                            detailRect = new NativeMethods.RECT
+                            {
+                                Left = zr.X + 4, Top = zr.Y + 2 + titleH,
+                                Right = zr.X + zr.Width - 4, Bottom = zr.Y + zr.Height - 2
+                            };
+                        }
+                        else
                         {
-                            Left = iconBaseRect.Left + 1,
-                            Top = iconBaseRect.Top + 1,
-                            Right = iconBaseRect.Right + 1,
-                            Bottom = iconBaseRect.Bottom + 1
-                        };
-                        GdiDrawText(hdcMem, iconChar, iconChar.Length, ref iconShadowRect,
-                            0x0125 | 0x0800);
+                            titleRect = new NativeMethods.RECT
+                            {
+                                Left = zr.X + 4, Top = zr.Y + 2,
+                                Right = zr.X + zr.Width - 4, Bottom = zr.Y + zr.Height - 2
+                            };
+                        }
+                        DrawTextLine(hdcMem, cell.Title, textColor, titleRect, dtCellFlags, regions);
+                        GdiSelectObject(hdcMem, oldFont);
 
-                        // Icon
-                        GdiSetTextColor(hdcMem, iconColor);
-                        GdiDrawText(hdcMem, iconChar, iconChar.Length, ref iconBaseRect,
-                            0x0125 | 0x0800);
-
-                        GdiSelectObject(hdcMem, oldIconFont);
-                        GdiDeleteObject(hIconFont);
+                        if (detailRect is { } dr && detailFont is { } detailFontHandle && detailFontHandle != nint.Zero
+                            && !string.IsNullOrEmpty(cell.Detail))
+                        {
+                            var oldDetailFont = GdiSelectObject(hdcMem, detailFontHandle);
+                            DrawTextLine(hdcMem, cell.Detail!, ColorMuted, dr, dtCellFlags, regions);
+                            GdiSelectObject(hdcMem, oldDetailFont);
+                        }
                     }
                 }
             }
+            finally
+            {
+                if (titleFont is { } tf2 && tf2 != nint.Zero) GdiDeleteObject(tf2);
+                if (detailFont is { } df2 && df2 != nint.Zero) GdiDeleteObject(df2);
+            }
 
             // ── Fix alpha channel in DIB bits after GDI operations ──
-            // GDI DrawText corrupts alpha (sets to 0) for text glyph pixels in 32-bit DIB.
-            // Strategy: compare DIB bits against the original pixel buffer to find pixels
-            // GDI modified (text/shadow/icon strokes), and fix only those to alpha=255.
-            // Background pixels (unmodified by GDI) keep their original alpha (breathe).
             byte[] rowBuf = new byte[stride];
-
-            // Helper: for a pixel GDI modified, distinguish outline from text:
-            // - Dark pixels (max channel ≤ 60) → outline stroke → alpha=255 (fully opaque)
-            // - Bright pixels (max channel > 60) → text/anti-aliased → smooth alpha from brightness
-            //   with pre-multiplied RGB, preserving anti-aliasing edges.
             void FixGdiPixel(byte[] row, int xOffset)
             {
-                // row is BGRA: [B, G, R, A]
                 byte b = row[xOffset];
                 byte g = row[xOffset + 1];
                 byte r = row[xOffset + 2];
                 int maxChannel = Math.Max(r, Math.Max(g, b));
                 if (maxChannel > 0)
                 {
-                    // Dark pixels → outline stroke (drawn at 8 offsets around text)
-                    // Make fully opaque so dark outline is visible against background
                     if (maxChannel <= 60)
                     {
-                        // Outline is already the desired dark color (e.g. 0x10,0x10,0x10 BGR).
-                        // No pre-multiply needed since alpha=255.
                         row[xOffset + 3] = 255;
                     }
                     else
                     {
-                        // Bright pixels → white text or anti-aliased edge.
-                        // Graduated alpha preserves smooth text edges.
                         int alpha = maxChannel;
                         row[xOffset] = (byte)(b * alpha / 255);
                         row[xOffset + 1] = (byte)(g * alpha / 255);
@@ -557,55 +956,32 @@ internal class OverlayController : IDisposable
                 }
             }
 
-            if (!string.IsNullOrEmpty(text) && text.Length > 0)
+            foreach (var region in regions)
             {
-                int textLeft = 20;
-                int textRight = w - 20;
-                int top = textTop;
-                int bottom = Math.Min(textBottom, h);
-                for (int y = top; y < bottom; y++)
+                int x1 = Math.Clamp(region.X, 0, w);
+                int y1 = Math.Clamp(region.Y, 0, h);
+                int x2 = Math.Clamp(region.X + region.Width, 0, w);
+                int y2 = Math.Clamp(region.Y + region.Height, 0, h);
+                int len = (x2 - x1) * 4;
+                if (len <= 0) continue;
+                for (int y = y1; y < y2; y++)
                 {
                     int rowOffset = y * stride;
-                    // Read DIB row (post-GDI)
-                    Marshal.Copy(bitsPtr + rowOffset, rowBuf, 0, stride);
-                    for (int x = textLeft; x < textRight; x++)
+                    int xOffsetBytes = x1 * 4;
+                    Marshal.Copy(bitsPtr + rowOffset + xOffsetBytes, rowBuf, 0, len);
+                    for (int x = 0; x < x2 - x1; x++)
                     {
                         int idx = x * 4;
-                        int bufIdx = rowOffset + idx;
-                        // Compare B, G, R with original pixel buffer
-                        // If any byte differs, GDI modified this pixel → fix alpha
-                        if (rowBuf[idx] != pixels[bufIdx] ||
-                            rowBuf[idx + 1] != pixels[bufIdx + 1] ||
-                            rowBuf[idx + 2] != pixels[bufIdx + 2])
+                        int bufIdx = rowOffset + xOffsetBytes + idx;
+                        if (rowBuf[idx] != pixels[bufIdx]
+                            || rowBuf[idx + 1] != pixels[bufIdx + 1]
+                            || rowBuf[idx + 2] != pixels[bufIdx + 2])
                         {
                             FixGdiPixel(rowBuf, idx);
                         }
                     }
-                    Marshal.Copy(rowBuf, 0, bitsPtr + rowOffset, stride);
+                    Marshal.Copy(rowBuf, 0, bitsPtr + rowOffset + xOffsetBytes, len);
                 }
-            }
-
-            // Fix alpha in preview/icon area (GDI-drawn icon pixels)
-            int iconY1 = Math.Clamp(previewY, 0, h - 1);
-            int iconY2 = Math.Clamp(previewY + iconSize, 0, h);
-            int iconX1 = Math.Clamp(previewX, 0, w - 1);
-            int iconX2 = Math.Clamp(previewX + iconSize, 0, w);
-            for (int y = iconY1; y < iconY2; y++)
-            {
-                int rowOffset = y * stride;
-                Marshal.Copy(bitsPtr + rowOffset, rowBuf, 0, stride);
-                for (int x = iconX1; x < iconX2; x++)
-                {
-                    int idx = x * 4;
-                    int bufIdx = rowOffset + idx;
-                    if (rowBuf[idx] != pixels[bufIdx] ||
-                        rowBuf[idx + 1] != pixels[bufIdx + 1] ||
-                        rowBuf[idx + 2] != pixels[bufIdx + 2])
-                    {
-                        FixGdiPixel(rowBuf, idx);
-                    }
-                }
-                Marshal.Copy(rowBuf, 0, bitsPtr + rowOffset, stride);
             }
 
             // Update the layered window (hBitmap must still be selected in hdcMem!)
@@ -632,45 +1008,104 @@ internal class OverlayController : IDisposable
         }
     }
 
-    /// <summary>
-    /// Composite a BGRA image into the pixel buffer, scaled to fit the target rect.
-    /// Simple nearest-neighbor scaling.
-    /// </summary>
-    private static void CompositeImage(byte[] destPixels, int destStride, int destH,
-        byte[] srcPixels, int srcW, int srcH,
-        int dstX, int dstY, int dstW, int dstH)
+    private static void DrawTextLine(
+        nint hdc,
+        string text,
+        uint color,
+        NativeMethods.RECT rect,
+        uint flags,
+        List<TextRegion> regions)
     {
-        for (int dy = 0; dy < dstH; dy++)
+        if (string.IsNullOrEmpty(text))
+            return;
+        // Shadow: single offset at (+1,+1)
+        GdiSetTextColor(hdc, 0x00101010);
+        var shadowRect = new NativeMethods.RECT
         {
-            int srcY = dy * srcH / dstH;
-            if (srcY >= srcH) srcY = srcH - 1;
-            for (int dx = 0; dx < dstW; dx++)
+            Left = rect.Left + 1,
+            Top = rect.Top + 1,
+            Right = rect.Right + 1,
+            Bottom = rect.Bottom + 1
+        };
+        GdiDrawText(hdc, text, text.Length, ref shadowRect, flags);
+
+        // Main text
+        GdiSetTextColor(hdc, color);
+        var r = rect;
+        GdiDrawText(hdc, text, text.Length, ref r, flags);
+
+        regions.Add(new TextRegion(
+            rect.Left - 3,
+            rect.Top - 3,
+            Math.Max(1, rect.Right - rect.Left) + 6,
+            Math.Max(1, rect.Bottom - rect.Top) + 6));
+    }
+
+    /// <summary>用与 DrawText 相同的字体实测一行文字宽度（常规档整块紧致定宽用）。</summary>
+    private static int MeasureTextWidth(nint hdc, string text, int fontSize)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        var hFont = GdiCreateFont(-fontSize, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+        if (hFont == nint.Zero)
+            return (int)Math.Ceiling(text.Length * fontSize * 0.62);
+        var oldFont = GdiSelectObject(hdc, hFont);
+        try
+        {
+            var rect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
+            GdiDrawText(hdc, text, text.Length, ref rect, dtMeasureFlags);
+            int width = rect.Right - rect.Left;
+            return width >= 0 ? width : (int)Math.Ceiling(text.Length * fontSize * 0.62);
+        }
+        finally
+        {
+            GdiSelectObject(hdc, oldFont);
+            GdiDeleteObject(hFont);
+        }
+    }
+
+    /// <summary>
+    /// 主区域测量用 <c>DrawTextW</c> 标志：left|vcenter|singleline|noprefix|DT_CALCRECT。
+    /// 不带 endellipsis —— 测量要的是整行未截断宽度；省略号只在真正绘制时由 dtMainFlags 触发。
+    /// </summary>
+    private const uint dtMeasureFlags = 0x0000 | 0x0004 | 0x0020 | 0x0800 | 0x0400;
+
+    /// <summary>像素缓冲内 source-over 预乘混合（剪裁到窗口内）。src 各通道为预乘值（0-255）。</summary>
+    private static void BlendRect(byte[] pixels, int w, int h, int stride,
+        int x1, int y1, int x2, int y2, int srcB, int srcG, int srcR, int srcA)
+    {
+        x1 = Math.Clamp(x1, 0, w);
+        x2 = Math.Clamp(x2, 0, w);
+        y1 = Math.Clamp(y1, 0, h);
+        y2 = Math.Clamp(y2, 0, h);
+        if (x2 <= x1 || y2 <= y1) return;
+
+        int premulB = srcB * srcA / 255;
+        int premulG = srcG * srcA / 255;
+        int premulR = srcR * srcA / 255;
+        int inv = 255 - srcA;
+
+        for (int y = y1; y < y2; y++)
+        {
+            for (int x = x1; x < x2; x++)
             {
-                int srcX = dx * srcW / dstW;
-                if (srcX >= srcW) srcX = srcW - 1;
+                int idx = y * stride + x * 4;
+                int db = pixels[idx];
+                int dg = pixels[idx + 1];
+                int dr = pixels[idx + 2];
+                int da = pixels[idx + 3];
 
-                int destIdx = (dstY + dy) * destStride + (dstX + dx) * 4;
-                int srcIdx = srcY * srcW * 4 + srcX * 4;
+                int outB = premulB + db * inv / 255;
+                int outG = premulG + dg * inv / 255;
+                int outR = premulR + dr * inv / 255;
+                int outA = srcA + da * inv / 255;
+                outB = Math.Min(outB, outA);
+                outG = Math.Min(outG, outA);
+                outR = Math.Min(outR, outA);
 
-                // Source-over blend (premultiplied alpha)
-                byte sa = srcPixels[srcIdx + 3];
-                if (sa == 0) continue;
-                int da = 255;
-                int outA = da;
-                if (sa < 255)
-                {
-                    outA = 255; // opaque destination for overlay
-                    destPixels[destIdx + 0] = (byte)((srcPixels[srcIdx + 0] * sa + destPixels[destIdx + 0] * (255 - sa)) / 255);
-                    destPixels[destIdx + 1] = (byte)((srcPixels[srcIdx + 1] * sa + destPixels[destIdx + 1] * (255 - sa)) / 255);
-                    destPixels[destIdx + 2] = (byte)((srcPixels[srcIdx + 2] * sa + destPixels[destIdx + 2] * (255 - sa)) / 255);
-                }
-                else
-                {
-                    destPixels[destIdx + 0] = srcPixels[srcIdx + 0]; // B
-                    destPixels[destIdx + 1] = srcPixels[srcIdx + 1]; // G
-                    destPixels[destIdx + 2] = srcPixels[srcIdx + 2]; // R
-                }
-                destPixels[destIdx + 3] = 255; // A
+                pixels[idx] = (byte)outB;
+                pixels[idx + 1] = (byte)outG;
+                pixels[idx + 2] = (byte)outR;
+                pixels[idx + 3] = (byte)Math.Min(255, outA);
             }
         }
     }
@@ -696,9 +1131,6 @@ internal class OverlayController : IDisposable
 
     [DllImport("gdi32.dll", EntryPoint = "CreateFontW", CharSet = CharSet.Unicode)]
     private static extern nint GdiCreateFont(int nHeight, int nWidth, int nEscapement, int nOrientation, int fnWeight, uint fdwItalic, uint fdwUnderline, uint fdwStrikeOut, uint fdwCharSet, uint fdwOutputPrecision, uint fdwClipPrecision, uint fdwQuality, uint fdwPitchAndFamily, string lpszFace);
-
-    [DllImport("gdi32.dll", EntryPoint = "GetStockObject")]
-    private static extern nint GdiGetStockObject(int fnObject);
 
     [DllImport("gdi32.dll", EntryPoint = "SetBkMode")]
     private static extern int GdiSetBkMode(nint hdc, int mode);

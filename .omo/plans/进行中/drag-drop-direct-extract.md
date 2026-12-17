@@ -1,7 +1,7 @@
 # 拖拽直接解压 — 放弃 CF_HDROP，Drop 后检测目标窗口路径直接提取
 
-> **状态**: 🟡 进行中 —— 拖拽编排主体已完成（Task 1–6，2026-07-23）；**视觉反馈层（Task 7）与手工验收（Task 8）未完成**。
-> **阶段**: [■■■■■■□□□□] (6/10) — 2026-11-27 按实测重算：Task 7 的 7.2/7.3/7.4 勾了但没落地（`DragPreviewPopup.cs` 不存在、`DragPreviewBitmapBuilder` 零调用者、`OverlayController.SetPreview` 零调用者、`Dwm` 在覆盖层里零命中），不计入完成。
+> **状态**: 🟡 进行中 —— 拖拽编排主体已完成（Task 1–6，2026-07-23）；视觉反馈层（Task 7：7.1–7.7）已于 2026-12-16 落地并通过构建与自动化测试；**仅剩手工验收（Task 8）未做**。
+> **阶段**: [■■■■■■■■■□] (9/10) — Task 7 的 7.1–7.7 全部落地（`DragConflictPreview.cs`、`OverlayController.cs` 逐行渲染/多投放区/三档降级、`DragDropChoice` 透传、`ExtractFlow` 的 `rootMode` 形参、i18n 8 个新 key、`DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs`）。
 > **分支**: `alpha` / `beta`（代码改动按规则 19 落地；`plans` 只写文档）
 > **2026-11-27 重写**: 视觉反馈层的设计**整体换成「主从式多投放区」** —— 覆盖层 = 一个主区域（目标目录 + 预览树）+ 一条参数条带，鼠标移到某个格子，主区域立即按该格参数重算。**2026-08-06 的「独立 Win32 预览弹窗」方案已废弃**（用户 2026-10-30 与 2026-11-27 两次确认不做弹窗），2026-10-30 的「落点冲突预览」与「双投放区」两节也已废弃。现设计见文末「落点冲突预览与多投放区 —— 主从式覆盖层」，废弃内容见「已废弃设计（存档）」。
 > **硬约束**: 拖拽期间 UI 线程被 OLE `DoDragDrop` 同步阻塞（`Services/CustomOleDragDrop.cs:387` 调 `NativeMethods.DoDragDrop`），树与冲突标记必须在拖拽启动前算好，拖拽中只能做 GDI 绘制与内存查表。
@@ -1011,21 +1011,23 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 | 子项 | 原标记 | 实际 |
 |---|---|---|
 | 7.1 覆盖层基础 | `[x]` | ✅ **真的做了** —— 但落点是 `Services/OverlayController.cs`，不是计划里的 `Services/DragOverlayWindow.cs` |
-| 7.2 预览弹窗 + 位图构建 | `[x]` | ❌ **未做** —— `DragPreviewPopup.cs` 不存在；`DragPreviewBitmapBuilder.cs` 存在但 **0 调用者**；且方案已废弃 |
+| 7.2 预览弹窗 + 位图构建 | `[x]` | ❌ **未做** —— `DragPreviewPopup.cs` 不存在；`DragPreviewBitmapBuilder.cs` 曾 0 调用者、**2026-12-17 已删**；且方案已废弃 |
 | 7.3 主题资源补充 | `[x]` | ⚠️ **名义完成** —— `DragDropBorderSuccessBrush` 等 6 键在 `ThemeLight.axaml` / `ThemeDark.axaml` 各 3 处，但计划自己写着「仅供未来参考」「Win32 覆盖层无法直接绑定 Avalonia 资源」 ⇒ 纯摆设键 |
 | 7.4 Win11 圆角适配 | `[x]` | ❌ **未做** —— `OverlayController.cs` 里 `Dwm` 零命中；`NativeMethods.cs:261` 的 `DwmGetWindowAttribute` 声明与 `:323` 的 `DWMWA_EXTENDED_FRAME_BOUNDS = 9` 均无人调用 |
 
-**Task 7 要做的（按新设计，详见文末「落点冲突预览与多投放区 —— 主从式覆盖层」）**：
+**Task 7 要做的（按新设计，详见文末「落点冲突预览与多投放区 —— 主从式覆盖层」）**（2026-12-16：7.1–7.7 全部完成）：
 
-| # | 子项 | 涉及文件 |
-|---|---|---|
-| 7.1 | 一层冲突判定 + 按结果去重（纯逻辑） | 🆕 `Services/DragConflictPreview.cs` |
-| 7.2 | `OverlayRender` 从「整段画两遍」改成「逐行画 + 逐行设色」，字号改固定档 | 🔧 `Services/OverlayController.cs` |
-| 7.3 | 主区域（目标目录 + 树）+ 参数条带 + 悬停判定 + 长宽比自动换边 + 三档降级 | 🔧 `Services/OverlayController.cs` |
-| 7.4 | 「打开解压窗口」格 + `DragDropChoice` 从松手处传到 `DragDropService` | 🔧 `Views/MainWindow.Thumbnails.cs`、`Services/DragDropService.cs` |
-| 7.5 | `RunSelectedItemsExtractionAsync` 加 `rootMode` 形参（下游 `SelectedItemsExtractService` 已支持 `stripRoot` / `addRoot`） | 🔧 `Services/ExtractFlow.cs` |
-| 7.6 | i18n 7 个新 key 三语 | 三份 `Localization/strings.*.json` |
-| 7.7 | 逻辑测试 + 结构绊线 | 🆕 `tests/MantisZip.UI.Avalonia.Tests/DragConflictPreviewTests.cs` 等 |
+| # | 子项 | 涉及文件 | 状态 |
+|---|---|---|---|
+| 7.1 | 一层冲突判定 + 按结果去重（纯逻辑） | 🆕 `Services/DragConflictPreview.cs` | ✅ |
+| 7.2 | `OverlayRender` 从「整段画两遍」改成「逐行画 + 逐行设色」，字号改固定档 | 🔧 `Services/OverlayController.cs` | ✅ |
+| 7.3 | 主区域（目标目录 + 树）+ 参数条带 + 悬停判定 + 长宽比自动换边 + 三档降级 | 🔧 `Services/OverlayController.cs` | ✅ |
+| 7.4 | 「打开解压窗口」格 + `DragDropChoice` 从松手处传到 `DragDropService` | 🔧 `Views/MainWindow.Thumbnails.cs`、`Services/DragDropService.cs` | ✅ |
+| 7.5 | `RunSelectedItemsExtractionAsync` 加 `rootMode` 形参（下游 `SelectedItemsExtractService` 已支持 `stripRoot` / `addRoot`） | 🔧 `Services/ExtractFlow.cs` | ✅ |
+| 7.6 | i18n 新 key 三语（实际 8 个：含极小档「默认」格 `DragZone_Default`） | 三份 `Localization/strings.*.json` | ✅ |
+| 7.7 | 逻辑测试 + 结构绊线 | 🆕 `tests/MantisZip.UI.Avalonia.Tests/DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs` | ✅ |
+
+> **实现差异（2026-12-16）**：① 7.6 实际 8 个新 key（计划列 7 个，缺极小档「默认」格的 `DragZone_Default`，已补）；② AlwaysWrap 单顶层撞上时的「`(N)` 计数」未做文本计数——按实际实现，第二层子项逐行缩进显示并带 `⚠` 标记（`OverlayController.AppendTreeLines` + `ResolveSecondLevelInfos`），测试按此口径断言。
 
 > **🔗 与 v0.5.12「拖出给第三方」的串行关系**（2026-12-09 定稿）：Task 7 是那个阶段的**硬前置**，两者不能并行也不能换序 —— 争的是同一处代码的同一个决定。三条争用点（同一渲染路径 `OverlayRender`、同一松手契约 `ExecuteAfterDropAsync`、同一可见性语义）与**开工判据四条**见 [drag-out-virtual-files.md](../未开始/drag-out-virtual-files.md) §4.5.4。**2026-12-11 重编号**：本计划（拖拽收尾）独立为 **v0.5.11**，那个阶段顺延为 **v0.5.12**；本文其余「v0.5.10」措辞是当时的排期，串行关系不变。
 >
@@ -1039,7 +1041,7 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 - ❌ 新增 `ThemeLight.axaml` / `ThemeDark.axaml` 的覆盖层颜色键（GDI 绑不了 Avalonia 资源）
 - ❌ Win11 圆角（GDI 分层窗口无边框可圆）
 
-> **⚠️ `DragPreviewBitmapBuilder.cs` 的去留**：它现在 0 调用者。按「不用的代码不留」的原则应删；但它 136 行里有可复用的「展开 → `BuildExtractPreview` → 折行」逻辑，`DragConflictPreview.BuildRowModel` 可以从它抄。**实施时先抄逻辑，再删文件**，并在 `docs/KNOWN_ISSUES.md` 或提交信息里注明。
+> **✅ `DragPreviewBitmapBuilder.cs` 的去留（2026-12-17 已处置）**：它曾 0 调用者。新方案改由 `OverlayController.AppendTreeLines`（`DragDropItemExpander.ExpandItems` + `ExtractPathResolver.ResolveAll` 逐行构建）承担，不再需要位图；**文件与它唯一的 i18n 使用 `Drag_FileCount`（三语各一处）已一并删除**，提交信息注明。`docs/ARCHITECTURE.md` 的引用同步改为 `DragConflictPreview`。
 
 ### Task 8: 手动测试验证 [⏳]
 
@@ -1313,7 +1315,7 @@ struct FILEDESCRIPTORW
 
 ## 落点冲突预览与多投放区 —— 主从式覆盖层（设计定稿 2026-11-27）
 
-> **状态**: 📐 设计已定稿（2026-11-27 用户逐项拍板），**代码未动**。
+> **状态**: ✅ 已按本节实现（2026-12-16，Task 7.1–7.7 完成；仅剩 Task 8 手工验收）。
 > **取代关系**：本节**取代** 2026-10-30 的「落点冲突预览」与「双投放区」两节（那两节的设计已被推翻，历史内容见文末「已废弃设计（存档）」）。
 > 定稿要点：覆盖层 = **一个主区域 + 一条参数条带**；主区域显示目标目录 + 预览树，鼠标移到条带某一格 ⇒ 主区域**即时按该格参数重算**；冲突判定**只查一层**（可证明）；三档降级应对小窗口。
 
@@ -1561,5 +1563,5 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 - 「拖拽启动前一次性算好、拖拽中只做 GDI 绘制」的时序原则 —— 这条是硬约束（`Services/CustomOleDragDrop.cs:387` 的 OLE `DoDragDrop` 同步阻塞 UI 线程），主从式方案沿用；
 - 树结构取自 `DragDropItemExpander.ExpandItems` + `ExtractPathResolver.ResolveAll`，与执行侧同源。
 
-**`DragPreviewBitmapBuilder.cs` 的处理**：它 136 行、**当前 0 调用者**。其中「展开 → `BuildExtractPreview` → 折行」的逻辑可移植到 `DragConflictPreview.BuildRowModel`；移植完成后该文件应删除。
+**`DragPreviewBitmapBuilder.cs` 的处理（2026-12-17 已执行）**：它 136 行、曾 0 调用者；新方案的逐行树构建（`OverlayController.AppendTreeLines`）不依赖它，**文件连同 `Drag_FileCount` 已删除**。
 

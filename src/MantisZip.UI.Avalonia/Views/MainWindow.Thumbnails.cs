@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MantisZip.Core.Abstractions;
+using MantisZip.Core.Utils;
 using MantisZip.UI.Avalonia.Models;
 using MantisZip.UI.Avalonia.Services;
 using MantisZip.UI.Avalonia.ViewModels;
@@ -454,6 +455,21 @@ public partial class MainWindow
         var mainHwnd = this.TryGetPlatformHandle()?.Handle ?? nint.Zero;
         App.DebugLog($"[MainWindow] Main HWND=0x{mainHwnd:X}");
         using var controller = new OverlayController(overlayHwnd, mainHwnd);
+        var dragSettings = AppSettings.Load();
+        var currentFolder = vm.CurrentFolder ?? "";
+        var overlayZones = DragZoneCatalog.Build(
+            dragSettings.ExtractPreserveFullPath,
+            dragSettings.ExtractRootMode,
+            currentFolder,
+            expandedItems,
+            archivePath);
+        controller.SetContent(
+            overlayZones,
+            expandedItems,
+            currentFolder,
+            archivePath,
+            dragSettings.ExtractPreserveFullPath,
+            dragSettings.ExtractRootMode);
         controller.Start();
 
         // 拖拽光标：按 overlay 状态加载不同 .cur，源文件位于项目 Resources\Cursors\，
@@ -518,6 +534,7 @@ public partial class MainWindow
             App.DebugLog($"[MainWindow] Custom OLE DoDragDrop DONE: result={result}");
 
             // 拖拽结束立刻关闭覆层，先于任何对话框处理
+            var hoveredChoice = controller.HoveredChoice;
             controller.Stop();
             overlayWin.Close();
             App.DebugLog("[MainWindow] Overlay closed");
@@ -536,7 +553,7 @@ public partial class MainWindow
                 vm.StatusMessage = LocalizationManager.T("Status_DragDetectingTarget");
                 var dragService = new DragDropService(
                     archivePath, password, this, vm.CurrentFolder ?? "");
-                await dragService.ExecuteAfterDropAsync(selectedItems, allItems, vm);
+                await dragService.ExecuteAfterDropAsync(selectedItems, allItems, vm, hoveredChoice);
             }
         }
         catch (Exception ex)

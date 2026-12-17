@@ -336,7 +336,7 @@
 
 | 功能 | 设计文档 | 已做 | 剩余 | 我的建议 |
 |---|---|---|---|---|
-| 拖拽直接解压 · 视觉层收尾 | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 主体 Task 1–6 ✅（自实现 OLE 拖拽 `CustomOleDragDrop` + `OverlayController` 三色覆盖层 + 落点检测 + 拖拽后统一走 `ExtractFlow`） | **Task 7 视觉层未实施**（`DragPreviewPopup.cs` 现实上不存在且方案已废弃 ⇒ 2026-11-27 改为「主从式多投放区」）+ Task 8 手工验收 | **已排入 v0.5.11（22-30h）**：唯一带「拖了没反应」风险的半成品，优先收尾 |
+| 拖拽直接解压 · 视觉层收尾 | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 主体 Task 1–6 ✅（自实现 OLE 拖拽 `CustomOleDragDrop` + `OverlayController` 三色覆盖层 + 落点检测 + 拖拽后统一走 `ExtractFlow`）；**Task 7 视觉层 ✅ 2026-12-16/17**（`DragConflictPreview` 一层冲突判定 + 投放区几何/文字布局，`OverlayController` 逐行渲染 + 主从式多投放区 + 三档降级 + 悬停判定，`DragDropChoice` 透传，`ExtractFlow` 加 `rootMode` 形参，i18n 8 个新 key，4 个测试文件；顺带删除 0 调用者的 `DragPreviewBitmapBuilder.cs` 与 `Drag_FileCount`） | **仅剩 Task 8 手工验收**（真机 Win32 分层窗口三档布局 / 悬停判定 / 长宽比换边） | **已排入 v0.5.11**：收尾只剩真机手工验收 |
 | 压缩加速三开关 UI 收敛 + 魔数检测/自适应规则 | [adaptive-compress-ui-convergence.md](.omo/plans/进行中/adaptive-compress-ui-convergence.md) | Phase 1 ✅ / Phase 2 主体 ✅（Task 9-11；SSOT 统一到 `ZipEntryClassifier`、`AdaptiveRuleMatcher.ResolveLevel` 唯一决策入口、仅存储格式并入规则、MT 提示、CLI 开关） | Task 12 本机基准测试 UI、Task 13 组数定标 | **收尾**（1-2h）：不补就是文档里长期留个「P1 完成但没做完」，可搭 v0.5.9 碎片清仓 |
 | 新增压缩格式（BZip2/XZ/Zstd/Brotli + 7z.dll 只读） | [new-format-support.md](.omo/plans/进行中/new-format-support.md) | Core 侧 TAR 裸格式 / GZip 单文件压缩 + 文件关联已就绪 | UI 压缩格式下拉未放开；BZip2→XZ→Zstd→Brotli；7z.dll 只读格式 | **只做前半**：UI 下拉放开 + 7z.dll 只读解锁（读取做稳）；BZip2/XZ/Zstd **创建**无限期延后。待排（估 6-8h），不急 |
 

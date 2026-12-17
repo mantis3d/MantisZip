@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拖拽覆盖层 · 常规档居中放大 — 交互原型</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',Roboto,sans-serif;
+    background:#15152a; color:#eaeaea; padding:24px 20px 60px; min-height:100vh; font-size:14px;
+}
+h1 { text-align:center; color:#6bd46b; font-size:22px; margin-bottom:6px; }
+.subtitle { text-align:center; color:#888; font-size:13px; margin-bottom:22px; }
+.wrap { max-width:1400px; margin:0 auto; }
+
+/* ═══════ 控制条 ═══════ */
+.console {
+    background:#22223c; border:1px solid #3d3d5c; border-radius:8px;
+    padding:14px 16px; margin-bottom:18px;
+}
+.console-row { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; margin-bottom:10px; }
+.console-row:last-child { margin-bottom:0; }
+.console-group { display:flex; flex-direction:column; gap:6px; }
+.console-label { font-size:10px; text-transform:uppercase; letter-spacing:.6px; color:#777; }
+.seg { display:flex; background:#15152a; border:1px solid #3d3d5c; border-radius:6px; overflow:hidden; flex-wrap:wrap; }
+.seg button {
+    padding:5px 11px; border:none; background:transparent; color:#999; cursor:pointer;
+    font-size:12px; transition:all .15s; white-space:nowrap;
+}
+.seg button:hover:not(.active) { background:#33335a; color:#eaeaea; }
+.seg button.active { background:#6bd46b; color:#15152a; font-weight:600; }
+.seg button:disabled { opacity:.4; cursor:not-allowed; }
+.custom-size { display:flex; align-items:center; gap:6px; }
+.custom-size input {
+    width:64px; background:#15152a; color:#eaeaea; border:1px solid #3d3d5c;
+    border-radius:5px; padding:5px 6px; font-size:12px;
+}
+.custom-size button {
+    padding:5px 10px; border:1px solid #3d3d5c; border-radius:5px; background:#33335a;
+    color:#eaeaea; font-size:12px; cursor:pointer;
+}
+.custom-size button:hover { background:#44446a; }
+
+/* ═══════ 主布局 ═══════ */
+.main-flex { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
+.stage-panel { flex:1 1 900px; min-width:0; }
+.info-panel {
+    flex:0 0 360px; background:#22223c; border:1px solid #3d3d5c; border-radius:8px;
+    padding:14px 16px; font-size:12.5px; line-height:1.6;
+}
+.info-panel h3 { font-size:13px; color:#6bd46b; margin-bottom:8px; }
+.info-panel h3 + h3 { margin-top:14px; }
+.info-row { display:flex; justify-content:space-between; gap:10px; padding:2px 0; border-bottom:1px dashed #33335a; }
+.info-row:last-child { border-bottom:none; }
+.info-key { color:#888; white-space:nowrap; }
+.info-val { color:#eaeaea; text-align:right; }
+.info-val.mono { font-family:Consolas,'Courier New',monospace; font-size:12px; }
+.info-note { color:#999; font-size:12px; margin-top:8px; }
+.info-note li { margin:4px 0 4px 16px; }
+.warn-box {
+    margin-top:10px; padding:8px 10px; border:1px solid #8a6d2f; background:#2e2a1e;
+    border-radius:5px; color:#e6c35c; font-size:12px;
+}
+
+/* ═══════ 模拟目标窗口 ═══════ */
+.stage-label { font-size:11px; color:#777; margin-bottom:6px; letter-spacing:.5px; }
+.stage-outer {
+    background:#0e0e18; border:1px solid #3d3d5c; border-radius:8px;
+    padding:14px; display:flex; justify-content:center; overflow:auto; min-height:460px;
+}
+.target-scaler { position:relative; }
+.target-window {
+    position:absolute; left:0; top:0; transform-origin:top left;
+    overflow:hidden; background:#20202a; color:#ddd;
+    box-shadow:0 10px 40px rgba(0,0,0,.6);
+}
+
+/* 模拟 Explorer 背景（会被半透明覆盖层盖住） */
+.exp { position:absolute; inset:0; display:flex; flex-direction:column; }
+.exp-bar {
+    display:flex; justify-content:space-between; align-items:center;
+    background:#2b2b3a; border-bottom:1px solid #3d3d5c; padding:0 10px; height:30px;
+    font-size:12px; color:#bbb; flex-shrink:0;
+}
+.exp-addr {
+    padding:5px 10px; font-size:11.5px; color:#999; background:#252533;
+    border-bottom:1px solid #33334a; flex-shrink:0;
+}
+.exp-body { padding:10px 14px; display:flex; flex-direction:column; gap:6px; }
+.exp-item { font-size:13px; color:#c8c8d4; display:flex; align-items:center; gap:8px; }
+.exp-item span.ico { width:18px; text-align:center; }
+.exp-status {
+    margin-top:auto; padding:5px 10px; font-size:11px; color:#888;
+    border-top:1px solid #33334a; background:#252533;
+}
+
+/* ═══════ 覆盖层 ═══════ */
+.overlay {
+    position:absolute; inset:0; overflow:hidden;
+    background:rgba(107,212,107,0.32);
+    box-shadow:inset 0 0 0 8px rgb(107,212,107);
+}
+.ov-strip { position:absolute; background:rgba(64,128,64,0.38); }
+.ov-separator { position:absolute; background:rgba(200,200,200,0.78); }
+.ov-row {
+    position:absolute; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    font-weight:700; text-shadow:1px 1px 0 #101010;
+}
+.ov-row.warning { background:rgba(208,48,48,0.43); }
+.ov-cell {
+    position:absolute; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    overflow:hidden; text-align:center; cursor:pointer; user-select:none;
+}
+.ov-cell:hover { outline:1px dashed rgba(255,255,255,.55); outline-offset:-3px; }
+.ov-cell .cell-title {
+    font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    max-width:100%; padding:0 4px;
+}
+.ov-cell .cell-detail {
+    color:#b0b0b0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    max-width:100%; padding:0 4px;
+}
+.ov-cell.hovered { background:rgba(255,255,255,0.82); }
+.ov-cell.hovered .cell-title { color:#101010; text-shadow:none; }
+.ov-cell.hovered .cell-detail { color:#555; }
+</style>
+</head>
+<body>
+<header>
+    <h1>拖拽覆盖层 · 常规档居中放大</h1>
+    <p class="subtitle">常规档主区域内容水平 + 垂直居中、字号按目标窗口尺寸自适应（基准 20px）；条带不变，紧凑 / 极小档不变</p>
+</header>
+
+<div class="wrap">
+    <section class="console">
+        <div class="console-row">
+            <div class="console-group">
+                <div class="console-label">目标窗口尺寸</div>
+                <div class="seg" id="sizePresets">
+                    <button data-w="480" data-h="360">480×360</button>
+                    <button data-w="640" data-h="480">640×480</button>
+                    <button data-w="800" data-h="600" class="active">800×600</button>
+                    <button data-w="1024" data-h="768">1024×768</button>
+                    <button data-w="1280" data-h="720">1280×720</button>
+                    <button data-w="1920" data-h="1080">1920×1080</button>
+                </div>
+            </div>
+            <div class="console-group">
+                <div class="console-label">自定义尺寸 (px)</div>
+                <div class="custom-size">
+                    <input type="number" id="wInput" min="480" max="3840" value="800">
+                    <span>×</span>
+                    <input type="number" id="hInput" min="360" max="2160" value="600">
+                    <button id="applyCustom">应用</button>
+                </div>
+            </div>
+            <div class="console-group">
+                <div class="console-label">方案对比</div>
+                <div class="seg" id="modeSeg">
+                    <button data-mode="old">旧版：左上角 14px</button>
+                    <button data-mode="new" class="active">新方案：居中 + 放大</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="console-row">
+            <div class="console-group">
+                <div class="console-label">字号（新方案）</div>
+                <div class="seg" id="fontSeg">
+                    <button data-font="adaptive" class="active">自适应</button>
+                    <button data-font="fixed20">固定 20px</button>
+                </div>
+            </div>
+            <div class="console-group">
+                <div class="console-label">垂直居中方式（新方案）</div>
+                <div class="seg" id="centerSeg">
+                    <button data-center="actual" class="active">按实际行数居中</button>
+                    <button data-center="slot">固定槽位居中（防抖）</button>
+                </div>
+            </div>
+            <div class="console-group">
+                <div class="console-label">包内当前位置</div>
+                <div class="seg" id="folderSeg">
+                    <button data-folder="photos" class="active">photos/（有扁平格）</button>
+                    <button data-folder="">根目录（去掉扁平格）</button>
+                </div>
+            </div>
+            <div class="console-group">
+                <div class="console-label">模拟悬停格</div>
+                <div class="seg" id="hoverSeg"></div>
+            </div>
+        </div>
+        <div class="console-row">
+            <div class="console-group">
+                <div class="console-label">目标路径（落点目录）</div>
+                <div class="seg" id="pathSeg">
+                    <button data-path="short" class="active">短路径</button>
+                    <button data-path="long">长路径</button>
+                    <button data-path="huge">超长路径（超主区宽 → 省略号）</button>
+                </div>
+            </div>
+        </div>
+        <div class="console-row">
+            <div class="console-group">
+                <div class="console-label">模拟状态</div>
+                <label class="chk-line"><input type="checkbox" id="enumeratingChk"> 落点枚举未完成（主区域显示「正在检查…」）</label>
+            </div>
+        </div>
+    </section>
+
+    <div class="main-flex">
+        <section class="stage-panel">
+            <div class="stage-label">模拟目标窗口：D:\downloads（点击条带格子可切换悬停格；覆盖层颜色按「目标可投放」的绿色示意）</div>
+            <div class="stage-outer">
+                <div class="target-scaler" id="targetScaler">
+                    <div class="target-window" id="targetWindow">
+                        <div class="exp">
+                            <div class="exp-bar">
+                                <span>📁 downloads</span>
+                                <span style="letter-spacing:8px;color:#666;">— □ ×</span>
+                            </div>
+                            <div class="exp-addr">← → ↑ &nbsp; D:\downloads</div>
+                            <div class="exp-body">
+                                <div class="exp-item"><span class="ico">📁</span> photos</div>
+                                <div class="exp-item"><span class="ico">📁</span> docs</div>
+                                <div class="exp-item"><span class="ico">🖼</span> b.png</div>
+                                <div class="exp-item"><span class="ico">📄</span> readme.md</div>
+                            </div>
+                            <div class="exp-status">4 个项目</div>
+                        </div>
+                        <div class="overlay" id="overlay">
+                            <div class="ov-strip" id="ovStrip"></div>
+                            <div class="ov-separator" id="ovSeparator" style="display:none;"></div>
+                            <div id="ovRows"></div>
+                            <div id="ovCells"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <aside class="info-panel" id="infoPanel"></aside>
+    </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────
+// 样例数据（与真实实现同口径：photos.zip，唯一根 photos/）
+// ─────────────────────────────────────────────────────────────
+const STATE = {
+    w: 800,
+    h: 600,
+    mode: 'new',            // old | new
+    fontMode: 'adaptive',   // adaptive | fixed20
+    centerMode: 'actual',   // actual | slot
+    currentFolder: 'photos',
+    enumerating: false,
+    hoverEnabled: true,
+    hoveredId: 'flat',
+    targetDir: 'D:\\downloads',
+    archivePath: 'D:\\downloads\\photos.zip',
+    archiveBase: 'photos',
+    pathPreset: 'short',
+    entries: [
+        'photos/a.jpg',
+        'photos/b.png',
+        'photos/c.mp4',
+        'photos/docs/readme.md',
+        'photos/docs/guide.txt',
+        'photos/makefile',
+        'photos/notes.txt',
+        'photos/src/main.cs',
+        'photos/src/util.cs'
+    ],
+    existingRoot: new Set(['photos', 'b.png', 'docs', 'readme.md']),
+    existingChild: {
+        photos: new Set(['a.jpg', 'docs', 'notes2.txt', 'src'])
+    }
+};
+
+const DEFAULT_PRESERVE = false;
+const DEFAULT_ROOT = 'smartwrap';
+const BORDER = 8;
+const COL_PAD = 12;
+const COL_MAX = 900;
+const NORMAL_TREE_MAX = 8;
+const ROW_PAD_R = 6;        // .ov-row 的 padding-right：border-box 下会吃掉列宽，定宽时必须算进去
+const WIDTH_SAFETY = 2;     // 文字阴影 / 亚像素取整余量，避免最长行恰好差 1px 被省略号截断
+
+// ─────────────────────────────────────────────────────────────
+// 路径解析（复刻 ExtractRootPlan / ArchiveRootPolicy / ExtractPathResolver）
+// ─────────────────────────────────────────────────────────────
+function normalize(p) { return p.replace(/\\/g, '/'); }
+
+function singleRoot(entries) {
+    let root = null;
+    let hasFile = false;
+    for (const e of entries) {
+        const path = normalize(e);
+        const i = path.indexOf('/');
+        const seg = i >= 0 ? path.slice(0, i) : '';
+        if (!seg) return null;
+        if (root === null) root = seg;
+        else if (root.toLowerCase() !== seg.toLowerCase()) return null;
+        hasFile = true;
+    }
+    return hasFile ? root : null;
+}
+
+function rootPlan(mode, entries, archiveBase) {
+    const sr = singleRoot(entries);
+    let strip = null, wrap = null;
+    if (mode === 'smartstrip') {
+        if (sr) strip = sr;
+    } else if (mode === 'smartwrap') {
+        if (!sr) wrap = archiveBase;
+    } else if (mode === 'alwayswrap') {
+        wrap = archiveBase;
+    }
+    return { strip, wrap };
+}
+
+function applyRoot(path, strip, wrap) {
+    let p = normalize(path);
+    if (strip) {
+        const root = strip.replace(/^\/+|\/+$/g, '');
+        if (p.replace(/^\/+|\/+$/g, '').toLowerCase() === root.toLowerCase()) return null;
+        if (p.toLowerCase().startsWith(root.toLowerCase() + '/')) p = p.slice(root.length + 1);
+    }
+    if (wrap) p = wrap + '/' + p;
+    return p;
+}
+
+function resolveRelPath(entry, currentFolder, preserveFullPath, strip, wrap) {
+    let p = applyRoot(entry, strip, wrap);
+    if (p === null) return null;
+    if (!preserveFullPath && currentFolder) {
+        const cf = currentFolder.replace(/\/+$/g, '') + '/';
+        if (p.toLowerCase().startsWith(cf.toLowerCase())) p = p.slice(cf.length);
+    }
+    return p;
+}
+
+function resolveAll(currentFolder, preserveFullPath, rootMode) {
+    const { strip, wrap } = rootPlan(rootMode, STATE.entries, STATE.archiveBase);
+    const result = {};
+    for (const e of STATE.entries) {
+        const r = resolveRelPath(e, currentFolder, preserveFullPath, strip, wrap);
+        if (r !== null) result[e] = r;
+    }
+    return result;
+}
+
+function resolveTopInfos(currentFolder, preserveFullPath, rootMode) {
+    const resolved = resolveAll(currentFolder, preserveFullPath, rootMode);
+    const dirs = new Set();
+    const names = new Map();
+    for (const rel of Object.values(resolved)) {
+        const slash = rel.indexOf('/');
+        if (slash < 0) {
+            if (rel && !names.has(rel.toLowerCase())) names.set(rel.toLowerCase(), rel);
+            continue;
+        }
+        const top = rel.slice(0, slash);
+        if (!top) continue;
+        dirs.add(top.toLowerCase());
+        if (!names.has(top.toLowerCase())) names.set(top.toLowerCase(), top);
+    }
+    return [...names.values()]
+        .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+        .map(name => ({ name, isDir: dirs.has(name.toLowerCase()) }));
+}
+
+function resolveSecondLevel(rootName, currentFolder, preserveFullPath, rootMode) {
+    const resolved = resolveAll(currentFolder, preserveFullPath, rootMode);
+    const prefix = rootName + '/';
+    const dirs = new Set();
+    const names = new Map();
+    for (const rel of Object.values(resolved)) {
+        if (!rel.toLowerCase().startsWith(prefix.toLowerCase())) continue;
+        const rest = rel.slice(prefix.length);
+        if (!rest) continue;
+        const slash = rest.indexOf('/');
+        if (slash < 0) {
+            if (!names.has(rest.toLowerCase())) names.set(rest.toLowerCase(), rest);
+            continue;
+        }
+        const child = rest.slice(0, slash);
+        if (!child) continue;
+        dirs.add(child.toLowerCase());
+        if (!names.has(child.toLowerCase())) names.set(child.toLowerCase(), child);
+    }
+    return [...names.values()]
+        .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+        .map(name => ({ name, isDir: dirs.has(name.toLowerCase()) }));
+}
+
+function compareTop(topNames, existingSet) {
+    const out = [];
+    for (const n of topNames) if (existingSet.has(n.toLowerCase())) out.push(n);
+    return out;
+}
+
+function sameTopSet(a, b) {
+    if (a.length !== b.length) return false;
+    const set = new Set(a.map(x => x.toLowerCase()));
+    return b.every(x => set.has(x.toLowerCase()));
+}
+
+function abbreviatePath(path, threshold = 5) {
+    const parts = path.split('\\');
+    if (parts.length <= threshold) return path;
+    return [parts[0], parts[1], '...', parts[parts.length - 2], parts[parts.length - 1]].join('\\');
+}
+
+function joinWin(dir, name) {
+    if (dir.endsWith('\\') || dir.endsWith('/')) return dir + name;
+    return dir + '\\' + name;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 投放区（复刻 DragZoneCatalog.Build）
+// ─────────────────────────────────────────────────────────────
+function buildZones() {
+    const defaultTop = resolveTopInfos(STATE.currentFolder, DEFAULT_PRESERVE, DEFAULT_ROOT)
+        .map(t => t.name);
+
+    const mk = (id, title, preserve, rootMode, isDefault) => {
+        const top = resolveTopInfos(STATE.currentFolder, preserve, rootMode).map(t => t.name);
+        return {
+            id, title, preserveFullPath: preserve, rootMode,
+            isAction: false, isDefault,
+            sameAsDefault: !isDefault && sameTopSet(defaultTop, top)
+        };
+    };
+
+    const zones = [];
+    zones.push(mk('preserve', '保留完整路径', true, DEFAULT_ROOT, DEFAULT_PRESERVE));
+    if (STATE.currentFolder) {
+        zones.push(mk('flat', '扁平解压', false, DEFAULT_ROOT, !DEFAULT_PRESERVE));
+    }
+    zones.push(mk('alwaysWrap', '始终加根', DEFAULT_PRESERVE, 'alwayswrap', DEFAULT_ROOT === 'alwayswrap'));
+    zones.push({
+        id: 'openDialog', title: '打开解压窗口…',
+        preserveFullPath: DEFAULT_PRESERVE, rootMode: DEFAULT_ROOT,
+        isAction: true, isDefault: false, sameAsDefault: false
+    });
+    return zones;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 几何布局（复刻 OverlayLayout.Compute）
+// ─────────────────────────────────────────────────────────────
+function computeLayout(w, h, zoneCount, hasAction) {
+    const tier = (w >= 480 && h >= 360) ? 'normal' : (w >= 320 && h >= 240 ? 'compact' : 'minimal');
+    const horizontal = h > 0 && (w / h) >= 1.75;
+    let strip = horizontal
+        ? Math.max(64, Math.floor(h * 0.08))
+        : Math.max(150, Math.floor(w * 0.12));
+    strip = Math.min(strip, horizontal ? h : w);
+
+    const total = horizontal ? w : h;
+    const action = hasAction && zoneCount >= 2;
+    const actionCount = action ? 1 : 0;
+    const paramCount = Math.max(0, zoneCount - actionCount);
+
+    const lengths = new Array(zoneCount).fill(0);
+    const separator = action && paramCount > 0 ? 2 : 0;
+    const available = Math.max(0, total - separator);
+    const actionLength = action ? Math.floor(available / 3) : 0;
+    const paramArea = Math.max(0, available - actionLength);
+
+    if (paramCount > 0) {
+        if (paramCount === 1) {
+            lengths[0] = paramArea;
+        } else {
+            const first = (paramCount === 2 && !action)
+                ? Math.floor(paramArea / 2)
+                : Math.floor(paramArea * 0.4);
+            lengths[0] = first;
+            const rest = Math.max(0, paramArea - first);
+            const restCount = paramCount - 1;
+            const each = restCount > 0 ? Math.floor(rest / restCount) : 0;
+            for (let i = 1; i < paramCount; i++) lengths[i] = each;
+            if (restCount > 0) lengths[paramCount - 1] += rest - each * restCount;
+        }
+    }
+    if (action) lengths[zoneCount - 1] = actionLength;
+
+    const rects = [];
+    let separatorRect = null;
+    let offset = 0;
+    for (let i = 0; i < zoneCount; i++) {
+        if (horizontal) {
+            const x = offset, y = h - strip;
+            rects.push({ x, y, w: lengths[i], h: strip });
+            offset += lengths[i];
+            if (action && i === paramCount - 1) {
+                separatorRect = { x: offset, y, w: separator, h: strip };
+                offset += separator;
+            }
+        } else {
+            const x = w - strip, y = offset;
+            rects.push({ x, y, w: strip, h: lengths[i] });
+            offset += lengths[i];
+            if (action && i === paramCount - 1) {
+                separatorRect = { x, y: offset, w: strip, h: separator };
+                offset += separator;
+            }
+        }
+    }
+    return { tier, horizontal, stripThickness: strip, rects, separatorRect };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 主区域行构建（复刻 AppendTreeLines 的一层冲突判定）
+// ─────────────────────────────────────────────────────────────
+function buildMainLines(zone) {
+    const lines = [];
+    let pathLine = '解压到 ' + abbreviatePath(STATE.targetDir, 5);
+
+    if (zone && zone.isAction) {
+        lines.push({ text: '在窗口里选择位置', indentLevel: 0, color: '#ffffff', warning: false });
+        return { lines, treeCount: 0, truncated: 0 };
+    }
+
+    lines.push({ text: pathLine, indentLevel: 0, color: '#ffffff', warning: false });
+
+    if (STATE.enumerating) {
+        lines.push({ text: '正在检查…', indentLevel: 0, color: '#b0b0b0', warning: false });
+        return { lines, treeCount: 0, truncated: 0 };
+    }
+
+    const preserve = zone ? zone.preserveFullPath : DEFAULT_PRESERVE;
+    const rootMode = zone ? zone.rootMode : DEFAULT_ROOT;
+    const topInfos = resolveTopInfos(STATE.currentFolder, preserve, rootMode);
+    if (topInfos.length === 0) return { lines, treeCount: 0, truncated: 0 };
+
+    const conflict = compareTop(topInfos.map(t => t.name), STATE.existingRoot);
+    const conflictSet = new Set(conflict.map(x => x.toLowerCase()));
+
+    const entries = [];
+    const singleRootAlwaysWrap = rootMode === 'alwayswrap'
+        && topInfos.length === 1
+        && topInfos[0].isDir
+        && conflictSet.has(topInfos[0].name.toLowerCase());
+
+    for (const ti of topInfos) {
+        const conflicted = conflictSet.has(ti.name.toLowerCase());
+        entries.push({ name: ti.name, isDir: ti.isDir, indent: 0, conflict: conflicted });
+        if (singleRootAlwaysWrap && conflicted && STATE.existingChild[ti.name]) {
+            const childExisting = STATE.existingChild[ti.name];
+            const second = resolveSecondLevel(ti.name, STATE.currentFolder, preserve, rootMode);
+            for (const c of second) {
+                entries.push({
+                    name: c.name, isDir: c.isDir, indent: 1,
+                    conflict: childExisting.has(c.name)
+                });
+            }
+        }
+    }
+
+    let visible = entries;
+    let truncated = 0;
+    if (entries.length > NORMAL_TREE_MAX) {
+        visible = entries.slice(0, NORMAL_TREE_MAX - 1);
+        truncated = entries.length - visible.length;
+    }
+
+    for (const e of visible) {
+        lines.push({
+            text: (e.conflict ? '⚠ ' : '') + e.name + (e.isDir ? '/' : ''),
+            indentLevel: e.indent + 1,
+            color: '#ffffff',
+            warning: e.conflict
+        });
+    }
+    if (truncated > 0) {
+        lines.push({
+            text: `…另 ${truncated} 项`,
+            indentLevel: 0,
+            color: '#b0b0b0',
+            warning: false
+        });
+    }
+    return { lines, treeCount: visible.length, truncated };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 渲染
+// ─────────────────────────────────────────────────────────────
+function render() {
+    const w = STATE.w, h = STATE.h;
+    const zones = buildZones();
+
+    let hoveredIdx = -1;
+    if (STATE.hoverEnabled && STATE.hoveredId) {
+        hoveredIdx = zones.findIndex(z => z.id === STATE.hoveredId);
+        if (hoveredIdx < 0) {
+            STATE.hoveredId = zones[0].id;
+            hoveredIdx = 0;
+        }
+    }
+    const hoveredZone = hoveredIdx >= 0 ? zones[hoveredIdx] : null;
+
+    const layout = computeLayout(w, h, zones.length, true);
+    const strip = layout.stripThickness;
+
+    // 目标窗口缩放显示
+    const scaler = document.getElementById('targetScaler');
+    const target = document.getElementById('targetWindow');
+    const maxDisplayW = 900, maxDisplayH = 560;
+    const scale = Math.min(1, maxDisplayW / w, maxDisplayH / h);
+    scaler.style.width = (w * scale) + 'px';
+    scaler.style.height = (h * scale) + 'px';
+    target.style.width = w + 'px';
+    target.style.height = h + 'px';
+    target.style.transform = `scale(${scale})`;
+
+    // 主区域坐标（与 OverlayController 一致）
+    const mainLeft = BORDER;
+    const mainRight = layout.horizontal ? w - BORDER : w - strip;
+    const mainTop = BORDER + 4;
+    const mainBottom = layout.horizontal ? h - strip : h - BORDER;
+    const mainW = mainRight - mainLeft;
+    const mainH = mainBottom - mainTop;
+
+    const { lines, treeCount, truncated } = buildMainLines(hoveredZone);
+
+    // 条带 / 分隔线
+    const ovStrip = document.getElementById('ovStrip');
+    if (layout.horizontal) {
+        ovStrip.style.left = BORDER + 'px';
+        ovStrip.style.top = (h - strip) + 'px';
+        ovStrip.style.width = Math.max(0, w - BORDER * 2) + 'px';
+        ovStrip.style.height = Math.max(0, strip - BORDER) + 'px';
+    } else {
+        ovStrip.style.left = (w - strip) + 'px';
+        ovStrip.style.top = BORDER + 'px';
+        ovStrip.style.width = Math.max(0, strip - BORDER) + 'px';
+        ovStrip.style.height = Math.max(0, h - BORDER * 2) + 'px';
+    }
+    const sepEl = document.getElementById('ovSeparator');
+    if (layout.separatorRect) {
+        const s = layout.separatorRect;
+        sepEl.style.display = 'block';
+        sepEl.style.left = s.x + 'px';
+        sepEl.style.top = s.y + 'px';
+        sepEl.style.width = s.w + 'px';
+        sepEl.style.height = s.h + 'px';
+    } else {
+        sepEl.style.display = 'none';
+    }
+
+    // 字号与几何
+    let fontSize, adaptiveRaw = null, adaptiveClamped = false;
+    if (STATE.mode === 'old') {
+        fontSize = 14;
+    } else if (STATE.fontMode === 'fixed20') {
+        fontSize = 20;
+    } else {
+        adaptiveRaw = Math.round(20 * Math.min(w, h) / 600);
+        adaptiveClamped = adaptiveRaw < 16 || adaptiveRaw > 28;
+        fontSize = Math.max(16, Math.min(28, adaptiveRaw));
+    }
+    const lineHeight = Math.round(fontSize * 1.5);
+    const indentUnit = STATE.mode === 'old' ? 16 : Math.round(fontSize * 0.8);
+    // 用 canvas 实测文字宽度（与 .ov-row 的粗体 + 字体栈一致），供「整块紧致定宽」使用
+    let measureCtx = null;
+    try {
+        measureCtx = document.createElement('canvas').getContext('2d');
+        if (measureCtx) measureCtx.font = `700 ${fontSize}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+    } catch (e) { measureCtx = null; }
+    function measureText(text) {
+        if (measureCtx) return measureCtx.measureText(text).width;
+        return text.length * fontSize * 0.62;
+    }
+
+    const rowsEl = document.getElementById('ovRows');
+    rowsEl.innerHTML = '';
+
+    let metrics = {};
+
+    if (STATE.mode === 'old') {
+        // 旧版：左上角、左对齐、14px、行高 21、冲突红底铺满主区域宽度
+        let y = mainTop + 4;
+        let rowCount = 0;
+        for (const line of lines) {
+            if (y + lineHeight > mainBottom + 4) break;
+            const top = y;
+            const hRow = lineHeight;
+            const row = document.createElement('div');
+            row.className = 'ov-row' + (line.warning ? ' warning' : '');
+            row.style.left = (mainLeft + 8) + 'px';
+            row.style.top = top + 'px';
+            row.style.width = Math.max(20, mainW - 16) + 'px';
+            row.style.height = hRow + 'px';
+            row.style.lineHeight = hRow + 'px';
+            row.style.fontSize = fontSize + 'px';
+            row.style.paddingLeft = (line.indentLevel * indentUnit) + 'px';
+            row.style.color = line.color;
+            if (line.warning) {
+                // 旧版红底铺满整个主区域宽度
+                row.style.left = (mainLeft + 2) + 'px';
+                row.style.width = Math.max(20, mainW - 4) + 'px';
+                row.style.paddingLeft = (8 + line.indentLevel * indentUnit) + 'px';
+            }
+            row.textContent = line.text;
+            rowsEl.appendChild(row);
+            y += lineHeight;
+            rowCount++;
+        }
+        metrics = {
+            columnW: mainW - 16,
+            blockTop: mainTop + 4,
+            blockHeight: rowCount * lineHeight,
+            shownRows: rowCount,
+            clippedByHeight: rowCount < lines.length
+        };
+    } else {
+        // 新方案：整块（按最长一行紧致定宽）水平居中，整块垂直居中；字号自适应；冲突红底按整块宽
+        let maxRowsByHeight = Math.floor((mainH - 8) / lineHeight);
+        if (maxRowsByHeight < 1) maxRowsByHeight = 1;
+        let shown = lines;
+        let clippedByHeight = false;
+        if (shown.length > maxRowsByHeight) {
+            shown = shown.slice(0, maxRowsByHeight);
+            clippedByHeight = true;
+        }
+
+        // 整块 = 按最长一行紧致定宽，再把这一整块水平居中；行内保持左对齐（树形缩进才正确）。
+        const maxAllowedW = Math.max(120, Math.min(mainW - COL_PAD * 2, COL_MAX));
+        let naturalW = 0;
+        for (const line of shown) {
+            // 每行所需宽度 = 左缩进 + 实测文字宽 + 右内边距 + 阴影/取整余量
+            const needed = line.indentLevel * indentUnit + measureText(line.text) + ROW_PAD_R + WIDTH_SAFETY;
+            naturalW = Math.max(naturalW, needed);
+        }
+        const colW = Math.max(120, Math.min(Math.ceil(naturalW), maxAllowedW));
+        const colX = mainLeft + Math.round((mainW - colW) / 2);
+
+        const blockH = shown.length * lineHeight;
+        const slotRows = 10;                          // 常规档最大行位：路径行 + 8 行树 + 余量
+        const slotH = slotRows * lineHeight;
+        const blockTop = STATE.centerMode === 'slot'
+            ? mainTop + Math.max(0, Math.floor((mainH - slotH) / 2))
+            : mainTop + Math.max(0, Math.floor((mainH - blockH) / 2));
+
+        for (let i = 0; i < shown.length; i++) {
+            const line = shown[i];
+            const top = blockTop + i * lineHeight;
+            const row = document.createElement('div');
+            row.className = 'ov-row' + (line.warning ? ' warning' : '');
+            row.style.left = colX + 'px';
+            row.style.top = top + 'px';
+            row.style.width = colW + 'px';
+            row.style.height = lineHeight + 'px';
+            row.style.lineHeight = lineHeight + 'px';
+            row.style.fontSize = fontSize + 'px';
+            row.style.color = line.color;
+            row.style.textAlign = 'left';
+            row.style.paddingLeft = (line.indentLevel * indentUnit) + 'px';
+            row.style.paddingRight = ROW_PAD_R + 'px';
+            row.textContent = line.text;
+            rowsEl.appendChild(row);
+        }
+
+        metrics = {
+            columnW: colW,
+            columnX: colX,
+            naturalW: Math.ceil(naturalW),
+            maxAllowedW,
+            blockTop,
+            blockHeight: blockH,
+            shownRows: shown.length,
+            clippedByHeight
+        };
+    }
+
+    // 条带格子
+    const cellsEl = document.getElementById('ovCells');
+    cellsEl.innerHTML = '';
+    const detailSize = 11;
+    for (let i = 0; i < zones.length && i < layout.rects.length; i++) {
+        const zone = zones[i];
+        const r = layout.rects[i];
+        const hovered = i === hoveredIdx;
+        const cell = document.createElement('div');
+        cell.className = 'ov-cell' + (hovered ? ' hovered' : '');
+        cell.style.left = r.x + 'px';
+        cell.style.top = r.y + 'px';
+        cell.style.width = r.w + 'px';
+        cell.style.height = r.h + 'px';
+
+        let title = zone.title;
+        if (zone.sameAsDefault && layout.tier !== 'minimal') {
+            title += ' · 与默认相同';
+        }
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'cell-title';
+        titleEl.textContent = title;
+        titleEl.style.fontSize = '13px';
+        titleEl.style.color = hovered ? '#101010' : '#ffffff';
+        cell.appendChild(titleEl);
+
+        if (layout.tier === 'normal' && !zone.isAction) {
+            const tops = resolveTopInfos(STATE.currentFolder, zone.preserveFullPath, zone.rootMode);
+            const sample = tops.length > 0
+                ? joinWin(STATE.targetDir, tops[0].name)
+                : STATE.targetDir;
+            const detailEl = document.createElement('div');
+            detailEl.className = 'cell-detail';
+            detailEl.textContent = abbreviatePath(sample, 3);
+            detailEl.style.fontSize = detailSize + 'px';
+            cell.appendChild(detailEl);
+        }
+
+        cell.addEventListener('click', () => {
+            STATE.hoveredId = zone.id;
+            STATE.hoverEnabled = true;
+            render();
+        });
+        cellsEl.appendChild(cell);
+    }
+
+    renderHoverButtons(zones, hoveredIdx);
+    renderInfo(layout, zones, hoveredZone, mainLeft, mainRight, mainTop, mainBottom, fontSize,
+        adaptiveRaw, adaptiveClamped, lineHeight, indentUnit, truncated, treeCount, lines.length, metrics, scale);
+}
+
+function renderHoverButtons(zones, hoveredIdx) {
+    const seg = document.getElementById('hoverSeg');
+    seg.innerHTML = '';
+    const noneBtn = document.createElement('button');
+    noneBtn.textContent = '无（沿用默认）';
+    noneBtn.className = hoveredIdx < 0 ? 'active' : '';
+    noneBtn.addEventListener('click', () => {
+        STATE.hoverEnabled = false;
+        STATE.hoveredId = null;
+        render();
+    });
+    seg.appendChild(noneBtn);
+
+    zones.forEach((z, i) => {
+        const b = document.createElement('button');
+        b.textContent = z.title;
+        b.className = i === hoveredIdx ? 'active' : '';
+        b.addEventListener('click', () => {
+            STATE.hoverEnabled = true;
+            STATE.hoveredId = z.id;
+            render();
+        });
+        seg.appendChild(b);
+    });
+}
+
+function renderInfo(layout, zones, hoveredZone, mainLeft, mainRight, mainTop, mainBottom,
+    fontSize, adaptiveRaw, adaptiveClamped, lineHeight, indentUnit, truncated, treeCount, totalLines,
+    metrics, scale) {
+    const w = STATE.w, h = STATE.h;
+    const mainW = mainRight - mainLeft, mainH = mainBottom - mainTop;
+    const ratio = (w / h).toFixed(2);
+
+    let modeLabel = STATE.mode === 'old'
+        ? '旧版（左上角 / 14px）'
+        : (STATE.fontMode === 'fixed20' ? '新方案（固定 20px）' : '新方案（自适应字号）');
+
+    const rows = [];
+    rows.push(['方案', modeLabel]);
+    rows.push(['目标窗口', `${w}×${h}px（显示比例 ${Math.round(scale * 100)}%）`]);
+    rows.push(['档位', layout.tier === 'normal' ? '常规档（≥480×360）' : '⚠ 非常规档（本原型不模拟）']);
+    rows.push(['条带', `${layout.horizontal ? '底部横条' : '右侧竖条'}，厚 ${layout.stripThickness}px（w/h=${ratio}）`]);
+    rows.push(['主区域', `${mainW}×${mainH}px`]);
+    if (STATE.mode === 'new') {
+        rows.push(['字号', `${fontSize}px` +
+            (STATE.fontMode === 'adaptive'
+                ? `（原始 ${adaptiveRaw}px${adaptiveClamped ? '，已 clamp' : ''}）`
+                : '（固定）')]);
+        rows.push(['内容块宽', `${metrics.columnW}px（最长行 ${metrics.naturalW}px，上限 ${metrics.maxAllowedW}px）`]);
+        rows.push(['对齐', '整块（按最长行）水平居中，行内左对齐']);
+        rows.push(['垂直居中', STATE.centerMode === 'slot'
+            ? `固定槽位（10 行），槽高 ${10 * lineHeight}px，顶部偏移 ${metrics.blockTop - mainTop}px`
+            : `按实际行数，行块高 ${metrics.blockHeight}px，顶部偏移 ${metrics.blockTop - mainTop}px`]);
+        rows.push(['树缩进', `${indentUnit}px/层`]);
+        rows.push(['冲突红底', '内容列宽（与居中列同宽）']);
+    } else {
+        rows.push(['字号', '14px（固定）']);
+        rows.push(['对齐', '左上角，行内左对齐']);
+        rows.push(['冲突红底', '整个主区域宽度']);
+    }
+    rows.push(['行高', `${lineHeight}px（1.5 × 字号）`]);
+    rows.push(['行数', `显示 ${metrics.shownRows} / 共 ${totalLines} 行（树项 ${treeCount}）`]);
+
+    let html = '<h3>布局参数</h3>';
+    for (const [k, v] of rows) {
+        html += `<div class="info-row"><span class="info-key">${k}</span><span class="info-val">${v}</span></div>`;
+    }
+
+    if (truncated > 0) {
+        html += `<div class="warn-box">树项超出 8 行上限，末尾显示「…另 ${truncated} 项」。</div>`;
+    }
+    if (metrics.clippedByHeight) {
+        html += `<div class="warn-box">行数超出当前高度可放下的行数（${metrics.shownRows} 行），已截断。</div>`;
+    }
+
+    html += '<h3>自适应公式（新方案）</h3>' +
+        '<div class="info-note"><code>字号 = clamp(round(20 × min(w,h) / 600), 16, 28)</code><br>' +
+        '以 800×600 为基准 20px：480×360 → 16px，1280×720 → 24px，1024×768 → 26px，1920×1080 → 28px（封顶）。</div>';
+
+    html += '<h3>自适应会引入的问题 / 已规避点</h3>' +
+        '<ul class="info-note">' +
+        '<li><b>下限/上限</b>：16px 兜住最小常规窗口（480×360 竖条占 150px，主区仅 322px 宽），28px 防止超大屏字失控。</li>' +
+        '<li><b>长路径</b>：单行 + 省略号截断（与现有 DrawTextW END_ELLIPSIS 一致），不换行、不撑破高度。</li>' +
+        '<li><b>窄窗口</b>：字号被下限兜住后仍要保证列宽 ≥ 120px；换行被禁，最多截断文字。</li>' +
+        '<li><b>行数</b>：常规档路径行 + 树最多 8 行；另有按可用高度的兜底截断（本原型中提示在右侧）。</li>' +
+        '<li><b>冲突红底</b>：改为内容列宽；若保留整行宽会横穿整个窗口、和居中文字脱节。</li>' +
+        '<li><b>DPI</b>：覆盖层按物理像素绘制，系统 150% 缩放时 20px 物理像素视觉偏小；要一致需乘 <code>GetDpiForWindow / 96</code>（本次未加，待定）。</li>' +
+        '<li><b>树缩进</b>：随字号按 <code>0.8 × 字号</code> 缩放（20px → 16px，与现状一致）。</li>' +
+        '<li><b>范围</b>：本次只改常规档；紧凑档（≥320×240）与极小档保持原样。</li>' +
+        '</ul>';
+
+    document.getElementById('infoPanel').innerHTML = html;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 控件绑定
+// ─────────────────────────────────────────────────────────────
+function setActive(containerId, attr, value) {
+    document.querySelectorAll(`#${containerId} button`).forEach(b => {
+        b.classList.toggle('active', b.getAttribute(attr) === String(value));
+    });
+}
+
+document.querySelectorAll('#sizePresets button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        STATE.w = parseInt(btn.dataset.w, 10);
+        STATE.h = parseInt(btn.dataset.h, 10);
+        document.getElementById('wInput').value = STATE.w;
+        document.getElementById('hInput').value = STATE.h;
+        setActive('sizePresets', 'data-w', STATE.w);
+        render();
+    });
+});
+
+document.getElementById('applyCustom').addEventListener('click', () => {
+    const w = Math.max(480, Math.min(3840, parseInt(document.getElementById('wInput').value, 10) || 800));
+    const h = Math.max(360, Math.min(2160, parseInt(document.getElementById('hInput').value, 10) || 600));
+    STATE.w = w;
+    STATE.h = h;
+    document.getElementById('wInput').value = w;
+    document.getElementById('hInput').value = h;
+    document.querySelectorAll('#sizePresets button').forEach(b => b.classList.remove('active'));
+    render();
+});
+
+document.querySelectorAll('#modeSeg button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        STATE.mode = btn.dataset.mode;
+        setActive('modeSeg', 'data-mode', STATE.mode);
+        document.getElementById('fontSeg').querySelectorAll('button').forEach(b => b.disabled = STATE.mode === 'old');
+        document.getElementById('centerSeg').querySelectorAll('button').forEach(b => b.disabled = STATE.mode === 'old');
+        render();
+    });
+});
+
+document.querySelectorAll('#fontSeg button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        STATE.fontMode = btn.dataset.font;
+        setActive('fontSeg', 'data-font', STATE.fontMode);
+        render();
+    });
+});
+
+document.querySelectorAll('#centerSeg button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        STATE.centerMode = btn.dataset.center;
+        setActive('centerSeg', 'data-center', STATE.centerMode);
+        render();
+    });
+});
+
+document.querySelectorAll('#folderSeg button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        STATE.currentFolder = btn.dataset.folder;
+        setActive('folderSeg', 'data-folder', STATE.currentFolder);
+        render();
+    });
+});
+
+document.getElementById('enumeratingChk').addEventListener('change', (e) => {
+    STATE.enumerating = e.target.checked;
+    render();
+});
+
+// ── 目标路径预设：验证长路径 / 超长路径在「整块定宽」下的表现 ──
+const PATH_PRESETS = {
+    short: 'D:\\downloads',
+    long: 'C:\\Users\\Admin\\Documents\\Projects\\MantisZip\\src\\MantisZip.Core',
+    huge: 'C:\\Users\\Administrator\\Documents\\2026年度项目归档\\第三季度发布候选版本验证\\跨平台压缩工具重构与界面迁移完整备份资料\\最终交付物\\跨平台压缩工具重构与界面迁移完整备份资料_2026-12-17_最终版本'
+};
+
+function applyPathPreset(preset) {
+    STATE.pathPreset = preset;
+    STATE.targetDir = PATH_PRESETS[preset];
+    const display = STATE.targetDir;
+    document.getElementById('stageLabel').textContent =
+        `模拟目标窗口：${display}（点击条带格子可切换悬停格；覆盖层颜色按「目标可投放」的绿色示意）`;
+    document.getElementById('expAddr').textContent = `← → ↑  ${display}`;
+}
+
+document.querySelectorAll('#pathSeg button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        applyPathPreset(btn.dataset.path);
+        setActive('pathSeg', 'data-path', btn.dataset.path);
+        render();
+    });
+});
+
+// 初始渲染
+render();
+</script>
+</body>
+</html>

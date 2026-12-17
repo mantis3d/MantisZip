@@ -1,0 +1,498 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MantisZip.Core.Abstractions;
+using MantisZip.Core.Utils;
+
+namespace MantisZip.UI.Avalonia.Services;
+
+/// <summary>拖拽覆盖层的降级档位。</summary>
+public enum OverlayTier
+{
+    Minimal,
+    Compact,
+    Normal,
+}
+
+/// <summary>覆盖层内一个格子的矩形（坐标相对覆盖层窗口）。</summary>
+public readonly record struct ZoneRect(int X, int Y, int Width, int Height);
+
+/// <summary>覆盖层几何布局结果。</summary>
+public sealed record OverlayLayoutResult(
+    OverlayTier Tier,
+    bool HorizontalStrip,
+    int StripThickness,
+    IReadOnlyList<ZoneRect> ZoneRects,
+    ZoneRect? SeparatorRect);
+
+/// <summary>覆盖层一行文字（逐行渲染用）。</summary>
+public sealed record OverlayLine(string Text, uint Color, bool IsWarning = false, int IndentLevel = 0);
+
+/// <summary>一层冲突检测结果。</summary>
+public sealed record DragConflictResult(IReadOnlyList<string> ConflictedTopLevels)
+{
+    public bool HasConflict => ConflictedTopLevels.Count > 0;
+}
+
+/// <summary>覆盖层主区域一行的文字矩形（坐标相对覆盖层窗口）。</summary>
+public sealed record OverlayTextRow(OverlayLine Line, int Left, int Top, int Right, int Bottom);
+
+/// <summary>覆盖层主区域文字块布局结果（字号/行高/整块范围/逐行矩形）。</summary>
+public sealed record OverlayTextLayout(
+    int FontSize,
+    int LineHeight,
+    int IndentUnit,
+    int BlockLeft,
+    int BlockRight,
+    IReadOnlyList<OverlayTextRow> Rows);
+
+/// <summary>投放区（一个格子的完整参数）。</summary>
+public sealed record OverlayZone(
+    string Title,
+    bool PreserveFullPath,
+    RootDirectoryMode RootMode,
+    bool IsAction,
+    bool IsDefault,
+    bool SameAsDefault = false);
+
+/// <summary>松手时悬停格提交给执行器的不可变选择。</summary>
+public sealed record DragDropChoice(bool IsAction, bool PreserveFullPath, RootDirectoryMode RootMode);
+
+/// <summary>一层冲突预览的纯逻辑（不依赖 Win32，便于单测）。</summary>
+public static class DragConflictPreview
+{
+    /// <summary>
+    /// 计算给定参数下，这批条目落到目标目录的顶层项名称集合（去重、排序）。
+    /// 走 <see cref="ExtractPathResolver.ResolveAll"/> 取相对路径首段。
+    /// </summary>
+    public static IReadOnlyList<string> ResolveTopLevels(
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        bool preserveFullPath,
+        RootDirectoryMode rootMode,
+        string archivePath)
+    {
+        var infos = ResolveTopLevelInfos(expanded, currentFolder, preserveFullPath, rootMode, archivePath);
+        return infos.Select(i => i.Name).ToList();
+    }
+
+    /// <summary>
+    /// 同 <see cref="ResolveTopLevels"/>，额外带「是否目录」标记（用于树渲染）。
+    /// </summary>
+    public static IReadOnlyList<(string Name, bool IsDirectory)> ResolveTopLevelInfos(
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        bool preserveFullPath,
+        RootDirectoryMode rootMode,
+        string archivePath)
+    {
+        if (expanded.Count == 0)
+            return Array.Empty<(string, bool)>();
+
+        var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, expanded, archivePath);
+        var resolved = ExtractPathResolver.ResolveAll(expanded, currentFolder, preserveFullPath, stripRoot, addRoot);
+
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rel in resolved.Values)
+        {
+            var firstSlash = rel.IndexOf('/');
+            if (firstSlash < 0)
+            {
+                if (!string.IsNullOrEmpty(rel) && !names.ContainsKey(rel))
+                    names[rel] = rel;
+                continue;
+            }
+
+            var top = rel.Substring(0, firstSlash);
+            if (top.Length == 0)
+                continue;
+            dirs.Add(top);
+            if (!names.ContainsKey(top))
+                names[top] = top;
+        }
+
+        return names.Keys
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .Select(k => (names[k], dirs.Contains(k)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// 计算某个顶层根目录下的第二层项名称（用于 AlwaysWrap 单顶层撞上时补子计数）。
+    /// </summary>
+    public static IReadOnlyList<(string Name, bool IsDirectory)> ResolveSecondLevelInfos(
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        bool preserveFullPath,
+        RootDirectoryMode rootMode,
+        string archivePath,
+        string rootName)
+    {
+        if (expanded.Count == 0)
+            return Array.Empty<(string, bool)>();
+
+        var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, expanded, archivePath);
+        var resolved = ExtractPathResolver.ResolveAll(expanded, currentFolder, preserveFullPath, stripRoot, addRoot);
+
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string prefix = rootName + "/";
+        foreach (var rel in resolved.Values)
+        {
+            if (!rel.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var rest = rel.Substring(prefix.Length);
+            if (rest.Length == 0)
+                continue;
+            var slash = rest.IndexOf('/');
+            if (slash < 0)
+            {
+                if (!names.ContainsKey(rest))
+                    names[rest] = rest;
+                continue;
+            }
+            var child = rest.Substring(0, slash);
+            if (child.Length == 0)
+                continue;
+            dirs.Add(child);
+            if (!names.ContainsKey(child))
+                names[child] = child;
+        }
+
+        return names.Keys
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .Select(k => (names[k], dirs.Contains(k)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// 一层冲突判定：顶层项名与目标目录已有名称逐一比较（忽略大小写，由调用方 HashSet 保证）。
+    /// 顶层项全不存在 ⇒ 无冲突；存在的顶层项 ⇒ 冲突。
+    /// </summary>
+    public static DragConflictResult Compare(
+        IReadOnlyList<string> topLevels,
+        IReadOnlySet<string> existingEntries)
+    {
+        if (topLevels.Count == 0 || existingEntries.Count == 0)
+            return new DragConflictResult(Array.Empty<string>());
+
+        var conflicted = new List<string>();
+        foreach (var name in topLevels)
+        {
+            if (existingEntries.Contains(name))
+                conflicted.Add(name);
+        }
+        return new DragConflictResult(conflicted);
+    }
+
+    /// <summary>两个顶层项集合是否完全相同（忽略大小写）。</summary>
+    public static bool AreSameTopLevelSet(IReadOnlyList<string> a, IReadOnlyList<string> b)
+    {
+        if (a.Count != b.Count) return false;
+        var set = new HashSet<string>(a, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in b)
+            if (!set.Contains(item)) return false;
+        return true;
+    }
+}
+
+/// <summary>
+/// 覆盖层几何布局（长宽比、三档降级、条带与格子矩形）。纯函数，便于单测。
+/// </summary>
+public static class OverlayLayout
+{
+    public const double HorizontalRatioThreshold = 1.75;
+    public const int NormalMinWidth = 480;
+    public const int NormalMinHeight = 360;
+    public const int CompactMinWidth = 320;
+    public const int CompactMinHeight = 240;
+    public const int SeparatorThickness = 2;
+
+    // 常规档文字块（按最长一行紧致定宽 + 整块居中）的几何常量，与原型
+    // docs/prototypes/drag-overlay-centered-regular.html 保持一致。
+    public const int TextBlockMinWidth = 120;
+    public const int TextBlockSidePad = 12;
+    public const int TextBlockMaxWidth = 900;
+    public const int TextRowRightPad = 6;
+    public const int TextBlockWidthSafety = 2;
+    public const int NormalTextMinFontSize = 16;
+    public const int NormalTextMaxFontSize = 28;
+
+    public static OverlayTier GetTier(int width, int height)
+    {
+        if (width >= NormalMinWidth && height >= NormalMinHeight)
+            return OverlayTier.Normal;
+        if (width >= CompactMinWidth && height >= CompactMinHeight)
+            return OverlayTier.Compact;
+        return OverlayTier.Minimal;
+    }
+
+    /// <summary>
+    /// 主区域字号：常规档按 min(w,h) 自适应（16~28，20px 基准 / 600px），紧凑档固定 12，
+    /// 极小档沿用旧版按尺寸分档。
+    /// </summary>
+    public static int GetMainFontSize(OverlayTier tier, int width, int height) => tier switch
+    {
+        OverlayTier.Normal => Math.Clamp(
+            (int)Math.Round(20.0 * Math.Min(width, height) / 600.0, MidpointRounding.AwayFromZero),
+            NormalTextMinFontSize, NormalTextMaxFontSize),
+        OverlayTier.Compact => 12,
+        _ => Math.Min(width, height) switch
+        {
+            >= 500 => 36,
+            >= 350 => 28,
+            >= 250 => 24,
+            >= 180 => 20,
+            _ => 16
+        }
+    };
+
+    /// <summary>
+    /// 主区域行布局。常规档：整块按最长一行紧致定宽、整块水平/垂直居中、行内左对齐（树形缩进正确）；
+    /// 紧凑/极小档保持旧版左上角左对齐。文字宽度由 <paramref name="measureTextWidth"/> 实测，
+    /// 未提供时退化为字符数估算。
+    /// </summary>
+    public static OverlayTextLayout ComputeMainText(
+        OverlayTier tier,
+        int width,
+        int height,
+        int mainLeft,
+        int mainRight,
+        int mainTop,
+        int mainBottom,
+        IReadOnlyList<OverlayLine> lines,
+        Func<string, int>? measureTextWidth = null)
+    {
+        int fontSize = GetMainFontSize(tier, width, height);
+        int lineHeight = (int)Math.Round(fontSize * 1.5, MidpointRounding.AwayFromZero);
+        int indentUnit = tier == OverlayTier.Normal
+            ? (int)Math.Round(fontSize * 0.8, MidpointRounding.AwayFromZero)
+            : 16;
+
+        var rows = new List<OverlayTextRow>();
+        if (tier != OverlayTier.Normal)
+        {
+            int textLeft = mainLeft + 8;
+            int textRight = Math.Max(textLeft + 1, mainRight - 8);
+            int yLine = mainTop + 4;
+            foreach (var line in lines)
+            {
+                if (yLine + lineHeight > mainBottom + 4)
+                    break;
+                int indent = line.IndentLevel * indentUnit;
+                rows.Add(new OverlayTextRow(line, textLeft + indent, yLine, textRight, yLine + lineHeight));
+                yLine += lineHeight;
+            }
+            return new OverlayTextLayout(fontSize, lineHeight, indentUnit,
+                mainLeft + 2, Math.Max(mainLeft + 3, mainRight - 2), rows);
+        }
+
+        int measure(string s) => measureTextWidth != null
+            ? measureTextWidth(s)
+            : (int)Math.Ceiling(s.Length * fontSize * 0.62);
+
+        int mainW = Math.Max(0, mainRight - mainLeft);
+        int mainH = Math.Max(0, mainBottom - mainTop);
+        int maxRowsByHeight = Math.Max(1, (int)Math.Floor((mainH - 8) / (double)lineHeight));
+        int shownCount = Math.Min(lines.Count, maxRowsByHeight);
+
+        int maxAllowedW = Math.Max(TextBlockMinWidth, Math.Min(mainW - TextBlockSidePad * 2, TextBlockMaxWidth));
+        double naturalW = 0;
+        for (int i = 0; i < shownCount; i++)
+        {
+            var line = lines[i];
+            double needed = line.IndentLevel * indentUnit + measure(line.Text) + TextRowRightPad + TextBlockWidthSafety;
+            if (needed > naturalW) naturalW = needed;
+        }
+        int colW = Math.Max(TextBlockMinWidth, Math.Min((int)Math.Ceiling(naturalW), maxAllowedW));
+        int colX = mainLeft + (int)Math.Floor((mainW - colW) / 2.0 + 0.5);
+        int blockH = shownCount * lineHeight;
+        int blockTop = mainTop + Math.Max(0, (int)Math.Floor((mainH - blockH) / 2.0));
+        int blockRight = colX + colW;
+        for (int i = 0; i < shownCount; i++)
+        {
+            var line = lines[i];
+            int top = blockTop + i * lineHeight;
+            int indent = line.IndentLevel * indentUnit;
+            rows.Add(new OverlayTextRow(line, colX + indent, top,
+                Math.Max(colX + indent + 1, blockRight - TextRowRightPad), top + lineHeight));
+        }
+        return new OverlayTextLayout(fontSize, lineHeight, indentUnit, colX, blockRight, rows);
+    }
+
+    /// <summary>
+    /// 计算条带与格子矩形。<paramref name="zoneCount"/> 为要显示的格子数，
+    /// <paramref name="hasAction"/> 表示最后一个格子是「打开解压窗口」（固定占 1/3 并带分隔线）。
+    /// </summary>
+    public static OverlayLayoutResult Compute(int width, int height, int zoneCount, bool hasAction)
+    {
+        var tier = GetTier(width, height);
+        if (width <= 0 || height <= 0 || zoneCount <= 0)
+            return new OverlayLayoutResult(tier, true, 0, Array.Empty<ZoneRect>(), null);
+
+        bool horizontal = height > 0 && (double)width / height >= HorizontalRatioThreshold;
+        int stripThickness = horizontal
+            ? Math.Max(64, (int)(height * 0.08))
+            : Math.Max(150, (int)(width * 0.12));
+
+        if (horizontal)
+            stripThickness = Math.Min(stripThickness, height);
+        else
+            stripThickness = Math.Min(stripThickness, width);
+
+        int total = horizontal ? width : height;
+        bool action = hasAction && zoneCount >= 2;
+        int actionCount = action ? 1 : 0;
+        int paramCount = Math.Max(0, zoneCount - actionCount);
+
+        // 各格在条带方向上的长度（含分隔线占位）
+        var lengths = new int[zoneCount];
+        int separator = action && paramCount > 0 ? SeparatorThickness : 0;
+        int available = Math.Max(0, total - separator);
+        int actionLength = action ? available / 3 : 0;
+        int paramArea = Math.Max(0, available - actionLength);
+        if (paramCount > 0)
+        {
+            if (paramCount == 1)
+            {
+                lengths[0] = paramArea;
+            }
+            else
+            {
+                // 2 格（纯参数区）平分；3 格及以上（含带动作格的参数区）第 1 格占 40%，其余平分。
+                int first = paramCount == 2 && !action
+                    ? paramArea / 2
+                    : (int)(paramArea * 0.4);
+                lengths[0] = first;
+                int rest = Math.Max(0, paramArea - first);
+                int restCount = paramCount - 1;
+                int each = restCount > 0 ? rest / restCount : 0;
+                for (int i = 1; i < paramCount; i++)
+                    lengths[i] = each;
+                // 余数补到最后一格，保证总宽精确
+                if (restCount > 0)
+                    lengths[paramCount - 1] += rest - each * restCount;
+            }
+        }
+        if (action)
+            lengths[zoneCount - 1] = actionLength;
+
+        var rects = new List<ZoneRect>(zoneCount);
+        ZoneRect? separatorRect = null;
+        int offset = horizontal ? 0 : 0;
+        for (int i = 0; i < zoneCount; i++)
+        {
+            if (horizontal)
+            {
+                int x = offset;
+                int y = height - stripThickness;
+                rects.Add(new ZoneRect(x, y, lengths[i], stripThickness));
+                offset += lengths[i];
+                if (action && i == paramCount - 1)
+                {
+                    separatorRect = new ZoneRect(offset, y, separator, stripThickness);
+                    offset += separator;
+                }
+            }
+            else
+            {
+                int x = width - stripThickness;
+                int y = offset;
+                rects.Add(new ZoneRect(x, y, stripThickness, lengths[i]));
+                offset += lengths[i];
+                if (action && i == paramCount - 1)
+                {
+                    separatorRect = new ZoneRect(x, offset, stripThickness, separator);
+                    offset += separator;
+                }
+            }
+        }
+
+        return new OverlayLayoutResult(tier, horizontal, stripThickness, rects, separatorRect);
+    }
+}
+
+/// <summary>按设置默认值与当前浏览层构建投放区清单。</summary>
+public static class DragZoneCatalog
+{
+    /// <summary>
+    /// 第一版硬编码的投放区：保留完整路径 / 扁平解压 / 始终加根 / 打开解压窗口…。
+    /// <paramref name="currentFolder"/> 为空时去掉「扁平解压」格；
+    /// 与默认参数顶层项集合相同的格标记 SameAsDefault（不隐藏）。
+    /// </summary>
+    public static IReadOnlyList<OverlayZone> Build(
+        bool defaultPreserveFullPath,
+        RootDirectoryMode defaultRootMode,
+        string currentFolder,
+        IReadOnlyList<ArchiveItem> expanded,
+        string archivePath)
+    {
+        var defaultTop = DragConflictPreview.ResolveTopLevels(
+            expanded, currentFolder, defaultPreserveFullPath, defaultRootMode, archivePath);
+
+        var zones = new List<OverlayZone>
+        {
+            MakeZone(LocalizationManager.T("Settings_Extract_PreserveFullPath"),
+                preserveFullPath: true, rootMode: defaultRootMode, isDefault: defaultPreserveFullPath,
+                defaultTop, expanded, currentFolder, archivePath),
+        };
+
+        if (!string.IsNullOrEmpty(currentFolder))
+        {
+            zones.Add(MakeZone(LocalizationManager.T("DragZone_Flat"),
+                preserveFullPath: false, rootMode: defaultRootMode, isDefault: !defaultPreserveFullPath,
+                defaultTop, expanded, currentFolder, archivePath));
+        }
+
+        zones.Add(MakeZone(LocalizationManager.T("DragZone_AlwaysWrap"),
+            preserveFullPath: defaultPreserveFullPath, rootMode: RootDirectoryMode.AlwaysWrap,
+            isDefault: defaultRootMode == RootDirectoryMode.AlwaysWrap,
+            defaultTop, expanded, currentFolder, archivePath));
+
+        zones.Add(new OverlayZone(
+            LocalizationManager.T("DragZone_OpenDialog"),
+            defaultPreserveFullPath,
+            defaultRootMode,
+            IsAction: true,
+            IsDefault: false));
+
+        return zones;
+    }
+
+    private static OverlayZone MakeZone(
+        string title,
+        bool preserveFullPath,
+        RootDirectoryMode rootMode,
+        bool isDefault,
+        IReadOnlyList<string> defaultTop,
+        IReadOnlyList<ArchiveItem> expanded,
+        string currentFolder,
+        string archivePath)
+    {
+        var top = DragConflictPreview.ResolveTopLevels(
+            expanded, currentFolder, preserveFullPath, rootMode, archivePath);
+        bool same = !isDefault && DragConflictPreview.AreSameTopLevelSet(defaultTop, top);
+        return new OverlayZone(title, preserveFullPath, rootMode, IsAction: false, IsDefault: isDefault, SameAsDefault: same);
+    }
+
+    /// <summary>极小档只显示的两格：「默认」+「打开解压窗口…」。</summary>
+    public static IReadOnlyList<OverlayZone> BuildMinimal(
+        IReadOnlyList<OverlayZone> zones,
+        bool defaultPreserveFullPath,
+        RootDirectoryMode defaultRootMode)
+    {
+        var action = zones.FirstOrDefault(z => z.IsAction)
+            ?? new OverlayZone(LocalizationManager.T("DragZone_OpenDialog"),
+                defaultPreserveFullPath, defaultRootMode, IsAction: true, IsDefault: false);
+
+        var def = new OverlayZone(
+            LocalizationManager.T("DragZone_Default"),
+            defaultPreserveFullPath,
+            defaultRootMode,
+            IsAction: false,
+            IsDefault: true);
+
+        return new[] { def, action };
+    }
+}

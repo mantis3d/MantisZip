@@ -5,6 +5,16 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-17** — 拖拽直接解压视觉层收尾（v0.5.11 第 1 项，Task 7.1–7.7）
+
+- **主从式多投放区**：覆盖层 = 主区域（目标目录 + 预览树）+ 参数条带（硬编码「保留完整路径 / 扁平解压 / 始终加根 / 打开解压窗口…」，`currentFolder` 为空时去掉扁平格）；悬停某格时主区域按该格参数重算并重绘，全部在拖拽启动前算好，拖拽中只做 GDI 绘制与内存查表。
+- **语义修补**：`ExtractFlow.RunSelectedItemsExtractionAsync` 加 `RootDirectoryMode rootMode = Original` 形参并透传 `stripRoot`/`addRoot`；`DragDropService.ExecuteAfterDropAsync` 加 `DragDropChoice? choice = null`，悬停「打开解压窗口…」格走既有 `ExtractSettingsWindow.ShowWithPresetSelectionAsync`（以光标目标目录作初始目的地、不解压）；`MainWindow.Thumbnails.cs` 构造 zones、喂给 `SetContent`、松手取 `controller.HoveredChoice` 透传。
+- **渲染**：`OverlayLayout` 三档降级（常规 ≥480×360 / 紧凑 ≥320×240 / 极小）、条带长宽比 ≥1.75 横置否则右侧、常规档按最长一行紧致定宽并整体居中（行内左对齐保留缩进）、紧凑/极小档左上角左对齐固定 16 缩进；字号常规档按 min(w,h) 自适应 16~28，紧凑固定 12；`OverlayTextLayoutTests` 10 例钉住原型常量（120/12/900/6/2）。
+- **冲突判定**：`DragConflictPreview` 的 `ResolveTopLevels` / `ResolveTopLevelInfos` / `ResolveSecondLevelInfos` / `Compare` / `AreSameTopLevelSet` 为纯函数；默认格与其它格的顶层项集合相同标 `SameAsDefault`（不隐藏）；AlwaysWrap 第二层撞上时逐行显示子项并带 `⚠`；`DragZoneCatalog.BuildMinimal` 极小档只留「默认」+「打开解压窗口…」。
+- **i18n**：三语各 8 个新 key（`DragZone_Default` / `Flat` / `AlwaysWrap` / `OpenDialog` / `OpenDialogHint` / `SameAsDefault` + `DragOverlay_Checking` / `MoreItems`）。
+- **清理**：删除 0 调用者的 `Services/DragPreviewBitmapBuilder.cs`（136 行）及其唯一使用的 `Drag_FileCount`（三语各一处）；`docs/ARCHITECTURE.md` 文件树与 Services 列表改列 `DragConflictPreview`，覆层段改写为逐行/多投放区描述；`docs/PLAN.md` 进行中表与计划文档的「Task 7 未实施」及去留注记同步。
+- **测试**：`DragConflictPreviewTests`(18) / `OverlayZoneTests`(12) / `OverlayTextLayoutTests`(10) / `DragDropOverlayWiringTests`(6) 共 46 例；`-Task build -Target avalonia` 通过。
+
 **2026-12-15** — 版本号升级 v0.5.11（6 处同步）
 
 - **口径**：用户「先把版本更新到 v0.5.11吧」⇒ 只升版本号与台账，不进入 v0.5.11 阶段的功能开发；v0.5.10 视为已完成并收口（阶段标题 ✅ 2026-12-14）。
