@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拖拽覆盖层 · 文字可读性改善方案对比</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',Roboto,sans-serif;
+  background:#15152a; color:#eaeaea; padding:18px 20px 40px; font-size:13px;
+}
+h1 { font-size:18px; color:#6bd46b; margin-bottom:4px; }
+.subtitle { color:#9a9ab5; font-size:12.5px; line-height:1.6; margin-bottom:14px; }
+.cards { display:flex; flex-direction:column; gap:18px; }
+.card { background:#1c1c32; border:1px solid #3d3d5c; border-radius:8px; padding:12px 14px; width:700px; }
+.card-head { display:flex; align-items:baseline; gap:8px; margin-bottom:4px; }
+.card-head .tag { font-size:11px; font-weight:700; color:#15152a; background:#6bd46b; border-radius:4px; padding:1px 6px; }
+.card-head .name { font-size:14px; font-weight:700; color:#f0f0f5; }
+.card-desc { font-size:12px; color:#a8a8c0; line-height:1.6; margin-bottom:8px; min-height:38px; }
+.stage { position:relative; width:660px; height:370px; overflow:hidden; border-radius:4px;
+  box-shadow:0 4px 14px rgba(0,0,0,.5); user-select:none; }
+
+/* ── 目标窗口（底层的忙碌文件列表，用来复现“后面窗口文字和白字叠在一起”）── */
+.win { position:absolute; inset:0; display:flex; flex-direction:column;
+  background:#ffffff; color:#1f1f1f; font-size:12px; }
+.win[data-theme="dark"] { background:#1f1f2b; color:#d6d6e8; }
+.win-titlebar { height:26px; flex:0 0 26px; display:flex; align-items:center; gap:6px;
+  padding:0 10px; font-size:12px; background:#f0f0f0; color:#3a3a3a; border-bottom:1px solid #dcdcdc; }
+.win[data-theme="dark"] .win-titlebar { background:#2c2c42; color:#d6d6e8; border-bottom-color:#3d3d5c; }
+.win-addr { height:24px; flex:0 0 24px; display:flex; align-items:center; gap:6px;
+  padding:0 10px; font-size:11px; background:#fafafa; color:#5a5a5a; border-bottom:1px solid #e3e3e3; }
+.win[data-theme="dark"] .win-addr { background:#22222e; color:#93a0c0; border-bottom-color:#33334a; }
+.win-cols { display:grid; grid-template-columns:250px 150px 120px 80px; gap:0 10px;
+  padding:4px 12px; font-size:11px; font-weight:700; border-bottom:1px solid #e6e6e6; color:#444; }
+.win[data-theme="dark"] .win-cols { border-bottom-color:#33334a; color:#a8a8c0; }
+.win-body { flex:1; overflow:hidden; padding:2px 12px; }
+.win-row { display:grid; grid-template-columns:250px 150px 120px 80px; gap:0 10px;
+  height:22px; line-height:22px; font-size:12px; white-space:nowrap; color:#222; }
+.win[data-theme="dark"] .win-row { color:#c9c9da; }
+.win-row .dim { color:#666; }
+.win[data-theme="dark"] .win-row .dim { color:#8f8fa8; }
+.win-row:nth-child(even) { background:rgba(0,0,0,.03); }
+.win[data-theme="dark"] .win-row:nth-child(even) { background:rgba(255,255,255,.03); }
+
+/* ── 覆盖层 ── */
+.ov { position:absolute; inset:0; z-index:20; pointer-events:none; }
+.ov-frame { position:absolute; inset:0; z-index:60; border:6px solid #6bd46b; border-radius:2px; }
+.ov-tint { position:absolute; z-index:40; }
+.ov-plate { position:absolute; z-index:41; border-radius:8px; }
+.ov-cell { position:absolute; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  overflow:hidden; text-align:center; z-index:42; border-radius:6px; box-sizing:border-box; }
+.ov-sep { position:absolute; z-index:43; background:rgba(220,220,220,.85); }
+.ov-row { position:absolute; z-index:45; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  font-weight:700; text-shadow:1px 1px 0 #101010; box-sizing:border-box; }
+.ov-cell .cell-title { font-weight:700; white-space:nowrap; max-width:100%; padding:0 4px; }
+.ov-cell .cell-title.detail-on { font-size:13px; }
+.ov-cell .cell-detail { font-size:11px; white-space:nowrap; max-width:100%; padding:0 4px; }
+.ov-card { position:absolute; z-index:40; border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,.5); }
+.ov-pill { position:absolute; z-index:41; border-radius:12px; }
+</style>
+</head>
+<body>
+<h1>拖拽覆盖层 · 文字可读性改善方案对比</h1>
+<div class="subtitle">
+  所有卡片里，底层都是同一个「塞满文字的下载窗口」（这次故意铺得很密，用来复现白字与底层深色文字叠在一起看不清的问题）。
+  绿色 6px 边框、整窗蒙层、条带格子的位置与产品实现一致（660×370，常规档，悬停格为第 2 格「扁平解压」）。
+  切换主题看 <code>?theme=light</code>（默认）与 <code>?theme=dark</code>。
+</div>
+<div class="cards" id="cards"></div>
+
+<script>
+const STAGE_W = 660, STAGE_H = 370, BORDER = 6, STRIP = 64;
+const GREEN = [107, 212, 107];
+const DARK = [14, 17, 26];
+
+const FONT = 16, LH = 24, INDENT = Math.round(FONT * 0.8);
+const LINES = [
+  '解压到 D:\\Downloads',
+  '项目文档/',
+  '  readme.txt',
+  '  setup.exe（已存在）'
+];
+
+const WINDOW_FILES = [
+  ['项目文档', '2026-12-20 18:22', '文件夹', ''],
+  ['报告_2026-12-20_final.docx', '2026-12-20 11:05', 'DOCX 文档', '1,284 KB'],
+  ['readme.txt', '2026-12-19 09:41', '文本文档', '3 KB'],
+  ['config.json', '2026-12-18 22:10', 'JSON 文件', '2 KB'],
+  ['archive.zip', '2026-12-18 20:03', 'ZIP 文件', '52,418 KB'],
+  ['安装包_setup.exe', '2026-12-17 14:55', '应用程序', '8,112 KB'],
+  ['截图_2026-12-17_001.png', '2026-12-17 14:31', 'PNG 文件', '246 KB'],
+  ['会议纪要_12月第3周.md', '2026-12-16 10:08', 'Markdown', '12 KB'],
+  ['备份', '2026-12-15 23:44', '文件夹', ''],
+  ['数据表_v3_final_final.xlsx', '2026-12-15 16:20', 'Excel 工作表', '88 KB'],
+  ['demo_video_1080p.mp4', '2026-12-14 08:12', 'MP4 视频', '31,760 KB'],
+  ['license.txt', '2026-12-13 19:02', '文本文档', '1 KB'],
+  ['资料归档', '2026-12-12 09:30', '文件夹', ''],
+  ['海报设计_终稿.psd', '2026-12-11 17:48', 'PSD 文件', '41,200 KB']
+];
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// 复刻产品 OverlayLayout.Compute 的条带格子（局部坐标）
+function computeLayout(w, h, zoneCount, hasAction) {
+  const horizontal = h > 0 && (w / h) >= 1.75;
+  let strip = horizontal ? Math.max(64, Math.floor(h * 0.08)) : Math.max(150, Math.floor(w * 0.12));
+  strip = Math.min(strip, horizontal ? h : w);
+  const total = horizontal ? w : h;
+  const action = hasAction && zoneCount >= 2;
+  const actionCount = action ? 1 : 0;
+  const paramCount = Math.max(0, zoneCount - actionCount);
+  const lengths = new Array(zoneCount).fill(0);
+  const separator = action && paramCount > 0 ? 2 : 0;
+  const available = Math.max(0, total - separator);
+  const actionLength = action ? Math.floor(available / 3) : 0;
+  const paramArea = Math.max(0, available - actionLength);
+  if (paramCount > 0) {
+    if (paramCount === 1) lengths[0] = paramArea;
+    else {
+      const first = (paramCount === 2 && !action) ? Math.floor(paramArea / 2) : Math.floor(paramArea * 0.4);
+      lengths[0] = first;
+      const rest = Math.max(0, paramArea - first);
+      const restCount = paramCount - 1;
+      const each = restCount > 0 ? Math.floor(rest / restCount) : 0;
+      for (let i = 1; i < paramCount; i++) lengths[i] = each;
+      if (restCount > 0) lengths[paramCount - 1] += rest - each * restCount;
+    }
+  }
+  if (action) lengths[zoneCount - 1] = actionLength;
+  const rects = [];
+  let separatorRect = null, offset = 0;
+  for (let i = 0; i < zoneCount; i++) {
+    const x = offset, y = h - strip;
+    rects.push({ x, y, w: lengths[i], h: strip });
+    offset += lengths[i];
+    if (action && i === paramCount - 1) { separatorRect = { x: offset, y, w: separator, h: strip }; offset += separator; }
+  }
+  return { horizontal, stripThickness: strip, rects, separatorRect };
+}
+
+const LAYOUT = computeLayout(STAGE_W, STAGE_H, 4, true);
+const ZONES = [
+  { title: '保留完整路径', detail: 'D:\\Downloads', isAction: false },
+  { title: '扁平解压', detail: 'D:\\Downloads', isAction: false },
+  { title: '始终加根', detail: 'D:\\Downloads', isAction: false },
+  { title: '打开解压窗口…', detail: '', isAction: true }
+];
+const HOVERED = 1;
+
+let measureCanvas = null;
+function measure(text, fontPx) {
+  if (!measureCanvas) measureCanvas = document.createElement('canvas');
+  const ctx = measureCanvas.getContext('2d');
+  ctx.font = `700 ${fontPx}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+  return ctx.measureText(text).width;
+}
+
+function rgba(c, a) { return `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
+
+function windowHtml(theme) {
+  const rows = WINDOW_FILES.map(([name, date, type, size]) =>
+    `<div class="win-row"><span>📄 ${escapeHtml(name)}</span><span class="dim">${escapeHtml(date)}</span><span class="dim">${escapeHtml(type)}</span><span class="dim">${escapeHtml(size)}</span></div>`).join('');
+  return `<div class="win" data-theme="${theme}">
+    <div class="win-titlebar"><span>📁</span><span>下载 — 文件资源管理器</span></div>
+    <div class="win-addr">📁 D:\\Downloads</div>
+    <div class="win-cols"><span>名称</span><span>修改日期</span><span>类型</span><span>大小</span></div>
+    <div class="win-body">${rows}</div>
+  </div>`;
+}
+
+// 主区域文字块的紧致定位（normal 档：按最长一行定宽 + 整块居中）
+function mainBlockGeometry(px, py, pw, ph, strip) {
+  const mainLeft = BORDER, mainRight = pw - BORDER;
+  const mainTop = BORDER + 4, mainBottom = ph - strip;
+  const mainW = Math.max(0, mainRight - mainLeft);
+  const mainH = Math.max(0, mainBottom - mainTop);
+  const maxRows = Math.max(1, Math.floor((mainH - 8) / LH));
+  const shown = LINES.slice(0, maxRows);
+  const maxAllowedW = Math.max(120, Math.min(mainW - 24, 900));
+  let naturalW = 0;
+  shown.forEach(t => { naturalW = Math.max(naturalW, measure(t.replace(/^ +/, ''), FONT) + 6 + 2); });
+  const colW = Math.max(120, Math.min(Math.ceil(naturalW), maxAllowedW));
+  const colX = mainLeft + Math.round((mainW - colW) / 2);
+  const blockH = shown.length * LH;
+  const blockTop = mainTop + Math.max(0, Math.floor((mainH - blockH) / 2));
+  return { shown, colX: px + colX, colW, blockTop: py + blockTop, blockH, mainLeft: px + mainLeft, mainRight: px + mainRight, mainTop: py + mainTop, mainBottom: py + mainBottom };
+}
+
+function rowsHtml(mb) {
+  return mb.shown.map((text, i) => {
+    const trimmed = text.replace(/^ +/, '');
+    const indent = (text.length - trimmed.length) * (INDENT / 2);
+    return `<div class="ov-row" style="left:${mb.colX}px;top:${mb.blockTop + i * LH}px;width:${mb.colW}px;height:${LH}px;line-height:${LH}px;font-size:${FONT}px;padding-left:${indent}px;padding-right:6px;">${escapeHtml(text)}</div>`;
+  }).join('');
+}
+
+function stageHtml(opt, theme) {
+  let html = windowHtml(theme);
+  // 覆盖层基础
+  html += `<div class="ov">`;
+  html += `<div class="ov-frame"></div>`;
+
+  const px = 0, py = 0, pw = STAGE_W, ph = STAGE_H, strip = LAYOUT.stripThickness;
+
+  // ── 整窗蒙层 ──
+  if (opt.tint === 'green') {
+    html += `<div class="ov-tint" style="left:${BORDER}px;top:${BORDER}px;width:${pw - BORDER * 2}px;height:${ph - BORDER * 2}px;background:${rgba(GREEN, opt.tintAlpha)};"></div>`;
+  } else if (opt.tint === 'dark') {
+    html += `<div class="ov-tint" style="left:${BORDER}px;top:${BORDER}px;width:${pw - BORDER * 2}px;height:${ph - BORDER * 2}px;background:${rgba(DARK, opt.tintAlpha)};"></div>`;
+  }
+
+  // ── 选项 D：整块悬浮深色卡片（居中，紧致）──
+  if (opt.card) {
+    const cw = 572, ch = 306, cx = Math.round((pw - cw) / 2), cy = Math.round((ph - ch) / 2);
+    html += `<div class="ov-card" style="left:${cx}px;top:${cy}px;width:${cw}px;height:${ch}px;background:${rgba(DARK, 0.92)};border:1px solid rgba(255,255,255,.16);"></div>`;
+    const inner = computeLayout(cw, ch, 4, true);
+    const innerPx = cx + 8, innerPy = cy + 8, innerW = cw - 16, innerH = ch - 16;
+    // 卡片内条带
+    const cardStrip = inner.stripThickness;
+    const cardMainH = innerH - cardStrip;
+    // 主区域：只画路径行 + 树行，居中于卡片上半部分
+    const cardLines = ['解压到 D:\\Downloads', '项目文档/', '  readme.txt', '  setup.exe（已存在）'];
+    let naturalW = 0;
+    cardLines.forEach(t => { naturalW = Math.max(naturalW, measure(t.replace(/^ +/, ''), FONT) + 12); });
+    const colW = Math.min(Math.ceil(naturalW), innerW - 24);
+    const colX = innerPx + Math.round((innerW - colW) / 2);
+    const blockH = cardLines.length * LH;
+    const blockTop = innerPy + Math.max(0, Math.floor((cardMainH - blockH) / 2));
+    cardLines.forEach((text, i) => {
+      const trimmed = text.replace(/^ +/, '');
+      const indent = (text.length - trimmed.length) * (INDENT / 2);
+      html += `<div class="ov-row" style="left:${colX}px;top:${blockTop + i * LH}px;width:${colW}px;height:${LH}px;line-height:${LH}px;font-size:${FONT}px;padding-left:${indent}px;padding-right:6px;">${escapeHtml(text)}</div>`;
+    });
+    // 卡片内格子
+    for (let i = 0; i < ZONES.length && i < inner.rects.length; i++) {
+      const z = ZONES[i], r = inner.rects[i];
+      const hovered = i === HOVERED;
+      const x = innerPx + r.x, y = innerPy + r.y, w = r.w, h = r.h;
+      const style = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;` +
+        (hovered
+          ? `background:rgba(235,235,235,.92);`
+          : `background:rgba(14,17,26,.70);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28);`) +
+        `border-left:2px solid rgba(14,17,26,.9);border-right:2px solid rgba(14,17,26,.9);`;
+      const titleColor = hovered ? '#101010' : '#ffffff';
+      const detailColor = hovered ? '#303030' : '#c8c8c8';
+      let cell = `<div class="ov-cell" style="${style}">
+        <div class="cell-title" style="font-size:13px;color:${titleColor};">${escapeHtml(z.title)}</div>`;
+      if (!z.isAction && z.detail && h >= 36) {
+        cell += `<div class="cell-detail" style="color:${detailColor};">${escapeHtml(z.detail)}</div>`;
+      }
+      cell += '</div>';
+      html += cell;
+    }
+    html += `</div>`;
+    return html;
+  }
+
+  // ── 主区域文字块 ──
+  const mb = mainBlockGeometry(px, py, pw, ph, strip);
+  if (opt.plates) {
+    const padX = 10, padY = 8;
+    const bx1 = Math.max(BORDER, mb.colX - padX);
+    const by1 = Math.max(BORDER, mb.blockTop - padY);
+    const bx2 = Math.min(pw - BORDER, mb.colX + mb.colW + padX);
+    const by2 = Math.min(ph - BORDER, mb.blockTop + mb.blockH + padY);
+    html += `<div class="ov-plate" style="left:${bx1}px;top:${by1}px;width:${bx2 - bx1}px;height:${by2 - by1}px;background:rgba(14,17,26,.82);box-shadow:0 0 0 1px rgba(255,255,255,.14) inset;"></div>`;
+  }
+  html += rowsHtml(mb);
+
+  // ── 分隔线 ──
+  if (LAYOUT.separatorRect) {
+    const s = LAYOUT.separatorRect;
+    html += `<div class="ov-sep" style="left:${px + s.x}px;top:${py + s.y}px;width:${s.w}px;height:${s.h}px;opacity:${opt.plates ? 0.55 : 0.78};"></div>`;
+  }
+
+  // ── 条带格子 ──
+  for (let i = 0; i < ZONES.length && i < LAYOUT.rects.length; i++) {
+    const z = ZONES[i], r = LAYOUT.rects[i];
+    const hovered = i === HOVERED;
+    const x = px + r.x, y = py + r.y, w = r.w, h = r.h;
+    let style;
+    if (hovered) {
+      style = `background:rgba(235,235,235,.92);`;
+    } else if (opt.plates) {
+      style = `background:rgba(14,17,26,.62);box-shadow:inset 0 0 0 1px rgba(255,255,255,.30);`;
+    } else {
+      style = `background:rgba(107,212,107,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.20);`;
+    }
+    const titleColor = hovered ? '#101010' : '#ffffff';
+    const detailColor = hovered ? '#303030' : (opt.plates ? '#d2d2d2' : '#c8c8c8');
+    let cell = `<div class="ov-cell" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${style}">
+      <div class="cell-title" style="font-size:13px;color:${titleColor};">${escapeHtml(z.title)}</div>`;
+    if (!z.isAction && z.detail && h >= 36) {
+      cell += `<div class="cell-detail" style="color:${detailColor};">${escapeHtml(z.detail)}</div>`;
+    }
+    cell += '</div>';
+    html += cell;
+  }
+  html += `</div>`;
+  return html;
+}
+
+const OPTIONS = [
+  {
+    id: 'A', name: 'A · 现状：整窗 16% 绿蒙层，文字直接叠在窗口上',
+    desc: '问题复现：底层窗口文字透过蒙层和白字叠在一起，白底窗口上白字对比度几乎只有 1.1:1。',
+    tint: 'green', tintAlpha: 0.16, plates: false
+  },
+  {
+    id: 'B', name: 'B · 文字/格子加半透明深色底板（整窗蒙层 12%）',
+    desc: '主区域文字块一块圆角深色底板 rgba(14,17,26,.82)；非悬停格各带独立底板 rgba(14,17,26,.62) + 细描边；悬停格保持反白；整窗绿纱保留。',
+    tint: 'green', tintAlpha: 0.12, plates: true
+  },
+  {
+    id: 'B2', name: 'B2 · 底板方案变体：整窗蒙层保留 16%（与现状同强度）',
+    desc: '与 B 相同，只是整窗绿纱不改，方便对比“只加底板”本身的效果；白底上对比度同样足够。',
+    tint: 'green', tintAlpha: 0.16, plates: true
+  },
+  {
+    id: 'C', name: 'C · 整体加深蒙层（约 72% 深色 + 绿框）',
+    desc: '一行常量改动最省事；但 50% 时白底白字对比度仍只有约 2.9:1，压到 70% 才能看清，整窗几乎全黑、失去轻纱透视感。',
+    tint: 'dark', tintAlpha: 0.72, plates: false
+  },
+  {
+    id: 'D', name: 'D · 整块悬浮深色卡片（约 0.92 不透明，紧致居中）',
+    desc: '主区域+条带收进一块圆角深色卡片（572×306），文字最干净、像独立小面板；但遮住目标窗口最多，与整窗覆盖的融合感下降，且与现有“投放区占满空矩形”的几何不一致。',
+    tint: 'green', tintAlpha: 0.08, plates: false, card: true
+  }
+];
+
+function render() {
+  const params = new URLSearchParams(location.search);
+  const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+  const only = (params.get('only') || '').toUpperCase();
+  const list = only ? OPTIONS.filter(o => o.id === only) : OPTIONS;
+  const root = document.getElementById('cards');
+  root.innerHTML = list.map(o => `
+    <div class="card">
+      <div class="card-head"><span class="tag">${o.id}</span><span class="name">${escapeHtml(o.name)}</span></div>
+      <div class="card-desc">${escapeHtml(o.desc)}</div>
+      <div class="stage">${stageHtml(o, theme)}</div>
+    </div>`).join('');
+}
+
+render();
+</script>
+</body>
+</html>

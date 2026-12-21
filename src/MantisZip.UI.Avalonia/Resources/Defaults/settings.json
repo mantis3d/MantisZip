@@ -151,6 +151,7 @@
   "AutoCloseDelaySeconds": 5,
   "ProgressPinByDefault": false,
   "EnableDragExtract": true,
+  "DragOverlayStyle": "plates",
   "DoubleClickAction": "open",
   "DoubleClickOpenThreshold": 10485760,
   "DeleteArchiveAfterExtract": false,

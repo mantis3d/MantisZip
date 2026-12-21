@@ -1,4 +1,7 @@
 ﻿{
+  "Settings_Extract_DragOverlayStyle": "Drag overlay style",
+  "Settings_Extract_DragOverlayStyle_Plates": "Translucent panel (recommended)",
+  "Settings_Extract_DragOverlayStyle_Dark": "Darker tint",
   "DragOverlay_OccludedBy": "⚠ {0} is here · moving the mouse over it switches target",
   "DragOverlay_BareHintFull": "Release to extract here (default settings)",
   "DragOverlay_BareHintShort": "Release to extract",

@@ -1,4 +1,7 @@
 ﻿{
+  "Settings_Extract_DragOverlayStyle": "拖曳覆蓋層樣式",
+  "Settings_Extract_DragOverlayStyle_Plates": "半透明底板（推薦）",
+  "Settings_Extract_DragOverlayStyle_Dark": "加深遮罩",
   "DragOverlay_OccludedBy": "⚠ {0} 在此 · 滑鼠移入會切到它",
   "DragOverlay_BareHintFull": "鬆開解壓到此資料夾（預設參數）",
   "DragOverlay_BareHintShort": "鬆開解壓",

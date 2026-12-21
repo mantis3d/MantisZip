@@ -457,6 +457,9 @@ public partial class MainWindow
         using var controller = new OverlayController(overlayHwnd, mainHwnd);
         var dragSettings = AppSettings.Load();
         var currentFolder = vm.CurrentFolder ?? "";
+        var overlayVisualStyle = string.Equals(dragSettings.DragOverlayStyle, OverlayController.OverlayStyleDark, System.StringComparison.Ordinal)
+            ? OverlayController.OverlayStyleDark
+            : OverlayController.OverlayStylePlates;
         var overlayZones = DragZoneCatalog.Build(
             dragSettings.ExtractPreserveFullPath,
             dragSettings.ExtractRootMode,
@@ -469,7 +472,8 @@ public partial class MainWindow
             currentFolder,
             archivePath,
             dragSettings.ExtractPreserveFullPath,
-            dragSettings.ExtractRootMode);
+            dragSettings.ExtractRootMode,
+            overlayVisualStyle);
         controller.Start();
 
         // 拖拽光标：按 overlay 状态加载不同 .cur，源文件位于项目 Resources\Cursors\，

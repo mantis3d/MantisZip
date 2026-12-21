@@ -301,6 +301,9 @@ public partial class SettingsWindowViewModel : ObservableObject
     private bool _enableDragExtract;
 
     [ObservableProperty]
+    private string _dragOverlayStyle = "plates";
+
+    [ObservableProperty]
     private bool _extractPreserveFullPath;
 
     [ObservableProperty]
@@ -867,6 +870,10 @@ public partial class SettingsWindowViewModel : ObservableObject
     [ObservableProperty] private Option? _selectedCompressFileConflictActionOption;
 
     public System.Collections.ObjectModel.ObservableCollection<Option> DoubleClickActionOptions { get; } = new();
+
+    // 拖拽覆盖层样式（plates = 半透明底板 / dark = 加深蒙层）
+    public System.Collections.ObjectModel.ObservableCollection<Option> DragOverlayStyleOptions { get; } = new();
+    [ObservableProperty] private Option? _selectedDragOverlayStyleOption;
     [ObservableProperty] private Option? _selectedDoubleClickActionOption;
 
     public System.Collections.ObjectModel.ObservableCollection<Option> TextFontFamilyOptions { get; } = new();
@@ -1322,6 +1329,9 @@ public partial class SettingsWindowViewModel : ObservableObject
     public string ExtractConflictActionText => LocalizationManager.T("Settings_Extract_ConflictAction");
     public string ExtractOpenFolderAfterText => LocalizationManager.T("Settings_Extract_OpenFolderAfter");
     public string ExtractEnableDragText => LocalizationManager.T("Settings_Extract_EnableDragExtract");
+    public string ExtractDragOverlayStyleText => LocalizationManager.T("Settings_Extract_DragOverlayStyle");
+    public string DragOverlayStylePlatesText => LocalizationManager.T("Settings_Extract_DragOverlayStyle_Plates");
+    public string DragOverlayStyleDarkText => LocalizationManager.T("Settings_Extract_DragOverlayStyle_Dark");
     public string ExtractPreserveFullPathText => LocalizationManager.T("Settings_Extract_PreserveFullPath");
     public string CompressRootModeText => LocalizationManager.T("Settings_Compress_RootMode");
     public string CompressRootNameText => LocalizationManager.T("Settings_Compress_RootName");
@@ -1623,6 +1633,7 @@ public partial class SettingsWindowViewModel : ObservableObject
         _fileConflictAction = _settings.FileConflictAction;
         _openFolderAfterExtract = _settings.OpenFolderAfterExtract;
         _enableDragExtract = _settings.EnableDragExtract;
+        _dragOverlayStyle = _settings.DragOverlayStyle;
         _extractPreserveFullPath = _settings.ExtractPreserveFullPath;
         _deleteArchiveAfterExtract = _settings.DeleteArchiveAfterExtract;
         _doubleClickAction = _settings.DoubleClickAction;
@@ -1836,6 +1847,10 @@ public partial class SettingsWindowViewModel : ObservableObject
         DoubleClickActionOptions.Add(new Option(DoubleClickActionSmartExtractText, "smart-extract"));
         DoubleClickActionOptions.Add(new Option(DoubleClickActionExtractToText, "extract-dialog"));
 
+        DragOverlayStyleOptions.Clear();
+        DragOverlayStyleOptions.Add(new Option(DragOverlayStylePlatesText, "plates"));
+        DragOverlayStyleOptions.Add(new Option(DragOverlayStyleDarkText, "dark"));
+
         // 字体列表（文本预览 + 全局界面共用同一份系统字体枚举）
         PopulateFontOptions();
 
@@ -1989,6 +2004,8 @@ public partial class SettingsWindowViewModel : ObservableObject
                                              ?? SmartExtractRootModeOptions.FirstOrDefault();
 
         SelectedDoubleClickActionOption = DoubleClickActionOptions.FirstOrDefault(o => o.Value == DoubleClickAction);
+        SelectedDragOverlayStyleOption = DragOverlayStyleOptions.FirstOrDefault(o => o.Value == DragOverlayStyle)
+                                         ?? DragOverlayStyleOptions.FirstOrDefault();
 
         SelectedTextFontFamilyOption = TextFontFamilyOptions.FirstOrDefault(o => o.Value == TextPreviewFontFamily)
                                        ?? TextFontFamilyOptions.FirstOrDefault();
@@ -2155,6 +2172,9 @@ public partial class SettingsWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ExtractConflictActionText));
         OnPropertyChanged(nameof(ExtractOpenFolderAfterText));
         OnPropertyChanged(nameof(ExtractEnableDragText));
+        OnPropertyChanged(nameof(ExtractDragOverlayStyleText));
+        OnPropertyChanged(nameof(DragOverlayStylePlatesText));
+        OnPropertyChanged(nameof(DragOverlayStyleDarkText));
         OnPropertyChanged(nameof(ExtractPreserveFullPathText));
         OnPropertyChanged(nameof(CompressRootModeText));
         OnPropertyChanged(nameof(CompressRootNameText));
@@ -2421,6 +2441,7 @@ public partial class SettingsWindowViewModel : ObservableObject
         _settings.FileConflictAction = SelectedFileConflictActionOption?.Value ?? FileConflictAction;
         _settings.OpenFolderAfterExtract = OpenFolderAfterExtract;
         _settings.EnableDragExtract = EnableDragExtract;
+        _settings.DragOverlayStyle = SelectedDragOverlayStyleOption?.Value ?? DragOverlayStyle;
         _settings.ExtractPreserveFullPath = ExtractPreserveFullPath;
         _settings.DeleteArchiveAfterExtract = DeleteArchiveAfterExtract;
         _settings.DoubleClickAction = SelectedDoubleClickActionOption?.Value ?? DoubleClickAction;

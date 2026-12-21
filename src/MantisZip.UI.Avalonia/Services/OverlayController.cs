@@ -48,6 +48,12 @@ internal class OverlayController : IDisposable
     private string _archivePath = "";
     private bool _defaultPreserveFullPath;
     private RootDirectoryMode _defaultRootMode;
+    private string _overlayStyle = OverlayStylePlates;
+
+    /// <summary>覆盖层样式值：半透明深色底板（默认，B2）。</summary>
+    public const string OverlayStylePlates = "plates";
+    /// <summary>覆盖层样式值：整体加深蒙层（C）。</summary>
+    public const string OverlayStyleDark = "dark";
 
     // 当前悬停格
     private int _hoveredZoneIndex = -1;
@@ -78,7 +84,8 @@ internal class OverlayController : IDisposable
         OverlayPlacementResult Placement,
         int PanelX,
         int PanelY,
-        string? BareHint);
+        string? BareHint,
+        string OverlayStyle);
 
     private readonly record struct TextRegion(int X, int Y, int Width, int Height);
 
@@ -115,7 +122,8 @@ internal class OverlayController : IDisposable
         string currentFolder,
         string archivePath,
         bool defaultPreserveFullPath,
-        RootDirectoryMode defaultRootMode)
+        RootDirectoryMode defaultRootMode,
+        string overlayStyle = OverlayStylePlates)
     {
         lock (_stateLock)
         {
@@ -125,6 +133,7 @@ internal class OverlayController : IDisposable
             _archivePath = archivePath ?? "";
             _defaultPreserveFullPath = defaultPreserveFullPath;
             _defaultRootMode = defaultRootMode;
+            _overlayStyle = string.IsNullOrWhiteSpace(overlayStyle) ? OverlayStylePlates : overlayStyle;
             _hoveredChoice = null;
             _hoveredZoneIndex = -1;
             _lockByWindow.Clear();
@@ -372,6 +381,7 @@ internal class OverlayController : IDisposable
         string archivePath;
         bool defaultPreserve;
         RootDirectoryMode defaultRoot;
+        string overlayStyle;
         lock (_stateLock)
         {
             zones = _zones;
@@ -380,6 +390,7 @@ internal class OverlayController : IDisposable
             archivePath = _archivePath;
             defaultPreserve = _defaultPreserveFullPath;
             defaultRoot = _defaultRootMode;
+            overlayStyle = _overlayStyle;
         }
 
         bool targetValid = status == DropTargetDetector.DropTargetStatus.Success
@@ -494,7 +505,7 @@ internal class OverlayController : IDisposable
             expanded, currentFolder, archivePath);
 
         var bareHint = tier == OverlayTier.Bare ? GetBareHint(pw, ph) : null;
-        var model = new PaintModel(layout, mainLines, cells, hovered, placement, panelX, panelY, bareHint);
+        var model = new PaintModel(layout, mainLines, cells, hovered, placement, panelX, panelY, bareHint, overlayStyle);
         OverlayRender(_hwnd, color, rect.Left, rect.Top, w, h, model);
     }
 
@@ -829,10 +840,28 @@ internal class OverlayController : IDisposable
             byte bgR = (byte)colorBgr;
 
             const int borderThickness = FrameThickness;
+            bool darkStyle = string.Equals(model.OverlayStyle, OverlayStyleDark, StringComparison.Ordinal);
+            byte fillB, fillG, fillR, fillA;
+            if (darkStyle)
+            {
+                // 加深蒙层（方案 C）：暗底 rgba(14,17,26,.72)，整窗几乎全黑、压住底层文字
+                fillB = 26;
+                fillG = 17;
+                fillR = 14;
+                fillA = 184;
+            }
+            else
+            {
+                // 半透明底板（方案 B2）：整窗保留 16% 绿色蒙层，文字/格子另加深色底板
+                fillB = bgB;
+                fillG = bgG;
+                fillR = bgR;
+                fillA = FrameFillAlpha;
+            }
             int stride = w * 4;
             byte[] pixels = new byte[stride * h];
 
-            // 整窗：固定 16% 绿色蒙层（方案 D 无呼吸动画）+ 不透明 6px 边框围住整个目标窗口
+            // 整窗蒙层（按样式取色/透明度）+ 不透明 6px 绿色边框围住整个目标窗口
             for (int y = 0; y < h; y++)
             {
                 bool isBorderY = y < borderThickness || y >= h - borderThickness;
@@ -849,10 +878,10 @@ internal class OverlayController : IDisposable
                     }
                     else
                     {
-                        pixels[idx + 0] = (byte)(bgB * FrameFillAlpha / 255);
-                        pixels[idx + 1] = (byte)(bgG * FrameFillAlpha / 255);
-                        pixels[idx + 2] = (byte)(bgR * FrameFillAlpha / 255);
-                        pixels[idx + 3] = FrameFillAlpha;
+                        pixels[idx + 0] = (byte)(fillB * fillA / 255);
+                        pixels[idx + 1] = (byte)(fillG * fillA / 255);
+                        pixels[idx + 2] = (byte)(fillR * fillA / 255);
+                        pixels[idx + 3] = fillA;
                     }
                 }
             }
@@ -928,17 +957,26 @@ internal class OverlayController : IDisposable
                 }
                 else
                 {
-                    // inset 1px rgba(255,255,255,.20) + rgba(107,212,107,.06) 提亮
-                    BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 107, 212, 107, 15, 6);
+                    if (darkStyle)
+                    {
+                        // 加深蒙层样式：格子保持极轻绿色提亮（透明底，仅描边强化）
+                        BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 107, 212, 107, 15, 6);
+                    }
+                    else
+                    {
+                        // 半透明深色底板（B2）：rgba(14,17,26,.62) + inset 1px rgba(255,255,255,.30)
+                        BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 26, 17, 14, 158, 6);
+                    }
                 }
-                BlendRoundedRectBorder(pixels, w, h, stride, x1, y1, x2, y2, 255, 255, 255, 51, 6, 1);
+                BlendRoundedRectBorder(pixels, w, h, stride, x1, y1, x2, y2, 255, 255, 255,
+                    darkStyle ? 51 : 77, 6, 1);
             }
 
             if (layout.SeparatorRect is { } sep)
                 BlendRect(pixels, w, h, stride,
                     panelX + sep.X, panelY + sep.Y,
                     panelX + sep.X + sep.Width, panelY + sep.Y + sep.Height,
-                    200, 200, 200, 199);
+                    200, 200, 200, darkStyle ? 199 : 140);
 
             // ── 主区域行布局（投放区局部坐标；常规档按最长一行紧致定宽 + 整块居中） ──
             const int textBorder = 8;
@@ -962,7 +1000,24 @@ internal class OverlayController : IDisposable
                 }));
             }
 
-            // 冲突行底：半透明红，宽度与内容块一致
+            // 主区域文字块深色底板（仅 B2 半透明底板样式）
+            if (!darkStyle && lineLayouts.Count > 0)
+            {
+                int platePadX = 10;
+                int platePadY = 8;
+                int px1 = Math.Max(panelX + mainLeft, panelX + textLayout.BlockLeft - platePadX);
+                int px2 = Math.Min(panelX + mainRight, panelX + textLayout.BlockRight + platePadX);
+                int py1 = Math.Max(panelY + mainTop, lineLayouts[0].Rect.Top - platePadY);
+                int py2 = Math.Min(panelY + mainBottom, lineLayouts[^1].Rect.Bottom + platePadY);
+                if (px2 > px1 && py2 > py1)
+                {
+                    // rgba(14,17,26,.82) + inset 1px rgba(255,255,255,.14)
+                    BlendRoundedRect(pixels, w, h, stride, px1, py1, px2, py2, 26, 17, 14, 209, 8);
+                    BlendRoundedRectBorder(pixels, w, h, stride, px1, py1, px2, py2, 255, 255, 255, 36, 8, 1);
+                }
+            }
+
+            // 冲突行底：半透明红，宽度与内容块一致（画在底板之上，避免被底板盖住）
             foreach (var (line, r) in lineLayouts)
             {
                 if (!line.IsWarning) continue;

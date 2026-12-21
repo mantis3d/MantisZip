@@ -279,6 +279,8 @@ public class AppSettings
 
     // ===== 交互 =====
     public bool EnableDragExtract { get; set; } = true;
+    /// <summary>拖拽覆盖层样式：plates（半透明深色底板，默认）/ dark（整体加深蒙层）</summary>
+    public string DragOverlayStyle { get; set; } = "plates";
     /// <summary>双击压缩包时的行为：open / extract-here / smart-extract / extract-dialog</summary>
     public string DoubleClickAction { get; set; } = "open";
     /// <summary>双击打开阈值（字节），超过此大小弹出确认框。0 = 禁用双击打开。</summary>

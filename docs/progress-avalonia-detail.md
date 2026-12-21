@@ -5,6 +5,14 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-21（晚）** — 拖拽覆盖层样式设置项（半透明底板 / 加深蒙层）
+
+- **背景**：方案 D 的覆盖层在浅色底色上文字对比度不足；用户在原型对比后选定两种可视样式做成设置项二选一，默认「半透明底板（推荐）」（B2），可选「加深蒙层」（C）。
+- **设置项**：`AppSettings.DragOverlayStyle`（默认 `"plates"`，值 `plates` / `dark`；出厂快照 `Resources/Defaults/settings.json` 同步），设置窗「解压 → 通用」选项卡片「开启拖拽解压」下方新增「拖拽覆盖层样式」下拉框（`DragOverlayStyleOptions` / `SelectedDragOverlayStyleOption`，读取时未知值回退首项，保存写回设置）；三语 3 个新 key（`Settings_Extract_DragOverlayStyle` / `_Plates` / `_Dark`）。
+- **渲染**：`OverlayController.SetContent` 新增 `overlayStyle` 形参并传入 `PaintModel`；`dark` 样式整窗暗底蒙层 `rgba(14,17,26,.72)`，非悬停格保持轻提亮、分隔线 alpha 199；`plates` 样式整窗保留 16% 绿色蒙层，非悬停格与主文字块加圆角深色底板（`.62` / `.82`）、分隔线 alpha 140。主文字底板画在冲突行底之前，避免盖住红色冲突行。
+- **接线**：`MainWindow.Thumbnails.cs` 拖拽开始时读 `dragSettings.DragOverlayStyle` 并经 `overlayVisualStyle` 传给 `controller.SetContent`。
+- **测试**：🆕 `tests/MantisZip.UI.Avalonia.Tests/DragOverlayStyleSettingsTests.cs` 6 例（默认值 / 出厂快照 / 设置窗读取 / 保存 / 未知值回退 / 拖拽入口透传）。`-Task i18n` 1602 key 三语一致、`-Task guards` 14 项全过、`-Task build -Target avalonia` 0 警告、覆盖层相关 ui-tests 通过。
+
 **2026-12-21** — 拖拽覆盖层「稳定定位 + 遮挡避让」（方案 D，Task 7.8）
 
 - **背景**：拖拽经过的目标窗口常被其他窗口部分遮挡，固定几何会让投放区/条带落在遮挡窗口下；每次经过都重算又会令投放区跳动。用户 2026-12-21 确认原型（`docs/prototypes/drag-overlay-occlusion-avoid.html`）「就是这个。做吧」。

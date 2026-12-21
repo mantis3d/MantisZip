@@ -693,6 +693,20 @@
                           IsChecked="{Binding OpenFolderAfterExtract}" />
                 <CheckBox Content="{Binding ExtractEnableDragText}"
                           IsChecked="{Binding EnableDragExtract}" />
+                <!-- 拖拽覆盖层样式（二选一）：半透明底板（默认） / 加深蒙层 -->
+                <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpacingXs}">
+                  <TextBlock Text="{Binding ExtractDragOverlayStyleText}"
+                             VerticalAlignment="Center" />
+                  <ComboBox ItemsSource="{Binding DragOverlayStyleOptions}"
+                            SelectedItem="{Binding SelectedDragOverlayStyleOption}"
+                            Width="240" HorizontalAlignment="Left">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding Display}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
                 <CheckBox Content="{Binding ExtractPreserveFullPathText}"
                           IsChecked="{Binding ExtractPreserveFullPath}" />
                 <CheckBox Content="{Binding ExtractDeleteAfterExtractText}"

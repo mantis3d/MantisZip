@@ -8,6 +8,11 @@ MantisZip-0.5.11-Setup-WebSetup.exe requires internet during installation. Manti
 
 ### 更新内容 / Changelog
 
+**新增 / Features**
+
+- **拖拽覆盖层样式可选** — 在「设置 → 解压 → 通用」的选项卡片里可在「半透明底板」与「加深蒙层」之间切换拖拽覆盖层的样式，默认半透明底板，下次拖拽即按新样式显示。
+- **Selectable drag overlay style** — In Settings → Extract → General you can switch the drag overlay between "semi-transparent plates" and "deepened mask"; the default is semi-transparent plates and the next drag uses the new style.
+
 ## v0.5.10
 
 ### 文件说明 / File Description
