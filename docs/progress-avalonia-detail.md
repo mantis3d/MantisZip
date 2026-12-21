@@ -5,6 +5,16 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-21** — 拖拽覆盖层「稳定定位 + 遮挡避让」（方案 D，Task 7.8）
+
+- **背景**：拖拽经过的目标窗口常被其他窗口部分遮挡，固定几何会让投放区/条带落在遮挡窗口下；每次经过都重算又会令投放区跳动。用户 2026-12-21 确认原型（`docs/prototypes/drag-overlay-occlusion-avoid.html`）「就是这个。做吧」。
+- **稳定定位**：`OverlayController._lockByWindow` 为每个目标窗口记住上次投放区；`OverlayOcclusion.Compute` 在锁定矩形仍是空矩形候选时沿用，被新遮挡或窗口变化才重选。
+- **遮挡避让**：`OverlayRect` / `OverlayOccluder` / `OverlayBlock` / `OverlayPlacementResult` / `OverlayOcclusion`（`Compute` / `Intersect` / `MaximalEmptyRects` / `ChooseStable`）加进 `Services/DragConflictPreview.cs`；坐标压缩 + `blocked` 网格 + `colPrefix` 区间和求最大空矩形集合，`CompareCandidate` 按「档位 > 面积 > Y > X」排序；本轮新增 `Bare` 档阈值（≥160×80 极小、否则 Bare）。
+- **渲染（方案 D 视觉）**：整窗 6px 同色边框 + `FrameFillAlpha=41`（约 16%）同色蒙层，不再呼吸；遮挡块半透明压暗 + 1px 灰边 + 标签（`DragOverlay_OccludedBy`）；投放区不铺单独底色/边框，格子改为 1px 白 20% 描边 + 轻提亮，悬停仍反白；Bare 档 `BareHint` 13px 粗体居中（≥170×20 全提示、≥72×18 短提示）。`OverlayController.CollectOccluders` 沿 `GetWindow(GW_HWNDPREV)` 枚举可见/非最小化/非 DWM cloak 窗口并裁剪到目标窗口。
+- **i18n**：三语各 3 个新 key（`DragOverlay_OccludedBy` / `DragOverlay_BareHintFull` / `DragOverlay_BareHintShort`）。
+- **测试**：🆕 `tests/MantisZip.UI.Avalonia.Tests/OverlayOcclusionTests.cs` 20 例（无遮挡/目标外/相切、左/右/上/下遮挡裁剪、档位优先于面积、面积/y/x 稳定排序、锁定沿用与失效重选、最大空矩形不变量与全遮挡、Bare 阈值/布局降级）；测试期间顺手修掉三份 `strings.*.json` 头部重复 BOM（`EF BB BF EF BB BF`）。
+- **文档**：`docs/ARCHITECTURE.md`（Services 列表与步骤 2 覆层段）、`docs/PLAN.md`（进行中表与排期表）、`docs/PROGRESS.md`、本文件、计划文档 Task 7.8 与 Task 8 的 8.6 手工验收表同步。
+
 **2026-12-17** — 拖拽直接解压视觉层收尾（v0.5.11 第 1 项，Task 7.1–7.7）
 
 - **主从式多投放区**：覆盖层 = 主区域（目标目录 + 预览树）+ 参数条带（硬编码「保留完整路径 / 扁平解压 / 始终加根 / 打开解压窗口…」，`currentFolder` 为空时去掉扁平格）；悬停某格时主区域按该格参数重算并重绘，全部在拖拽启动前算好，拖拽中只做 GDI 绘制与内存查表。

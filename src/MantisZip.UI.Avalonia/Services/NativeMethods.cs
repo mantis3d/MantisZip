@@ -51,6 +51,15 @@ internal static class NativeMethods
     public static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
 
     [DllImport("user32.dll")]
+    public static extern nint GetWindow(nint hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(nint hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(nint hWnd);
+
+    [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int nIndex);
 
     // ── NativeSplash（startup-native-splash 计划）──
@@ -260,6 +269,9 @@ internal static class NativeMethods
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(nint hwnd, uint dwAttribute, out RECT pvAttribute, uint cbAttribute);
 
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    public static extern int DwmGetWindowAttributeInt(nint hwnd, uint dwAttribute, out int pvAttribute, uint cbAttribute);
+
     // ── kernel32.dll ──
 
     [DllImport("kernel32.dll")]
@@ -321,6 +333,8 @@ internal static class NativeMethods
     public const int SW_SHOW = 5;
     public const int SW_HIDE = 0;
     public const uint DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    public const uint DWMWA_CLOAKED = 14;
+    public const uint GW_HWNDPREV = 3;
     public const uint SRCCOPY = 0x00CC0020;
     public const uint WM_DESTROY = 0x0002;
     public const uint WM_PAINT = 0x000F;

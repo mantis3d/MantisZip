@@ -27,6 +27,8 @@
 
 #### 2026-12
 
+- **12-21** — **拖拽覆盖层「稳定定位 + 遮挡避让」（方案 D，Task 7.8）** —— 拖拽经过被部分遮挡的窗口时，不再把投放区/条带压在遮挡窗口下面：`OverlayOcclusion` 取目标窗口减去上层窗口（`GetWindow(GW_HWNDPREV)`，可见/非最小化/非 DWM cloak）后的最大空矩形集合，按「档位 > 面积 > 靠上 > 靠左」选投放区；同一目标窗口用 `_lockByWindow` 锁定沿用上次矩形，只有被遮挡/窗口变化才重选。覆盖层改为整窗 6px 同色边框 + 约 16% 同色蒙层（不再呼吸），遮挡块压暗 + 1px 灰边 + 标签「被 X 遮挡」，投放区不单独铺底、格子细描边 + 轻提亮，Bare 档只画投放区单行提示。三语 3 个新 key，`OverlayOcclusionTests` 20 例。
+
 - **12-17** — **拖拽直接解压视觉层收尾（v0.5.11 第 1 项，Task 7）** —— 覆盖层改为主从式多投放区：「主区域（目标目录 + 预览树）+ 参数条带（默认 / 扁平解压 / 始终加根 / 打开解压窗口…）」，悬停格子即时按该格参数重算，长宽比 ≥1.75 横置否则右侧，三档降级（常规 480×360 / 紧凑 320×240 / 极小），常规档整块按最长一行紧致定宽并居中、紧凑/极小档左上角左对齐且固定 16 缩进；一层冲突按顶层项判定，AlwaysWrap 第二层撞上时逐行显示子项并带 ⚠。新增 Services/DragConflictPreview.cs（一层冲突判定 + 投放区几何/文字布局，纯函数可单测）、OverlayController 改逐行渲染与多投放区、DragDropChoice 从松手处透传到 DragDropService.ExecuteAfterDropAsync（悬停「打开解压窗口…」走既有 ExtractSettingsWindow.ShowWithPresetSelectionAsync 并以光标目标目录作初始目的地）、ExtractFlow.RunSelectedItemsExtractionAsync 加 ootMode 形参、三语 8 个新 key；顺手删除 0 调用者的 DragPreviewBitmapBuilder.cs 及它唯一使用的 Drag_FileCount（三语各删一处），docs/ARCHITECTURE.md / docs/PLAN.md / 计划文档同步。仅剩 Task 8 真机手工验收。
 
 - **12-15** — **版本号升级到 0.5.11，v0.5.10 阶段收口归档** —— 按 Version bump checklist 六处同步升到 `0.5.11`（`AppConstants.cs` / `.csproj` / `PLAN.md` / `PROGRESS.md` / 两个 `installer*.iss`），`docs/PLAN.md` 的 v0.5.10 阶段标题补 ✅ 已完成 2026-12-14、排期行与「开工前确认版本号」注记同步刷新；`RELEASE_NOTES.md` 顶部新开 v0.5.11 占位节（只写文件说明，更新内容待该版阶段开工后补）。未打 tag（用户明确「不打 tag，直接升 0.5.11」）。

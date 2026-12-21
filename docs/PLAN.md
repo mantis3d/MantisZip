@@ -3,7 +3,7 @@
 > 未来待开发功能规划。已实现的功能见 [docs/PROGRESS.md](PROGRESS.md)，技术架构见 [docs/ARCHITECTURE.md](ARCHITECTURE.md)，每项计划的完整设计见 `.omo/plans/`。
 
 **项目状态**: 🟢 开发中  
-**最后更新**: 2026-12-15  
+**最后更新**: 2026-12-21  
 **当前版本**: 0.5.11
 
 ---
@@ -183,7 +183,7 @@
 
 | 功能 | 设计文档 | 难度 | 工时 | 说明 |
 |---|---|:--:|:--:|---|
-| 拖拽直接解压 · 收尾（主从式多投放区 + 一层冲突预览） | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 🔴高 | **22-30h** | **2026-11-27 改设计**：覆盖层 = 一个主区域（目标目录 + 预览树）+ 一条参数条带；鼠标在主区域用设置默认参数、在某格则主区域立即按该格重算。硬编码三格「保留完整路径 / 扁平解压 / 始终加根」+ 分隔线 + 第四格「打开解压窗口…」（松手不解压，弹解压设置窗）。冲突只判一层（顶层项不存在 ⇒ 整条路径不存在，可证明；不需要 IO 预算与未知态），落点变化时枚举一次目录、各格内存查表。长宽比 ≥1.75 条带在底部、否则右侧；三档降级（常规 ≤8 行 / 紧凑 3 行 / 极小只剩两格）。**硬约束**：拖拽期间 UI 线程被 OLE `DoDragDrop` 阻塞（`Services/CustomOleDragDrop.cs:387`），行模型必须拖拽前算好 交付物 = Task 7 视觉层（主从式多投放区）+ Task 8 真机手工验收；两者同一批交，Task 8 不单独占工时 |
+| 拖拽直接解压 · 收尾（主从式多投放区 + 一层冲突预览 + 遮挡避让） | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 🔴高 | **22-30h** | **2026-11-27 改设计**：覆盖层 = 一个主区域（目标目录 + 预览树）+ 一条参数条带；鼠标在主区域用设置默认参数、在某格则主区域立即按该格重算。硬编码三格「保留完整路径 / 扁平解压 / 始终加根」+ 分隔线 + 第四格「打开解压窗口…」（松手不解压，弹解压设置窗）。冲突只判一层（顶层项不存在 ⇒ 整条路径不存在，可证明；不需要 IO 预算与未知态），落点变化时枚举一次目录、各格内存查表。长宽比 ≥1.75 条带在底部、否则右侧；三档降级（常规 ≤8 行 / 紧凑 3 行 / 极小只剩两格）。**2026-12-21 增**：稳定定位 + 遮挡避让（方案 D）—— 减掉上层窗口后的最大空矩形里选投放区，同一目标窗口锁定沿用、失效才重选。**硬约束**：拖拽期间 UI 线程被 OLE `DoDragDrop` 阻塞（`Services/CustomOleDragDrop.cs:387`），行模型必须拖拽前算好 交付物 = Task 7 视觉层（主从式多投放区）+ Task 8 真机手工验收；两者同一批交，Task 8 不单独占工时 |
 
 > **v0.5.11 验收口径**：拖到 Explorer 窗口 / 桌面时，覆盖层主区域能看到目标目录与文件树预览，同名冲突行有醒目标记；参数条带的三格能让同一批条目落到「保留完整路径 / 扁平 / 始终加根」三个不同结构，悬停即见差异；「打开解压窗口…」格与目标检测失败都落到解压设置窗（不静默丢弃）；三档降级（常规 ≤8 行 / 紧凑 3 行 / 极小只剩两格）在真机上不折行、不裁切；150% / 200% 缩放下条带与光标严丝合缝；深色主题下覆层文字可读；拖拽途中 Esc 不落盘。
 
@@ -336,7 +336,7 @@
 
 | 功能 | 设计文档 | 已做 | 剩余 | 我的建议 |
 |---|---|---|---|---|
-| 拖拽直接解压 · 视觉层收尾 | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 主体 Task 1–6 ✅（自实现 OLE 拖拽 `CustomOleDragDrop` + `OverlayController` 三色覆盖层 + 落点检测 + 拖拽后统一走 `ExtractFlow`）；**Task 7 视觉层 ✅ 2026-12-16/17**（`DragConflictPreview` 一层冲突判定 + 投放区几何/文字布局，`OverlayController` 逐行渲染 + 主从式多投放区 + 三档降级 + 悬停判定，`DragDropChoice` 透传，`ExtractFlow` 加 `rootMode` 形参，i18n 8 个新 key，4 个测试文件；顺带删除 0 调用者的 `DragPreviewBitmapBuilder.cs` 与 `Drag_FileCount`） | **仅剩 Task 8 手工验收**（真机 Win32 分层窗口三档布局 / 悬停判定 / 长宽比换边） | **已排入 v0.5.11**：收尾只剩真机手工验收 |
+| 拖拽直接解压 · 视觉层收尾 | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 主体 Task 1–6 ✅（自实现 OLE 拖拽 `CustomOleDragDrop` + `OverlayController` 三色覆盖层 + 落点检测 + 拖拽后统一走 `ExtractFlow`）；**Task 7 视觉层 ✅ 2026-12-16/17**（`DragConflictPreview` 一层冲突判定 + 投放区几何/文字布局，`OverlayController` 逐行渲染 + 主从式多投放区 + 三档降级 + 悬停判定，`DragDropChoice` 透传，`ExtractFlow` 加 `rootMode` 形参，i18n 8 个新 key，4 个测试文件；顺带删除 0 调用者的 `DragPreviewBitmapBuilder.cs` 与 `Drag_FileCount`）；**7.8 稳定定位 + 遮挡避让（方案 D）✅ 2026-12-21**（`OverlayOcclusion` 最大空矩形 / 锁定沿用 / 档位 > 面积 > 靠上 > 靠左重选，整窗绿边 + 蒙层 + 遮挡压暗与标签 + Bare 单行提示，三语 3 个新 key，`OverlayOcclusionTests` 20 例） | **仅剩 Task 8 手工验收**（真机 Win32 分层窗口三档布局 / 悬停判定 / 长宽比换边 / 遮挡避让） | **已排入 v0.5.11**：收尾只剩真机手工验收 |
 | 压缩加速三开关 UI 收敛 + 魔数检测/自适应规则 | [adaptive-compress-ui-convergence.md](.omo/plans/进行中/adaptive-compress-ui-convergence.md) | Phase 1 ✅ / Phase 2 主体 ✅（Task 9-11；SSOT 统一到 `ZipEntryClassifier`、`AdaptiveRuleMatcher.ResolveLevel` 唯一决策入口、仅存储格式并入规则、MT 提示、CLI 开关） | Task 12 本机基准测试 UI、Task 13 组数定标 | **收尾**（1-2h）：不补就是文档里长期留个「P1 完成但没做完」，可搭 v0.5.9 碎片清仓 |
 | 新增压缩格式（BZip2/XZ/Zstd/Brotli + 7z.dll 只读） | [new-format-support.md](.omo/plans/进行中/new-format-support.md) | Core 侧 TAR 裸格式 / GZip 单文件压缩 + 文件关联已就绪 | UI 压缩格式下拉未放开；BZip2→XZ→Zstd→Brotli；7z.dll 只读格式 | **只做前半**：UI 下拉放开 + 7z.dll 只读解锁（读取做稳）；BZip2/XZ/Zstd **创建**无限期延后。待排（估 6-8h），不急 |
 

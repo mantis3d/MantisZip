@@ -9,6 +9,7 @@ namespace MantisZip.UI.Avalonia.Services;
 /// <summary>拖拽覆盖层的降级档位。</summary>
 public enum OverlayTier
 {
+    Bare,
     Minimal,
     Compact,
     Normal,
@@ -57,6 +58,245 @@ public sealed record OverlayZone(
 
 /// <summary>松手时悬停格提交给执行器的不可变选择。</summary>
 public sealed record DragDropChoice(bool IsAction, bool PreserveFullPath, RootDirectoryMode RootMode);
+
+/// <summary>屏幕坐标系下的矩形（遮挡避让与投放区定位用）。</summary>
+public readonly record struct OverlayRect(int X, int Y, int Width, int Height)
+{
+    public int Right => X + Width;
+    public int Bottom => Y + Height;
+    public bool Contains(int x, int y) => x >= X && x < Right && y >= Y && y < Bottom;
+}
+
+/// <summary>目标窗口之上的一个遮挡窗口（Label 用于在覆盖层上标注）。</summary>
+public sealed record OverlayOccluder(string Label, OverlayRect Rect);
+
+/// <summary>裁剪到目标窗口范围内的遮挡块。</summary>
+public sealed record OverlayBlock(string Label, OverlayRect Rect);
+
+/// <summary>一次稳定定位 + 遮挡避让的结果。</summary>
+public sealed record OverlayPlacementResult(
+    OverlayRect Placement,
+    OverlayTier Tier,
+    IReadOnlyList<OverlayBlock> Blocks,
+    IReadOnlyList<OverlayRect> Candidates,
+    bool ReusedLock);
+
+/// <summary>
+/// 稳定定位 + 遮挡避让的纯逻辑（不依赖 Win32，便于单测）：
+/// 在目标窗口范围内去掉上层遮挡窗口后枚举所有最大空矩形；
+/// 首次按「档位更高 → 面积更大 → 靠上靠左」选取，之后只要原矩形仍是候选就沿用（与光标位置无关）。
+/// </summary>
+public static class OverlayOcclusion
+{
+    /// <summary>计算投放区安置结果。occluders 顺序即绘制顺序（越靠后越在上层）。</summary>
+    public static OverlayPlacementResult Compute(
+        OverlayRect target,
+        IReadOnlyList<OverlayOccluder>? occluders = null,
+        OverlayRect? locked = null)
+    {
+        var blocks = new List<OverlayBlock>();
+        var rects = new List<OverlayRect>();
+        if (occluders != null)
+        {
+            foreach (var occluder in occluders)
+            {
+                if (Intersect(occluder.Rect, target) is { } clipped)
+                {
+                    blocks.Add(new OverlayBlock(occluder.Label, clipped));
+                    rects.Add(clipped);
+                }
+            }
+        }
+
+        var candidates = MaximalEmptyRectsCore(target, rects);
+        bool reused = false;
+        OverlayRect placement;
+        if (locked is { } l && candidates.Contains(l))
+        {
+            placement = l;
+            reused = true;
+        }
+        else
+        {
+            placement = ChooseStable(candidates) ?? target;
+        }
+
+        return new OverlayPlacementResult(
+            placement,
+            OverlayLayout.GetTier(placement.Width, placement.Height),
+            blocks,
+            candidates,
+            reused);
+    }
+
+    /// <summary>两个矩形的交集；无交集返回 null。</summary>
+    public static OverlayRect? Intersect(OverlayRect a, OverlayRect b)
+    {
+        int x1 = Math.Max(a.X, b.X);
+        int y1 = Math.Max(a.Y, b.Y);
+        int x2 = Math.Min(a.Right, b.Right);
+        int y2 = Math.Min(a.Bottom, b.Bottom);
+        if (x2 <= x1 || y2 <= y1)
+            return null;
+        return new OverlayRect(x1, y1, x2 - x1, y2 - y1);
+    }
+
+    /// <summary>枚举目标窗口减去所有遮挡后剩下的全部最大空矩形（坐标压缩 + 逐列区间扫描）。</summary>
+    public static IReadOnlyList<OverlayRect> MaximalEmptyRects(
+        OverlayRect container,
+        IReadOnlyList<OverlayRect> occluders)
+    {
+        if (container.Width <= 0 || container.Height <= 0)
+            return Array.Empty<OverlayRect>();
+
+        var clipped = new List<OverlayRect>(occluders.Count);
+        foreach (var o in occluders)
+        {
+            if (Intersect(o, container) is { } c)
+                clipped.Add(c);
+        }
+        return MaximalEmptyRectsCore(container, clipped);
+    }
+
+    private static IReadOnlyList<OverlayRect> MaximalEmptyRectsCore(
+        OverlayRect container,
+        IReadOnlyList<OverlayRect> occluders)
+    {
+        if (container.Width <= 0 || container.Height <= 0)
+            return Array.Empty<OverlayRect>();
+        if (occluders.Count == 0)
+            return new[] { container };
+
+        var xs = new List<int> { container.X, container.Right };
+        var ys = new List<int> { container.Y, container.Bottom };
+        foreach (var o in occluders)
+        {
+            xs.Add(o.X);
+            xs.Add(o.Right);
+            ys.Add(o.Y);
+            ys.Add(o.Bottom);
+        }
+        xs.Sort();
+        ys.Sort();
+        xs = Deduplicate(xs);
+        ys = Deduplicate(ys);
+
+        int nx = xs.Count - 1;
+        int ny = ys.Count - 1;
+        if (nx <= 0 || ny <= 0)
+            return Array.Empty<OverlayRect>();
+
+        var blocked = new bool[ny, nx];
+        for (int cy = 0; cy < ny; cy++)
+        {
+            double my = (ys[cy] + (double)ys[cy + 1]) / 2.0;
+            for (int cx = 0; cx < nx; cx++)
+            {
+                double mx = (xs[cx] + (double)xs[cx + 1]) / 2.0;
+                foreach (var o in occluders)
+                {
+                    if (mx > o.X && mx < o.Right && my > o.Y && my < o.Bottom)
+                    {
+                        blocked[cy, cx] = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 每列的纵向前缀和：O(1) 判断某列在行区间 [y1, y2) 内是否有遮挡。
+        var colPrefix = new int[nx, ny + 1];
+        for (int cx = 0; cx < nx; cx++)
+        {
+            for (int cy = 0; cy < ny; cy++)
+                colPrefix[cx, cy + 1] = colPrefix[cx, cy] + (blocked[cy, cx] ? 1 : 0);
+        }
+
+        bool HasBlocked(int col, int yStart, int yEnd)
+            => colPrefix[col, yEnd] - colPrefix[col, yStart] > 0;
+
+        var results = new List<OverlayRect>();
+        var freeRow = new bool[ny];
+        for (int a = 0; a < nx; a++)
+        {
+            Array.Fill(freeRow, true);
+            for (int b = a; b < nx; b++)
+            {
+                for (int yy = 0; yy < ny; yy++)
+                {
+                    if (blocked[yy, b])
+                        freeRow[yy] = false;
+                }
+
+                int y = 0;
+                while (y < ny)
+                {
+                    while (y < ny && !freeRow[y])
+                        y++;
+                    if (y >= ny)
+                        break;
+                    int start = y;
+                    while (y < ny && freeRow[y])
+                        y++;
+                    int end = y; // exclusive
+
+                    // 纵向已由 freeRow 的连通段保证最大；左右若还能整段扩展则不是最大空矩形。
+                    if (a > 0 && !HasBlocked(a - 1, start, end))
+                        continue;
+                    if (b < nx - 1 && !HasBlocked(b + 1, start, end))
+                        continue;
+
+                    results.Add(new OverlayRect(
+                        xs[a], ys[start],
+                        xs[b + 1] - xs[a],
+                        ys[end] - ys[start]));
+                }
+            }
+        }
+        return results;
+    }
+
+    private static List<int> Deduplicate(List<int> sorted)
+    {
+        var result = new List<int>(sorted.Count);
+        foreach (var v in sorted)
+        {
+            if (result.Count == 0 || result[result.Count - 1] != v)
+                result.Add(v);
+        }
+        return result;
+    }
+
+    /// <summary>按「档位更高 → 面积更大 → y 更小 → x 更小」选一个候选，确定性且不看光标。</summary>
+    public static OverlayRect? ChooseStable(IReadOnlyList<OverlayRect> candidates)
+    {
+        if (candidates == null || candidates.Count == 0)
+            return null;
+        var best = candidates[0];
+        for (int i = 1; i < candidates.Count; i++)
+        {
+            if (CompareCandidate(candidates[i], best) < 0)
+                best = candidates[i];
+        }
+        return best;
+    }
+
+    private static int CompareCandidate(OverlayRect a, OverlayRect b)
+    {
+        int rankA = (int)OverlayLayout.GetTier(a.Width, a.Height);
+        int rankB = (int)OverlayLayout.GetTier(b.Width, b.Height);
+        if (rankA != rankB)
+            return rankB.CompareTo(rankA);
+
+        long areaA = (long)a.Width * a.Height;
+        long areaB = (long)b.Width * b.Height;
+        if (areaA != areaB)
+            return areaB.CompareTo(areaA);
+        if (a.Y != b.Y)
+            return a.Y.CompareTo(b.Y);
+        return a.X.CompareTo(b.X);
+    }
+}
 
 /// <summary>一层冲突预览的纯逻辑（不依赖 Win32，便于单测）。</summary>
 public static class DragConflictPreview
@@ -207,6 +447,8 @@ public static class OverlayLayout
     public const int NormalMinHeight = 360;
     public const int CompactMinWidth = 320;
     public const int CompactMinHeight = 240;
+    public const int MinimalMinWidth = 160;
+    public const int MinimalMinHeight = 80;
     public const int SeparatorThickness = 2;
 
     // 常规档文字块（按最长一行紧致定宽 + 整块居中）的几何常量，与原型
@@ -225,7 +467,9 @@ public static class OverlayLayout
             return OverlayTier.Normal;
         if (width >= CompactMinWidth && height >= CompactMinHeight)
             return OverlayTier.Compact;
-        return OverlayTier.Minimal;
+        if (width >= MinimalMinWidth && height >= MinimalMinHeight)
+            return OverlayTier.Minimal;
+        return OverlayTier.Bare;
     }
 
     /// <summary>
@@ -328,7 +572,7 @@ public static class OverlayLayout
     public static OverlayLayoutResult Compute(int width, int height, int zoneCount, bool hasAction)
     {
         var tier = GetTier(width, height);
-        if (width <= 0 || height <= 0 || zoneCount <= 0)
+        if (tier == OverlayTier.Bare || width <= 0 || height <= 0 || zoneCount <= 0)
             return new OverlayLayoutResult(tier, true, 0, Array.Empty<ZoneRect>(), null);
 
         bool horizontal = height > 0 && (double)width / height >= HorizontalRatioThreshold;

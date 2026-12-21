@@ -21,8 +21,13 @@ internal class OverlayController : IDisposable
 {
     private const uint ColorWhite = 0x00FFFFFF;
     private const uint ColorMuted = 0x00B0B0B0;
+    private const uint ColorDetail = 0x00C8C8C8;
+    private const uint ColorDetailHover = 0x00303030;
+    private const uint ColorBlockLabel = 0x00E4D6CF;
     private const uint ColorWarning = 0x0020E0FF;
     private const uint ColorDark = 0x00101010;
+    private const int FrameThickness = 6;
+    private const byte FrameFillAlpha = 41; // 约 16%：整窗绿色蒙层（方案 D）
 
     private nint _hwnd;
     private readonly nint _mainHwnd;
@@ -54,7 +59,9 @@ internal class OverlayController : IDisposable
     private long _candidateSince;
     private int _enumerateVersion;
     private string? _enumerationInFlightDir;
-    private int _tick;
+
+    // 稳定定位：每个目标窗口上次选定的投放区矩形（仍是候选就沿用）
+    private readonly Dictionary<nint, OverlayRect> _lockByWindow = new();
 
     private sealed record TargetSnapshot(
         string Dir,
@@ -67,7 +74,11 @@ internal class OverlayController : IDisposable
         OverlayLayoutResult Layout,
         IReadOnlyList<OverlayLine> Lines,
         IReadOnlyList<ZoneCell> Cells,
-        int HoveredCellIndex);
+        int HoveredCellIndex,
+        OverlayPlacementResult Placement,
+        int PanelX,
+        int PanelY,
+        string? BareHint);
 
     private readonly record struct TextRegion(int X, int Y, int Width, int Height);
 
@@ -116,6 +127,7 @@ internal class OverlayController : IDisposable
             _defaultRootMode = defaultRootMode;
             _hoveredChoice = null;
             _hoveredZoneIndex = -1;
+            _lockByWindow.Clear();
         }
         // 强制重新按新内容去抖枚举
         _candidateDir = null;
@@ -144,6 +156,7 @@ internal class OverlayController : IDisposable
         _cts?.Dispose();
         _cts = null;
         _hwnd = nint.Zero;
+        _lockByWindow.Clear();
     }
 
     public void Dispose() => Stop();
@@ -254,30 +267,104 @@ internal class OverlayController : IDisposable
             return;
         }
 
-        // Position + opacity — window was started fully transparent in MainWindow
+        // Position — window was started fully transparent in MainWindow
         // via SetLayeredWindowAttributes, so SetWindowPos resize is invisible.
         const uint swpFlags = NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW;
         NativeMethods.SetWindowPos(_hwnd, NativeMethods.HWND_TOPMOST,
             rect.Left, rect.Top, w, h, swpFlags);
 
-        // Compute breathing alpha: sine wave between 40 and 120 over ~2s (20 ticks)
-        double breath = 80 + 40 * Math.Sin(_tick * Math.PI / 10);
-        byte breathAlpha = (byte)Math.Clamp(breath, 40, 120);
+        // 稳定定位 + 遮挡避让：在目标窗口减去上层窗口后的最大空矩形里选投放区
+        var targetRect = new OverlayRect(rect.Left, rect.Top, w, h);
+        var occluders = CollectOccluders(target, _hwnd, rect);
+        _lockByWindow.TryGetValue(target, out var lockedRect);
+        var placement = OverlayOcclusion.Compute(
+            targetRect,
+            occluders,
+            _lockByWindow.ContainsKey(target) ? lockedRect : null);
+        _lockByWindow[target] = placement.Placement;
 
         try
         {
-            RenderFrame(rect, w, h, breathAlpha, color, status, isOwnApp, displayPath);
+            RenderFrame(rect, w, h, color, status, isOwnApp, displayPath, placement);
         }
         catch (Exception ex)
         {
             App.DebugLog($"[Overlay] RenderFrame CRASHED: {ex.GetType().Name}: {ex.Message}");
         }
-
-        _tick++;
     }
 
-    private void RenderFrame(NativeMethods.RECT rect, int w, int h, byte breathAlpha, uint color,
-        DropTargetDetector.DropTargetStatus status, bool isOwnApp, string displayPath)
+    /// <summary>
+    /// 枚举目标窗口之上的可见上层窗口（按 Z 序从下到上，最上层在最后），作为遮挡块。
+    /// 跳过隐藏、最小化、DWM cloak 的窗口以及我们自己的覆盖层窗口。
+    /// </summary>
+    private static IReadOnlyList<OverlayOccluder> CollectOccluders(nint target, nint overlayHwnd, NativeMethods.RECT targetRect)
+    {
+        var list = new List<OverlayOccluder>();
+        var cur = NativeMethods.GetWindow(target, NativeMethods.GW_HWNDPREV);
+        int guard = 0;
+        while (cur != nint.Zero && guard++ < 512)
+        {
+            try
+            {
+                if (cur != overlayHwnd
+                    && NativeMethods.IsWindowVisible(cur)
+                    && !NativeMethods.IsIconic(cur)
+                    && !IsCloaked(cur)
+                    && NativeMethods.GetWindowRect(cur, out var r)
+                    && r.Right > r.Left && r.Bottom > r.Top
+                    && NativeMethods.IntersectRect(out _, ref r, ref targetRect))
+                {
+                    list.Add(new OverlayOccluder(
+                        GetWindowLabel(cur),
+                        new OverlayRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top)));
+                }
+            }
+            catch (Exception ex)
+            {
+                App.DebugLog($"[Overlay] CollectOccluders skip: {ex.GetType().Name}: {ex.Message}");
+            }
+            cur = NativeMethods.GetWindow(cur, NativeMethods.GW_HWNDPREV);
+        }
+        return list;
+    }
+
+    private static bool IsCloaked(nint hwnd)
+    {
+        try
+        {
+            return NativeMethods.DwmGetWindowAttributeInt(
+                       hwnd, NativeMethods.DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0
+                   && cloaked != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string GetWindowLabel(nint hwnd)
+    {
+        var sb = new System.Text.StringBuilder(256);
+        NativeMethods.GetWindowText(hwnd, sb, sb.Capacity);
+        var title = sb.ToString().Trim();
+        if (title.Length > 0)
+            return title;
+        var cls = NativeMethods.GetWindowClassName(hwnd);
+        return string.IsNullOrEmpty(cls) ? "—" : cls;
+    }
+
+    private static string? GetBareHint(int width, int height)
+    {
+        if (width >= 170 && height >= 20)
+            return LocalizationManager.T("DragOverlay_BareHintFull");
+        if (width >= 72 && height >= 18)
+            return LocalizationManager.T("DragOverlay_BareHintShort");
+        return null;
+    }
+
+    private void RenderFrame(NativeMethods.RECT rect, int w, int h, uint color,
+        DropTargetDetector.DropTargetStatus status, bool isOwnApp, string displayPath,
+        OverlayPlacementResult placement)
     {
         IReadOnlyList<OverlayZone> zones;
         IReadOnlyList<ArchiveItem> expanded;
@@ -325,19 +412,28 @@ internal class OverlayController : IDisposable
             StartEnumeration(validDir, zones, expanded, currentFolder, archivePath);
         }
 
-        // ── 布局与悬停格 ──
-        var tier = OverlayLayout.GetTier(w, h);
-        IReadOnlyList<OverlayZone> displayZones = tier == OverlayTier.Minimal
-            ? DragZoneCatalog.BuildMinimal(zones, defaultPreserve, defaultRoot)
-            : zones.Take(5).ToList();
+        // ── 布局与悬停格（面板坐标相对投放区 placement） ──
+        var placementRect = placement.Placement;
+        int panelX = placementRect.X - rect.Left;
+        int panelY = placementRect.Y - rect.Top;
+        int pw = placementRect.Width;
+        int ph = placementRect.Height;
+        var tier = placement.Tier;
+
+        IReadOnlyList<OverlayZone> displayZones = tier switch
+        {
+            OverlayTier.Bare => Array.Empty<OverlayZone>(),
+            OverlayTier.Minimal => DragZoneCatalog.BuildMinimal(zones, defaultPreserve, defaultRoot),
+            _ => zones.Take(5).ToList()
+        };
         bool hasAction = displayZones.Count > 0 && displayZones[displayZones.Count - 1].IsAction;
-        var layout = OverlayLayout.Compute(w, h, displayZones.Count, hasAction);
+        var layout = OverlayLayout.Compute(pw, ph, displayZones.Count, hasAction);
 
         int hovered = -1;
         if (displayZones.Count > 0 && NativeMethods.GetCursorPos(out var cursor))
         {
-            int relX = cursor.X - rect.Left;
-            int relY = cursor.Y - rect.Top;
+            int relX = cursor.X - placementRect.X;
+            int relY = cursor.Y - placementRect.Y;
             for (int i = 0; i < layout.ZoneRects.Count; i++)
             {
                 var r = layout.ZoneRects[i];
@@ -371,7 +467,11 @@ internal class OverlayController : IDisposable
 
         bool actionHovered = hoveredZone is { IsAction: true };
         var mainLines = new List<OverlayLine>();
-        if (tier == OverlayTier.Minimal)
+        if (tier == OverlayTier.Bare)
+        {
+            // 仅整窗轮廓 + 投放区单行提示（提示在渲染阶段按投放区尺寸决定）
+        }
+        else if (tier == OverlayTier.Minimal)
         {
             if (actionHovered)
                 mainLines.Add(new OverlayLine(LocalizationManager.T("DragZone_OpenDialogHint"), ColorWhite));
@@ -393,8 +493,9 @@ internal class OverlayController : IDisposable
         var cells = BuildCells(displayZones, tier, targetValid, displayPath,
             expanded, currentFolder, archivePath);
 
-        var model = new PaintModel(layout, mainLines, cells, hovered);
-        OverlayRender(_hwnd, color, rect.Left, rect.Top, w, h, breathAlpha, model);
+        var bareHint = tier == OverlayTier.Bare ? GetBareHint(pw, ph) : null;
+        var model = new PaintModel(layout, mainLines, cells, hovered, placement, panelX, panelY, bareHint);
+        OverlayRender(_hwnd, color, rect.Left, rect.Top, w, h, model);
     }
 
     private static bool IsZoneSelectable(OverlayZone zone, bool targetValid)
@@ -692,7 +793,7 @@ internal class OverlayController : IDisposable
     /// 先画像素缓冲（背景 / 条带底色 / 冲突行底 / 分隔线 / 悬停格高亮），
     /// 再用 GDI 逐行 DrawText（暗影 + 主字），最后修正 GDI 弄坏的 alpha。
     /// </summary>
-    private static void OverlayRender(nint hwnd, uint colorBgr, int posX, int posY, int w, int h, byte breathAlpha, PaintModel model)
+    private static void OverlayRender(nint hwnd, uint colorBgr, int posX, int posY, int w, int h, PaintModel model)
     {
         if (hwnd == nint.Zero || w <= 0 || h <= 0) return;
 
@@ -727,11 +828,11 @@ internal class OverlayController : IDisposable
             byte bgG = (byte)(colorBgr >> 8);
             byte bgR = (byte)colorBgr;
 
-            const int borderThickness = 8;
+            const int borderThickness = FrameThickness;
             int stride = w * 4;
             byte[] pixels = new byte[stride * h];
 
-            // Fill: background breathes (alpha=breathAlpha, pre-multiplied); border opaque.
+            // 整窗：固定 16% 绿色蒙层（方案 D 无呼吸动画）+ 不透明 6px 边框围住整个目标窗口
             for (int y = 0; y < h; y++)
             {
                 bool isBorderY = y < borderThickness || y >= h - borderThickness;
@@ -748,88 +849,129 @@ internal class OverlayController : IDisposable
                     }
                     else
                     {
-                        pixels[idx + 0] = (byte)(bgB * breathAlpha / 255);
-                        pixels[idx + 1] = (byte)(bgG * breathAlpha / 255);
-                        pixels[idx + 2] = (byte)(bgR * breathAlpha / 255);
-                        pixels[idx + 3] = breathAlpha;
+                        pixels[idx + 0] = (byte)(bgB * FrameFillAlpha / 255);
+                        pixels[idx + 1] = (byte)(bgG * FrameFillAlpha / 255);
+                        pixels[idx + 2] = (byte)(bgR * FrameFillAlpha / 255);
+                        pixels[idx + 3] = FrameFillAlpha;
                     }
                 }
             }
 
             var layout = model.Layout;
-            int mainLeft = borderThickness;
-            int mainRight = layout.HorizontalStrip ? w - borderThickness : w - layout.StripThickness;
-            int mainTop = borderThickness + 4;
-            int mainBottom = layout.HorizontalStrip ? h - layout.StripThickness : h - borderThickness;
+            int panelX = model.PanelX;
+            int panelY = model.PanelY;
+            int pw = model.Placement.Placement.Width;
+            int ph = model.Placement.Placement.Height;
 
-            // ── 条带底色（稍暗，与主区域区分）与分隔线 ──
-            if (layout.HorizontalStrip)
+            // ── 被上层窗口遮挡的部分：压暗蒙层 + 中性边框（裁到 6px 边框内侧，不压住外圈绿色边框） ──
+            var blockLabelDraws = new List<(string Text, NativeMethods.RECT Rect)>();
+            int innerLeft = borderThickness;
+            int innerTop = borderThickness;
+            int innerRight = Math.Max(innerLeft, w - borderThickness);
+            int innerBottom = Math.Max(innerTop, h - borderThickness);
+            foreach (var block in model.Placement.Blocks)
             {
-                for (int y = Math.Max(0, h - layout.StripThickness); y < h; y++)
+                int bx1 = Math.Max(innerLeft, block.Rect.X - posX);
+                int by1 = Math.Max(innerTop, block.Rect.Y - posY);
+                int bx2 = Math.Min(innerRight, block.Rect.Right - posX);
+                int by2 = Math.Min(innerBottom, block.Rect.Bottom - posY);
+                if (bx2 <= bx1 || by2 <= by1) continue;
+
+                // 压暗：rgba(14,17,26,.66)（BlendRect 形参顺序为 B,G,R,A）
+                BlendRect(pixels, w, h, stride, bx1, by1, bx2, by2, 26, 17, 14, 168);
+                // 1px 边框：rgba(148,163,184,.28)
+                BlendRect(pixels, w, h, stride, bx1, by1, bx2, by1 + 1, 184, 163, 148, 71);
+                BlendRect(pixels, w, h, stride, bx1, by2 - 1, bx2, by2, 184, 163, 148, 71);
+                BlendRect(pixels, w, h, stride, bx1, by1 + 1, bx1 + 1, by2 - 1, 184, 163, 148, 71);
+                BlendRect(pixels, w, h, stride, bx2 - 1, by1 + 1, bx2, by2 - 1, 184, 163, 148, 71);
+
+                int cw = bx2 - bx1;
+                int ch = by2 - by1;
+                if (cw >= 64 && ch >= 22)
                 {
-                    bool isBorderY = y < borderThickness || y >= h - borderThickness;
-                    for (int x = borderThickness; x < w - borderThickness; x++)
+                    string label = LocalizationManager.T("DragOverlay_OccludedBy", block.Label);
+                    const int labelFont = 11;
+                    int textW = MeasureTextWidth(hdcMem, label, labelFont, 600);
+                    int labX = bx1 + 4;
+                    int labY = by1 + 4;
+                    int labW = Math.Min(cw - 8, textW + 10);
+                    int labH = 18;
+                    if (labW > 8 && labH <= ch - 8)
                     {
-                        if (isBorderY) continue;
-                        int idx = y * stride + x * 4;
-                        pixels[idx + 0] = (byte)(pixels[idx + 0] * 0.65);
-                        pixels[idx + 1] = (byte)(pixels[idx + 1] * 0.65);
-                        pixels[idx + 2] = (byte)(pixels[idx + 2] * 0.65);
+                        // 标签底 rgba(15,18,28,.88) + 1px 边框 rgba(148,163,184,.30)
+                        BlendRect(pixels, w, h, stride, labX, labY, labX + labW, labY + labH, 28, 18, 15, 224);
+                        BlendRect(pixels, w, h, stride, labX, labY, labX + labW, labY + 1, 184, 163, 148, 77);
+                        BlendRect(pixels, w, h, stride, labX, labY + labH - 1, labX + labW, labY + labH, 184, 163, 148, 77);
+                        BlendRect(pixels, w, h, stride, labX, labY + 1, labX + 1, labY + labH - 1, 184, 163, 148, 77);
+                        BlendRect(pixels, w, h, stride, labX + labW - 1, labY + 1, labX + labW, labY + labH - 1, 184, 163, 148, 77);
+                        blockLabelDraws.Add((label, new NativeMethods.RECT
+                        {
+                            Left = labX + 5, Top = labY + 1, Right = labX + labW - 5, Bottom = labY + labH - 1
+                        }));
                     }
                 }
             }
-            else
+
+            // ── 投放区（方案 D）：无自己的底色/外框、条带不压暗；格子用圆角细描边 + 极轻同色提亮 ──
+            for (int i = 0; i < model.Cells.Count && i < layout.ZoneRects.Count; i++)
             {
-                for (int y = borderThickness; y < h - borderThickness; y++)
+                var zr = layout.ZoneRects[i];
+                if (zr.Width <= 0 || zr.Height <= 0) continue;
+                int x1 = panelX + zr.X;
+                int y1 = panelY + zr.Y;
+                int x2 = x1 + zr.Width;
+                int y2 = y1 + zr.Height;
+                if (i == model.HoveredCellIndex)
                 {
-                    for (int x = Math.Max(0, w - layout.StripThickness); x < w - borderThickness; x++)
-                    {
-                        int idx = y * stride + x * 4;
-                        pixels[idx + 0] = (byte)(pixels[idx + 0] * 0.65);
-                        pixels[idx + 1] = (byte)(pixels[idx + 1] * 0.65);
-                        pixels[idx + 2] = (byte)(pixels[idx + 2] * 0.65);
-                    }
+                    // 悬停反白（保留旧版 235 灰高亮；标题/详情转深色）
+                    BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 235, 235, 235, 219, 6);
                 }
+                else
+                {
+                    // inset 1px rgba(255,255,255,.20) + rgba(107,212,107,.06) 提亮
+                    BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 107, 212, 107, 15, 6);
+                }
+                BlendRoundedRectBorder(pixels, w, h, stride, x1, y1, x2, y2, 255, 255, 255, 51, 6, 1);
             }
 
             if (layout.SeparatorRect is { } sep)
-                BlendRect(pixels, w, h, stride, sep.X, sep.Y, sep.X + sep.Width, sep.Y + sep.Height,
-                    200, 200, 200, 200);
+                BlendRect(pixels, w, h, stride,
+                    panelX + sep.X, panelY + sep.Y,
+                    panelX + sep.X + sep.Width, panelY + sep.Y + sep.Height,
+                    200, 200, 200, 199);
 
-            // ── 悬停格高亮 ──
-            if (model.HoveredCellIndex >= 0 && model.HoveredCellIndex < layout.ZoneRects.Count)
-            {
-                var hr = layout.ZoneRects[model.HoveredCellIndex];
-                BlendRect(pixels, w, h, stride, hr.X, hr.Y, hr.X + hr.Width, hr.Y + hr.Height,
-                    210, 210, 210, 210);
-            }
-
-            // ── 主区域行布局（常规档：按最长一行紧致定宽 + 整块居中） ──
-            int tierMainFontSize = OverlayLayout.GetMainFontSize(model.Layout.Tier, w, h);
+            // ── 主区域行布局（投放区局部坐标；常规档按最长一行紧致定宽 + 整块居中） ──
+            const int textBorder = 8;
+            int mainLeft = textBorder;
+            int mainRight = layout.HorizontalStrip ? pw - textBorder : pw - layout.StripThickness;
+            int mainTop = textBorder + 4;
+            int mainBottom = layout.HorizontalStrip ? ph - layout.StripThickness : ph - textBorder;
+            int tierMainFontSize = OverlayLayout.GetMainFontSize(layout.Tier, pw, ph);
             var textLayout = OverlayLayout.ComputeMainText(
-                model.Layout.Tier, w, h, mainLeft, mainRight, mainTop, mainBottom,
+                layout.Tier, pw, ph, mainLeft, mainRight, mainTop, mainBottom,
                 model.Lines, text => MeasureTextWidth(hdcMem, text, tierMainFontSize));
             var lineLayouts = new List<(OverlayLine Line, NativeMethods.RECT Rect)>();
             foreach (var row in textLayout.Rows)
             {
                 lineLayouts.Add((row.Line, new NativeMethods.RECT
                 {
-                    Left = row.Left,
-                    Top = row.Top,
-                    Right = row.Right,
-                    Bottom = row.Bottom
+                    Left = panelX + row.Left,
+                    Top = panelY + row.Top,
+                    Right = panelX + row.Right,
+                    Bottom = panelY + row.Bottom
                 }));
             }
 
-            // 冲突行底：半透明红，宽度与内容块一致（常规档整块宽；紧凑/极小档沿用主区宽）
+            // 冲突行底：半透明红，宽度与内容块一致
             foreach (var (line, r) in lineLayouts)
             {
                 if (!line.IsWarning) continue;
-                int top = Math.Max(mainTop, r.Top);
-                int bottom = Math.Min(mainBottom, r.Bottom);
+                int top = Math.Max(panelY + mainTop, r.Top);
+                int bottom = Math.Min(panelY + mainBottom, r.Bottom);
                 if (bottom <= top) continue;
                 BlendRect(pixels, w, h, stride,
-                    textLayout.BlockLeft, top, Math.Max(textLayout.BlockLeft + 1, textLayout.BlockRight), bottom,
+                    panelX + textLayout.BlockLeft, top,
+                    Math.Max(panelX + textLayout.BlockLeft + 1, panelX + textLayout.BlockRight), bottom,
                     208, 48, 48, 110);
             }
 
@@ -841,6 +983,48 @@ internal class OverlayController : IDisposable
 
             const uint dtMainFlags = 0x0000 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // left|vcenter|singleline|endellipsis|noprefix
             const uint dtCellFlags = 0x0001 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // center|vcenter|singleline|endellipsis|noprefix
+            const uint dtBlockFlags = 0x0000 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // left|vcenter|singleline|endellipsis|noprefix
+            const uint dtBareFlags = 0x0001 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // center|vcenter|singleline|endellipsis|noprefix
+
+            // ── 遮挡块标签文字（11px / 600，颜色 #cfd6e4） ──
+            if (blockLabelDraws.Count > 0)
+            {
+                var hLabelFont = GdiCreateFont(-11, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+                if (hLabelFont != nint.Zero)
+                {
+                    var oldFont = GdiSelectObject(hdcMem, hLabelFont);
+                    foreach (var (text, rect) in blockLabelDraws)
+                    {
+                        GdiSetTextColor(hdcMem, 0x00E4D6CF);
+                        var lr = rect;
+                        GdiDrawText(hdcMem, text, text.Length, ref lr, dtBlockFlags);
+                        regions.Add(new TextRegion(
+                            rect.Left - 2, rect.Top - 2,
+                            Math.Max(1, rect.Right - rect.Left) + 4,
+                            Math.Max(1, rect.Bottom - rect.Top) + 4));
+                    }
+                    GdiSelectObject(hdcMem, oldFont);
+                    GdiDeleteObject(hLabelFont);
+                }
+            }
+
+            // ── 仅轮廓档单行提示（13px 粗体白字，在投放区内居中） ──
+            if (!string.IsNullOrEmpty(model.BareHint) && pw > 0 && ph > 0)
+            {
+                var hBareFont = GdiCreateFont(-13, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+                if (hBareFont != nint.Zero)
+                {
+                    var oldFont = GdiSelectObject(hdcMem, hBareFont);
+                    var bareRect = new NativeMethods.RECT
+                    {
+                        Left = panelX + 8, Top = panelY + 2,
+                        Right = panelX + pw - 8, Bottom = panelY + ph - 2
+                    };
+                    DrawTextLine(hdcMem, model.BareHint!, ColorWhite, bareRect, dtBareFlags, regions);
+                    GdiSelectObject(hdcMem, oldFont);
+                    GdiDeleteObject(hBareFont);
+                }
+            }
 
             // ── 主区域文字 ──
             if (lineLayouts.Count > 0)
@@ -895,21 +1079,21 @@ internal class OverlayController : IDisposable
                             int titleH = (int)(zr.Height * 0.58);
                             titleRect = new NativeMethods.RECT
                             {
-                                Left = zr.X + 4, Top = zr.Y + 2,
-                                Right = zr.X + zr.Width - 4, Bottom = zr.Y + 2 + titleH
+                                Left = panelX + zr.X + 4, Top = panelY + zr.Y + 2,
+                                Right = panelX + zr.X + zr.Width - 4, Bottom = panelY + zr.Y + 2 + titleH
                             };
                             detailRect = new NativeMethods.RECT
                             {
-                                Left = zr.X + 4, Top = zr.Y + 2 + titleH,
-                                Right = zr.X + zr.Width - 4, Bottom = zr.Y + zr.Height - 2
+                                Left = panelX + zr.X + 4, Top = panelY + zr.Y + 2 + titleH,
+                                Right = panelX + zr.X + zr.Width - 4, Bottom = panelY + zr.Y + zr.Height - 2
                             };
                         }
                         else
                         {
                             titleRect = new NativeMethods.RECT
                             {
-                                Left = zr.X + 4, Top = zr.Y + 2,
-                                Right = zr.X + zr.Width - 4, Bottom = zr.Y + zr.Height - 2
+                                Left = panelX + zr.X + 4, Top = panelY + zr.Y + 2,
+                                Right = panelX + zr.X + zr.Width - 4, Bottom = panelY + zr.Y + zr.Height - 2
                             };
                         }
                         DrawTextLine(hdcMem, cell.Title, textColor, titleRect, dtCellFlags, regions);
@@ -919,7 +1103,7 @@ internal class OverlayController : IDisposable
                             && !string.IsNullOrEmpty(cell.Detail))
                         {
                             var oldDetailFont = GdiSelectObject(hdcMem, detailFontHandle);
-                            DrawTextLine(hdcMem, cell.Detail!, ColorMuted, dr, dtCellFlags, regions);
+                            DrawTextLine(hdcMem, cell.Detail!, hovered ? ColorDetailHover : ColorDetail, dr, dtCellFlags, regions);
                             GdiSelectObject(hdcMem, oldDetailFont);
                         }
                     }
@@ -1042,10 +1226,10 @@ internal class OverlayController : IDisposable
     }
 
     /// <summary>用与 DrawText 相同的字体实测一行文字宽度（常规档整块紧致定宽用）。</summary>
-    private static int MeasureTextWidth(nint hdc, string text, int fontSize)
+    private static int MeasureTextWidth(nint hdc, string text, int fontSize, int weight = 700)
     {
         if (string.IsNullOrEmpty(text)) return 0;
-        var hFont = GdiCreateFont(-fontSize, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+        var hFont = GdiCreateFont(-fontSize, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
         if (hFont == nint.Zero)
             return (int)Math.Ceiling(text.Length * fontSize * 0.62);
         var oldFont = GdiSelectObject(hdc, hFont);
@@ -1105,6 +1289,108 @@ internal class OverlayController : IDisposable
                 pixels[idx] = (byte)outB;
                 pixels[idx + 1] = (byte)outG;
                 pixels[idx + 2] = (byte)outR;
+                pixels[idx + 3] = (byte)Math.Min(255, outA);
+            }
+        }
+    }
+
+    /// <summary>圆角矩形填充（source-over 预乘混合；四角 r 像素按圆方程做覆盖率采样）。</summary>
+    private static void BlendRoundedRect(byte[] pixels, int w, int h, int stride,
+        int x1, int y1, int x2, int y2, int srcB, int srcG, int srcR, int srcA, int radius)
+    {
+        x1 = Math.Clamp(x1, 0, w);
+        x2 = Math.Clamp(x2, 0, w);
+        y1 = Math.Clamp(y1, 0, h);
+        y2 = Math.Clamp(y2, 0, h);
+        if (x2 <= x1 || y2 <= y1) return;
+        int r = Math.Max(0, Math.Min(radius, Math.Min(x2 - x1, y2 - y1) / 2));
+
+        for (int y = y1; y < y2; y++)
+        {
+            double cy = y + 0.5;
+            for (int x = x1; x < x2; x++)
+            {
+                double cx = x + 0.5;
+                int a = srcA;
+                if (r > 0)
+                {
+                    double ccx = cx < x1 + r ? x1 + r : (cx > x2 - r ? x2 - r : cx);
+                    double ccy = cy < y1 + r ? y1 + r : (cy > y2 - r ? y2 - r : cy);
+                    double dx = cx - ccx;
+                    double dy = cy - ccy;
+                    // 只有当点落在某个角的四分之一圆外时才做抗锯齿
+                    if (dx != 0 && dy != 0)
+                    {
+                        double dist = Math.Sqrt(dx * dx + dy * dy);
+                        if (dist > r)
+                        {
+                            double coverage = Math.Clamp(r + 0.5 - dist, 0, 1);
+                            a = (int)Math.Round(srcA * coverage);
+                            if (a <= 0) continue;
+                        }
+                    }
+                }
+                int inv = 255 - a;
+                int idx = y * stride + x * 4;
+                int db = pixels[idx], dg = pixels[idx + 1], dr = pixels[idx + 2], da = pixels[idx + 3];
+                int pb = srcB * a / 255;
+                int pg = srcG * a / 255;
+                int pr = srcR * a / 255;
+                int outA = a + da * inv / 255;
+                pixels[idx] = (byte)Math.Min(255, Math.Min(outA, pb + db * inv / 255));
+                pixels[idx + 1] = (byte)Math.Min(255, Math.Min(outA, pg + dg * inv / 255));
+                pixels[idx + 2] = (byte)Math.Min(255, Math.Min(outA, pr + dr * inv / 255));
+                pixels[idx + 3] = (byte)Math.Min(255, outA);
+            }
+        }
+    }
+
+    /// <summary>1px（或指定厚度）圆角矩形描边：只画圆角矩形内部距边界 ≤ thickness 的像素。</summary>
+    private static void BlendRoundedRectBorder(byte[] pixels, int w, int h, int stride,
+        int x1, int y1, int x2, int y2, int srcB, int srcG, int srcR, int srcA, int radius, int thickness)
+    {
+        int outerX1 = Math.Clamp(x1, 0, w);
+        int outerX2 = Math.Clamp(x2, 0, w);
+        int outerY1 = Math.Clamp(y1, 0, h);
+        int outerY2 = Math.Clamp(y2, 0, h);
+        if (outerX2 <= outerX1 || outerY2 <= outerY1) return;
+        int r = Math.Max(0, Math.Min(radius, Math.Min(outerX2 - outerX1, outerY2 - outerY1) / 2));
+        int t = Math.Max(1, thickness);
+        int premulB = srcB * srcA / 255;
+        int premulG = srcG * srcA / 255;
+        int premulR = srcR * srcA / 255;
+        int inv = 255 - srcA;
+
+        // 逐像素判断：到外层矩形边界的最小距离 ≤ t（四角用圆方程，直角用 min 边距）
+        static double SignedInside(double px, double py, int x1, int y1, int x2, int y2, int rad)
+        {
+            double cx = px + 0.5, cy = py + 0.5;
+            if (rad > 0)
+            {
+                double ccx = cx < x1 + rad ? x1 + rad : (cx > x2 - rad ? x2 - rad : cx);
+                double ccy = cy < y1 + rad ? y1 + rad : (cy > y2 - rad ? y2 - rad : cy);
+                if (ccx != cx || ccy != cy)
+                {
+                    double dx = cx - ccx, dy = cy - ccy;
+                    return rad - Math.Sqrt(dx * dx + dy * dy);
+                }
+            }
+            return Math.Min(Math.Min(cx - x1, x2 - cx), Math.Min(cy - y1, y2 - cy));
+        }
+
+        for (int y = outerY1; y < outerY2; y++)
+        {
+            for (int x = outerX1; x < outerX2; x++)
+            {
+                double d = SignedInside(x, y, outerX1, outerY1, outerX2, outerY2, r);
+                if (d < 0 || d > t) continue;
+
+                int idx = y * stride + x * 4;
+                int db = pixels[idx], dg = pixels[idx + 1], dr = pixels[idx + 2], da = pixels[idx + 3];
+                int outA = srcA + da * inv / 255;
+                pixels[idx] = (byte)Math.Min(255, Math.Min(outA, premulB + db * inv / 255));
+                pixels[idx + 1] = (byte)Math.Min(255, Math.Min(outA, premulG + dg * inv / 255));
+                pixels[idx + 2] = (byte)Math.Min(255, Math.Min(outA, premulR + dr * inv / 255));
                 pixels[idx + 3] = (byte)Math.Min(255, outA);
             }
         }

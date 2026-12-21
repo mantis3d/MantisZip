@@ -1,4 +1,7 @@
 ﻿{
+  "DragOverlay_OccludedBy": "⚠ {0} is here · moving the mouse over it switches target",
+  "DragOverlay_BareHintFull": "Release to extract here (default settings)",
+  "DragOverlay_BareHintShort": "Release to extract",
   "DragZone_Default": "Default",
   "DragZone_Flat": "Flat",
   "DragZone_AlwaysWrap": "Always add root",

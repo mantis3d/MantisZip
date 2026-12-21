@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拖拽覆盖层 · 遮挡避让 — 交互原型</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',Roboto,sans-serif;
+    background:#15152a; color:#eaeaea; padding:24px 20px 60px; min-height:100vh; font-size:14px;
+}
+h1 { text-align:center; color:#6bd46b; font-size:22px; margin-bottom:6px; }
+.subtitle { text-align:center; color:#8a8aa0; font-size:13px; margin-bottom:16px; line-height:1.5; }
+.wrap { max-width:1440px; margin:0 auto; }
+
+/* ═══════ 设计说明 ═══════ */
+.design-notes {
+    background:#1c1c32; border:1px solid #3d3d5c; border-radius:8px;
+    padding:10px 14px; margin-bottom:14px; font-size:12.5px; line-height:1.65; color:#b9b9cc;
+}
+.design-notes summary { cursor:pointer; color:#6bd46b; font-weight:600; }
+.design-notes ul { margin:6px 0 2px 18px; }
+.design-notes li { margin:3px 0; }
+.design-notes code { background:#252540; padding:0 4px; border-radius:3px; color:#e6c35c; }
+
+/* ═══════ 控制条 ═══════ */
+.console {
+    background:#22223c; border:1px solid #3d3d5c; border-radius:8px;
+    padding:12px 16px; margin-bottom:16px;
+}
+.console-row { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; margin-bottom:8px; }
+.console-row:last-child { margin-bottom:0; }
+.console-group { display:flex; flex-direction:column; gap:5px; }
+.console-label { font-size:10px; text-transform:uppercase; letter-spacing:.6px; color:#777; }
+.seg { display:flex; background:#15152a; border:1px solid #3d3d5c; border-radius:6px; overflow:hidden; flex-wrap:wrap; }
+.seg button {
+    padding:5px 11px; border:none; background:transparent; color:#999; cursor:pointer;
+    font-size:12px; transition:all .15s; white-space:nowrap; font-family:inherit;
+}
+.seg button:hover:not(.active) { background:#33335a; color:#eaeaea; }
+.seg button.active { background:#6bd46b; color:#15152a; font-weight:600; }
+#modeSeg button[data-mode="problem"].active { background:#f43643; color:#fff; }
+.scenario-hint { font-size:12px; color:#9a9ab5; margin-top:10px; padding-top:9px; border-top:1px dashed #3a3a58; line-height:1.6; }
+
+/* ═══════ 主布局 ═══════ */
+.main-flex { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+.stage-panel { flex:1 1 900px; min-width:0; }
+.info-panel {
+    flex:0 0 350px; background:#22223c; border:1px solid #3d3d5c; border-radius:8px;
+    padding:14px 15px; font-size:12.5px; line-height:1.55; max-height:900px; overflow-y:auto;
+}
+.info-panel h3 { font-size:12.5px; color:#6bd46b; margin:12px 0 6px; }
+.info-panel h3:first-child { margin-top:0; }
+.info-row { display:flex; justify-content:space-between; gap:10px; padding:2px 0; border-bottom:1px dashed #33335a; }
+.info-row:last-child { border-bottom:none; }
+.info-key { color:#888; white-space:nowrap; }
+.info-val { color:#eaeaea; text-align:right; word-break:break-all; }
+.info-val.mono { font-family:Consolas,'Courier New',monospace; font-size:12px; }
+.info-note { color:#a8a8c0; font-size:12px; margin-top:6px; }
+.info-note li { margin:3px 0 3px 16px; }
+.warn-box {
+    margin-top:8px; padding:7px 9px; border:1px solid #8a3b3b; background:#2e1e1e;
+    border-radius:5px; color:#f39c9c; font-size:12px; line-height:1.55;
+}
+.cand-list { max-height:190px; overflow-y:auto; border:1px solid #33335a; border-radius:5px; }
+.cand-row { display:flex; gap:8px; padding:3px 7px; font-size:11.5px; border-bottom:1px dashed #2b2b47; align-items:center; }
+.cand-row:last-child { border-bottom:none; }
+.cand-row .mono { font-family:Consolas,'Courier New',monospace; color:#8fd3ff; min-width:70px; }
+.cand-row .tier { color:#c9c9dc; flex:1; }
+.cand-row .flags { color:#facc15; white-space:nowrap; }
+.cand-row.contains { background:rgba(250,204,21,.07); }
+.cand-row.chosen { background:rgba(107,212,107,.14); }
+.cand-row.chosen .flags { color:#6bd46b; }
+
+/* ═══════ 舞台 ═══════ */
+.stage-label { font-size:11px; color:#777; margin-bottom:6px; letter-spacing:.5px; }
+.stage-outer {
+    background:#0b0b14; border:1px solid #3d3d5c; border-radius:8px;
+    padding:14px; display:flex; justify-content:center; overflow:hidden;
+}
+.stage-scaler { position:relative; flex:0 0 auto; }
+.stage {
+    position:absolute; left:0; top:0; width:1200px; height:760px;
+    transform-origin:top left; overflow:hidden; background:#0e1322;
+    box-shadow:0 10px 40px rgba(0,0,0,.6); user-select:none;
+}
+.desktop-bg {
+    position:absolute; left:0; top:0; width:1200px; height:720px;
+    background:
+        radial-gradient(circle at 22% 28%, rgba(64,96,180,.55), transparent 46%),
+        radial-gradient(circle at 78% 72%, rgba(110,64,150,.45), transparent 52%),
+        linear-gradient(140deg, #101a36 0%, #131a30 48%, #0b1020 100%);
+}
+.desktop-icons {
+    position:absolute; left:20px; top:18px; display:flex; flex-direction:column;
+    gap:20px; font-size:11px; color:#dbe4ff; text-align:center; pointer-events:none;
+}
+.desktop-icon { display:flex; flex-direction:column; align-items:center; gap:3px; text-shadow:1px 1px 2px #000; }
+.desktop-icon .ico { font-size:22px; }
+.taskbar {
+    position:absolute; left:0; bottom:0; width:1200px; height:40px;
+    background:rgba(10,12,24,.86); border-top:1px solid #2f3556;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 14px; font-size:11.5px; color:#8f9ac0; z-index:20;
+}
+.taskbar .dots { display:flex; gap:3px; margin-right:8px; }
+.taskbar .dots span { width:11px; height:11px; border-radius:3px; background:#2a3358; display:inline-block; }
+.taskbar .tb-left { display:flex; align-items:center; gap:8px; }
+.taskbar .winlogo { width:18px; height:18px; border-radius:3px; background:linear-gradient(135deg,#3b82f6,#60a5fa); margin-right:4px; }
+#simCursor {
+    position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px;
+    border:2px solid #facc15; border-radius:50%; background:rgba(250,204,21,.18);
+    box-shadow:0 0 0 2px rgba(0,0,0,.55); z-index:1000; pointer-events:none;
+}
+
+/* ═══════ 模拟窗口 ═══════ */
+.win-layer { position:absolute; inset:0; z-index:10; }
+.win {
+    position:absolute; border-radius:6px; overflow:hidden; background:#1f1f2b;
+    border:1px solid #46466a; box-shadow:0 10px 30px rgba(0,0,0,.55);
+    display:flex; flex-direction:column;
+}
+.win-titlebar {
+    height:30px; flex:0 0 30px; display:flex; align-items:center; gap:7px;
+    padding:0 10px; background:#2c2c42; color:#d6d6e8; font-size:12px;
+    border-bottom:1px solid #3d3d5c; white-space:nowrap; overflow:hidden;
+}
+.win-occluder { outline:1px solid rgba(255,178,66,.55); }
+.win-occluder .win-titlebar { background:#342f4e; cursor:grab; }
+.win-occluder.dragging .win-titlebar { cursor:grabbing; }
+.win-title { flex:1; overflow:hidden; text-overflow:ellipsis; }
+.win-btns { color:#9a9ab5; font-size:11px; letter-spacing:2px; }
+.win-addr {
+    height:24px; flex:0 0 24px; display:flex; align-items:center; gap:6px;
+    padding:0 10px; font-size:11px; color:#93a0c0; background:#22222e;
+    border-bottom:1px solid #33334a; white-space:nowrap; overflow:hidden;
+}
+.win-body {
+    flex:1; padding:10px 12px; display:flex; flex-wrap:wrap; align-content:flex-start;
+    gap:8px 16px; background:#1f1f2b; font-size:12px; color:#b9b9c8; overflow:hidden;
+}
+.win-item { display:flex; align-items:center; gap:5px; white-space:nowrap; }
+.win-status {
+    height:22px; flex:0 0 22px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 10px; font-size:10.5px; color:#8585a0; border-top:1px solid #33334a; background:#22222e;
+}
+
+/* ═══════ 候选空矩形 ═══════ */
+.cand-layer { position:absolute; inset:0; z-index:950; pointer-events:none; }
+.cand-rect {
+    position:absolute; border:1.5px dashed rgba(96,165,250,.88);
+    background:rgba(96,165,250,.06); overflow:hidden;
+}
+.cand-rect.contains { border-color:#facc15; background:rgba(250,204,21,.08); }
+.cand-rect.chosen { border:2px solid #facc15; }
+.cand-label {
+    position:absolute; left:2px; top:2px; font-size:10px; white-space:nowrap;
+    background:rgba(8,10,22,.82); color:#9ecbff; padding:1px 4px; border-radius:3px;
+}
+.cand-rect.contains .cand-label { color:#facc15; }
+
+/* ═══════ 覆盖层（避让后只画在选中空矩形里；现状模式画满整个窗口） ═══════ */
+.ov-layer { position:absolute; inset:0; z-index:900; pointer-events:none; }
+.ov-panel {
+    position:absolute; box-sizing:border-box; overflow:hidden;
+    background:rgba(107,212,107,0.26); z-index:3;
+}
+.ov-panel.bare { background:rgba(107,212,107,0.14); }
+/* 提案模式：投放区仍与整窗同一套绿色底（不铺深绿色块、条带不压暗）；每个选择格用细描边 + 极轻的同色提亮界定成可点的按钮 */
+.ov-panel.flat, .ov-panel.flat.bare { background:transparent; }
+.ov-panel.flat .ov-strip { background:transparent; }
+.ov-panel.flat .ov-cell { box-shadow: inset 0 0 0 1px rgba(255,255,255,.20); border-radius:6px; background:rgba(107,212,107,0.06); }
+.ov-cover {
+    position:absolute; box-sizing:border-box; z-index:0; pointer-events:none;
+    background:rgba(107,212,107,0.16); border:1px solid rgba(107,212,107,0.55);
+}
+.ov-cover.window-frame {
+    border:6px solid #6bd46b;
+}
+.ov-blocked {
+    position:absolute; box-sizing:border-box; z-index:1; pointer-events:none;
+}
+.ov-blocked.t-dim      { background:rgba(14,17,26,.66);            border:1px solid rgba(148,163,184,.28); }
+.ov-blocked.t-slate    { background:rgba(86,110,150,.28);          border:1px solid rgba(160,184,222,.50); }
+.ov-blocked.t-violet   { background:rgba(110,96,150,.28);          border:1px solid rgba(190,175,230,.50); }
+.ov-blocked.t-sand     { background:rgba(120,112,100,.30);         border:1px solid rgba(214,202,186,.45); }
+.ov-blocked.t-dashed   { background:transparent;                   border:2px dashed rgba(210,216,230,.80); }
+.ov-blocked.t-blur     { background:rgba(18,22,32,.26); backdrop-filter:blur(6px) saturate(.65); }
+.ov-blocked-label {
+    position:absolute; z-index:2; pointer-events:none;
+    font-size:11px;
+    padding:1px 5px; border-radius:3px; white-space:nowrap;
+}
+.ov-blocked-label.t-dim    { color:#cfd6e4; background:rgba(15,18,28,.88); border:1px solid rgba(148,163,184,.30); }
+.ov-blocked-label.t-slate  { color:#d7e2f5; background:rgba(16,22,36,.88); border:1px solid rgba(160,184,222,.45); }
+.ov-blocked-label.t-violet { color:#e4dcf7; background:rgba(22,16,36,.88); border:1px solid rgba(190,175,230,.45); }
+.ov-blocked-label.t-sand   { color:#f0e7da; background:rgba(36,32,26,.88); border:1px solid rgba(214,202,186,.40); }
+.ov-blocked-label.t-dashed { color:#d9deea; background:rgba(14,17,26,.88); border:1px solid rgba(210,216,230,.45); }
+.ov-blocked-label.t-blur   { color:#cfd6e4; background:rgba(15,18,28,.88); border:1px solid rgba(148,163,184,.30); }
+.ov-border {
+    position:absolute; inset:0; box-sizing:border-box; pointer-events:none; z-index:6;
+    border-style:solid; border-color:#6bd46b;
+}
+.ov-strip { position:absolute; background:rgba(0,0,0,0.20); }
+.ov-separator { position:absolute; background:rgba(200,200,200,0.78); }
+.ov-row {
+    position:absolute; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    font-weight:700; text-shadow:1px 1px 0 #101010; box-sizing:border-box; z-index:2;
+    font-family:'Segoe UI','Microsoft YaHei',sans-serif;
+}
+.ov-row.warning { background:rgba(208,48,48,0.45); }
+.ov-cell {
+    position:absolute; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    overflow:hidden; text-align:center; box-sizing:border-box; z-index:3;
+}
+.ov-cell.hovered { background:rgba(235,235,235,0.86); }
+.cell-title {
+    font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    max-width:100%; padding:0 4px;
+}
+.cell-detail {
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; padding:0 4px;
+}
+.ov-bare-hint {
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-weight:700; font-size:13px; color:#ffffff; text-shadow:1px 1px 0 #101010;
+    white-space:nowrap; padding:0 8px; overflow:hidden; z-index:2;
+}
+
+/* ═══════ 图例 ═══════ */
+.legend {
+    display:flex; flex-wrap:wrap; gap:14px; margin-top:10px; font-size:11.5px;
+    color:#8f8fa8; align-items:center; line-height:1.5;
+}
+.legend .item { display:flex; align-items:center; gap:5px; white-space:nowrap; }
+.legend .dot { width:10px; height:10px; border-radius:2px; display:inline-block; }
+.legend .dot.green { background:#6bd46b; }
+.legend .dot.t-dim    { background:rgba(14,17,26,.85); border:1px solid rgba(148,163,184,.5); }
+.legend .dot.t-slate  { background:rgba(86,110,150,.55); border:1px solid rgba(160,184,222,.7); }
+.legend .dot.t-violet { background:rgba(110,96,150,.55); border:1px solid rgba(190,175,230,.7); }
+.legend .dot.t-sand   { background:rgba(120,112,100,.55); border:1px solid rgba(214,202,186,.7); }
+.legend .dot.t-dashed { background:transparent; border:2px dashed rgba(210,216,230,.9); }
+.legend .dot.t-blur   { background:repeating-linear-gradient(90deg, #79859c 0 3px, #a3aec2 3px 6px); border:1px solid rgba(148,163,184,.5); }
+#themeSeg button { display:inline-flex; align-items:center; gap:6px; }
+#themeSeg button .sw { width:11px; height:11px; border-radius:2px; display:inline-block; border:1px solid rgba(255,255,255,.35); box-sizing:border-box; }
+.legend .dash { width:16px; height:0; border-top:2px dashed #facc15; display:inline-block; }
+.legend .dash.blue { border-color:#60a5fa; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>拖拽覆盖层 · 遮挡避让 — 交互原型</h1>
+  <div class="subtitle">
+    目标窗口被别的窗口压住时：绿色边框围住整个目标窗口（整窗都算可投放），里面露出的部分是绿色，另一块颜色/蒙层是被遮挡、鼠标要避开的部分；投放区在可投放区里按「档位优先 → 面积最大」选一块后固定，不再随光标移动。被遮挡区的配色可在控制台里切换（6 套方案，均不含红/橙）。
+  </div>
+
+  <details class="design-notes">
+    <summary>设计要点（点开看）</summary>
+    <ul>
+      <li><b>问题</b>：覆盖层 <code>Topmost</code> + <code>WS_EX_TRANSPARENT</code>，整块盖在目标窗口矩形上（包括被上层窗口压住的部分）；鼠标一滑到被遮挡区域，<code>WindowFromPoint</code> 命中的是上面的窗口，投放区就跟着切走。单纯「锁定矩形内」在全屏窗口上会出不来。</li>
+      <li><b>提案（稳定定位）</b>：① <b>显示</b>：对命中的窗口 <code>W</code>，画出它的整个矩形——<b>绿色边框围着整个目标窗口</b>，表示整窗都可投放；真正露出来的部分 <code>V = R_W − 上层窗口</code> 为绿色（可松手投放到 W），被上层窗口压住的部分用「中性色蒙层 + 说明标签」表示（鼠标移到那里命中的是上层窗口，会正常切过去）。② <b>投放区位置</b>：在 <code>V</code> 的最大空矩形里按「档位更高 → 面积更大 → 位置靠上靠左」选一块，目标窗口不变时<b>不再随光标移动重选</b>，彻底消除“接近格子→格子移走”的循环。投放区底色仍与整窗同一套绿色（不再铺更深/更浓的整块绿底、也不单独画外框），每个选择格用一圈细描边 + 极轻的同色提亮界定成可点的按钮（方案 D）。</li>
+      <li><b>被遮挡区配色（6 套备选，控制台可切）</b>：都不使用红/橙，避免读成“不可投放/禁止”；它们表达的是「这块被上层窗口挡住了、看不到也点不到」，语义交给标签「⚠ XX 在此 · 鼠标移入会切到它」：
+        <code>压暗</code>（整体压暗，像蒙黑纱）、<code>冷灰蓝</code>（半透明冷色蒙层）、<code>淡紫</code>（与绿色色相拉最开）、<code>暖砂</code>（偏暖的卡其蒙层）、<code>去色虚线框</code>（只画中性虚线轮廓、不填色）、<code>毛玻璃</code>（轻微模糊 + 压暗，最像“真被挡住”）。</li>
+      <li><b>何时重选</b>：目标窗口变了、或遮挡/窗口几何变化导致原选定矩形不再完整可见时才重新选（例如新弹窗压住一角）。光标自身移动不触发重选。</li>
+      <li><b>旧版「避让」保留作对照</b>：它按「包含当前光标」选块，能复现“鼠标朝投放区移动、投放区跳到另一块”的问题。旧版与「现状」模式里投放区仍带自己的绿色外框（视觉上框内=投放区、框外=不可投放），仅用于对照；提案模式中绿色边框只画在目标窗口外圈、投放区不再画框。</li>
+      <li><b>放不下时（逐级降级）</b>：常规档（≥480×360）→ 紧凑档（≥320×240）→ 极小档（≥160×80，两格：默认 + 打开解压窗口…）→ 单行提示 → 仅边框轮廓。最后两档没有参数格，但可见像素仍可松手按默认参数投放。</li>
+      <li><b>桌面作为目标</b>：同样按统一规则——露出的桌面为绿色可投放区，上面的窗口盖住的部分用当前选中的遮挡配色。</li>
+    </ul>
+  </details>
+
+  <div class="console">
+    <div class="console-row">
+      <div class="console-group">
+        <span class="console-label">场景</span>
+        <div class="seg" id="scenarioSeg"></div>
+      </div>
+    </div>
+    <div class="console-row">
+      <div class="console-group">
+        <span class="console-label">模式（对比）</span>
+        <div class="seg" id="modeSeg">
+          <button data-mode="fixed" class="active">稳定定位（提案）</button>
+          <button data-mode="avoid">避让（旧版 · 含问题）</button>
+          <button data-mode="problem">现状（问题复现）</button>
+        </div>
+      </div>
+      <div class="console-group">
+        <span class="console-label">被遮挡区配色</span>
+        <div class="seg" id="themeSeg"></div>
+      </div>
+      <div class="console-group">
+        <span class="console-label">显示 / 操作</span>
+        <div class="seg">
+          <button id="toggleCandidates">候选空矩形：开</button>
+          <button id="resetScenario">恢复本场景初始遮挡</button>
+        </div>
+      </div>
+    </div>
+    <div class="scenario-hint" id="themeHint"></div>
+    <div class="scenario-hint" id="scenarioHint"></div>
+  </div>
+
+  <div class="main-flex">
+    <div class="stage-panel">
+      <div class="stage-label">舞台（逻辑 1200×760，底部 40px 为任务栏；鼠标移入即模拟拖拽光标）</div>
+      <div class="stage-outer">
+        <div class="stage-scaler" id="stageScaler">
+          <div class="stage" id="stage">
+            <div class="desktop-bg">
+              <div class="desktop-icons">
+                <div class="desktop-icon"><span class="ico">🖥️</span><span>此电脑</span></div>
+                <div class="desktop-icon"><span class="ico">🗑️</span><span>回收站</span></div>
+              </div>
+            </div>
+            <div class="win-layer" id="winLayer"></div>
+            <div class="cand-layer" id="candLayer"></div>
+            <div class="ov-layer" id="ovLayer"></div>
+            <div class="sim-cursor" id="simCursor"></div>
+            <div class="taskbar">
+              <div class="tb-left"><span class="winlogo"></span><span class="dots"><span></span><span></span><span></span></span>任务栏（不判命中）</div>
+              <div>桌面上可投放（与窗口一致）</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="legend">
+        <span class="item"><i class="dot green"></i>绿色边框 = 整个目标窗口（都算可投放）</span>
+        <span class="item"><i class="dot green"></i>投放区 = 参数选择格（提案模式与整窗同底色，每格细描边 + 轻提亮；方案 D）</span>
+        <span class="item"><i class="dot t-dim" id="legendBlocked"></i><span id="legendBlockedText">被上层窗口挡住（鼠标移过去会切窗口）</span></span>
+        <span class="item"><i class="dash blue"></i>候选空矩形</span>
+        <span class="item"><i class="dash"></i>选中空矩形（投放区位置）</span>
+        <span>带橙色描边的窗口可拖标题栏</span>
+      </div>
+    </div>
+    <div class="info-panel" id="infoPanel"></div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────
+// 常量与场景
+// ─────────────────────────────────────────────────────────────
+const STAGE_W = 1200, STAGE_H = 760, TASKBAR_H = 40, BORDER = 8;
+
+const TIER_RANK = { bare: 0, minimal: 1, compact: 2, normal: 3 };
+const TIER_SHORT = { normal: '常规', compact: '紧凑', minimal: '极小', bare: '仅提示/轮廓' };
+const TIER_NAME = {
+    normal: '常规档（≥480×360）',
+    compact: '紧凑档（≥320×240）',
+    minimal: '极小档（默认 + 打开解压窗口…）',
+    bare: '仅提示 / 仅轮廓（默认参数）'
+};
+
+// 被遮挡区域（上层窗口盖住的部分）的备选配色方案：全部刻意避开红/橙等「警告/禁止」含义
+const BLOCK_THEMES = [
+    { id: 'dim',    name: '压暗',   swatch: 'rgba(14,17,26,.8)',            desc: '把被遮挡区整体压暗（像蒙了一层黑纱）。语义是「这里看不到、点不到」而非「禁止」。绿色仍是唯一亮色，投放区最突出。' },
+    { id: 'slate',  name: '冷灰蓝', swatch: 'rgba(86,110,150,.75)',         desc: '冷灰蓝半透明蒙层 + 细边框。沿用界面里的中性冷色，跟绿色互不抢戏，也不像警告色。' },
+    { id: 'violet', name: '淡紫',   swatch: 'rgba(110,96,150,.75)',         desc: '淡紫半透明蒙层。与绿色在色相上分得最开、且紫色不背「危险」含义，但整体观感偏设计化，需要确认和 App 主题色不冲突。' },
+    { id: 'sand',   name: '暖砂',   swatch: 'rgba(120,112,100,.75)',        desc: '暖砂/卡其半透明蒙层。比冷灰蓝更“软”，但对暗色窗口底色的区分度略弱。' },
+    { id: 'dashed', name: '去色虚线框', swatch: 'transparent',              desc: '不填色，只在被遮挡区画一圈中性色虚线（带标签）。像「这块区域被隔开了」，最不抢眼，但需要靠标签才能让人看懂。' },
+    { id: 'blur',   name: '毛玻璃', swatch: 'rgba(18,22,32,.26)',           desc: '仅加轻微模糊 + 压暗（backdrop-filter），没有色块。最像「真的被别的窗口挡住了」，但原型里只是近似，实际覆盖层做得到与否要另议。' }
+];
+
+const SCENARIOS = [
+    {
+        id: 'partial',
+        name: '① 常规遮挡',
+        hint: '绿色边框围住整个「下载」窗口（整窗都算可投放），被遮挡蒙层是被「文档」盖住、鼠标要避开的部分。投放区固定在最大的空矩形（左侧 550×700），光标在绿色区里怎么移动投放区都不动；移到「文档」上则正常切到「文档」。可拖动「文档」标题栏。',
+        initialCursor: { x: 300, y: 200 },
+        windows: [
+            { id: 'downloads', role: 'target', kind: 'explorer', title: '下载', path: 'D:\\Downloads', x: 50, y: 40, w: 1000, h: 700 },
+            { id: 'documents', role: 'occluder', kind: 'explorer', title: '文档', path: 'D:\\Documents', x: 600, y: 400, w: 520, h: 300 }
+        ]
+    },
+    {
+        id: 'maximized',
+        name: '② 全屏目标',
+        hint: '最大化的资源管理器铺满整屏，中间压着「笔记」小窗口：绿色边框围整个屏，中间那块遮挡蒙层是「笔记」。投放区固定在中下方 1200×260 横条（同档紧凑里面积最大），光标在绿色区里移到左侧 / 右侧 / 上边都不会挪动；移到「笔记」上则正常切到「笔记」窗口。',
+        initialCursor: { x: 200, y: 350 },
+        windows: [
+            { id: 'pc', role: 'target', kind: 'explorer', title: '此电脑', path: '此电脑', x: 0, y: 0, w: 1200, h: 720 },
+            { id: 'notes', role: 'occluder', kind: 'explorer', title: '笔记', path: 'D:\\Notes', x: 430, y: 180, w: 340, h: 280 }
+        ]
+    },
+    {
+        id: 'multi',
+        name: '③ 多窗口遮挡',
+        hint: '上一版“中上方 → 朝投放区移动 → 切到中左”的问题场景：绿色边框围住整个「项目」窗口；现在投放区固定在最大的空矩形 70,220 620×280（中左），光标从中上方跨进中左、再移到别的绿色区都不会重选；被「聊天 / 文档 / 图片」压住的部分是遮挡蒙层。',
+        initialCursor: { x: 500, y: 300 },
+        windows: [
+            { id: 'projects', role: 'target', kind: 'explorer', title: '项目', path: 'D:\\Projects', x: 70, y: 50, w: 960, h: 640 },
+            { id: 'chat', role: 'occluder', kind: 'explorer', title: '聊天', path: 'D:\\Chat', x: 70, y: 50, w: 300, h: 170 },
+            { id: 'docs', role: 'occluder', kind: 'explorer', title: '文档', path: 'D:\\Documents', x: 690, y: 230, w: 360, h: 340 },
+            { id: 'pics', role: 'occluder', kind: 'explorer', title: '图片', path: 'D:\\Pictures', x: 250, y: 500, w: 300, h: 220 }
+        ]
+    },
+    {
+        id: 'narrow',
+        name: '④ 窄条 → 极小档',
+        hint: '绿色边框围住整个「下载」窗口；目标只露出底部 900×150 和右侧 50×600 两块绿色区，其余遮挡蒙层是「文档」。投放区按“档位 → 面积”固定在更大的底部 900×150（极小档：默认 + 打开解压窗口…），鼠标移到右侧绿色区投放区也不动。',
+        initialCursor: { x: 400, y: 570 },
+        windows: [
+            { id: 'downloads', role: 'target', kind: 'explorer', title: '下载', path: 'D:\\Downloads', x: 70, y: 60, w: 900, h: 600 },
+            { id: 'blocker', role: 'occluder', kind: 'explorer', title: '文档', path: 'D:\\Documents', x: 40, y: 40, w: 880, h: 470 }
+        ]
+    },
+    {
+        id: 'corner',
+        name: '⑤ 几乎全遮 → 仅提示/轮廓',
+        hint: '绿色边框围住整个「下载」窗口；目标只剩底部 620×70 和右侧 60×520 两块绿色区，其余遮挡蒙层是「文档」。投放区固定在最大的底部 620×70（单行提示），没有参数格；绿色区里松手仍按默认参数投放，遮挡区上松手则投给「文档」。',
+        initialCursor: { x: 400, y: 565 },
+        windows: [
+            { id: 'downloads', role: 'target', kind: 'explorer', title: '下载', path: 'D:\\Downloads', x: 80, y: 80, w: 620, h: 520 },
+            { id: 'blocker', role: 'occluder', kind: 'explorer', title: '文档', path: 'D:\\Documents', x: 60, y: 60, w: 580, h: 470 }
+        ]
+    }
+];
+
+const ALL_ZONES = [
+    { id: 'preserve', title: '保留完整路径', isAction: false },
+    { id: 'flat', title: '扁平解压', isAction: false },
+    { id: 'alwaysWrap', title: '始终加根', isAction: false },
+    { id: 'openDialog', title: '打开解压窗口…', isAction: true }
+];
+
+const STATE = {
+    scenarioId: 'partial',
+    mode: 'fixed',
+    blockTheme: 'dim',
+    showCandidates: false,
+    cursor: null,
+    windows: [],
+    winEls: {},
+    lastByWindow: {},
+    lockByWindow: {},
+    drag: null,
+    scale: 1,
+    analysis: null
+};
+
+// ─────────────────────────────────────────────────────────────
+// 几何工具
+// ─────────────────────────────────────────────────────────────
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function containsPoint(r, pt) {
+    return pt.x >= r.x && pt.x < r.x + r.w && pt.y >= r.y && pt.y < r.y + r.h;
+}
+
+function intersectArea(a, b) {
+    const x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+    const x2 = Math.min(a.x + a.w, b.x + b.w), y2 = Math.min(a.y + a.h, b.y + b.h);
+    return Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+}
+
+function sameRect(a, b) {
+    return a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+function fitTier(r) {
+    if (r.w >= 480 && r.h >= 360) return 'normal';
+    if (r.w >= 320 && r.h >= 240) return 'compact';
+    if (r.w >= 160 && r.h >= 80) return 'minimal';
+    return 'bare';
+}
+
+function bareHintFor(r) {
+    if (r.w >= 170 && r.h >= 20) return { kind: 'hint', text: '松开解压到此文件夹（默认参数）' };
+    if (r.w >= 72 && r.h >= 18) return { kind: 'hint', text: '松开解压' };
+    return { kind: 'outline', text: '' };
+}
+
+function getHitWindow(pt) {
+    if (!pt) return null;
+    if (pt.x < 0 || pt.y < 0 || pt.x >= STAGE_W || pt.y >= STAGE_H - TASKBAR_H) return null;
+    for (let i = STATE.windows.length - 1; i >= 0; i--) {
+        const w = STATE.windows[i];
+        if (containsPoint(w, pt)) return { win: w, index: i };
+    }
+    return null;
+}
+
+// 枚举 R 减去所有 above 窗口后的所有「最大空矩形」（坐标压缩 + 二维前缀和）
+function maximalEmptyRects(container, above) {
+    const R = { x: container.x, y: container.y, w: container.w, h: container.h };
+    const occ = [];
+    for (const a of above) {
+        if (a.kind === 'desktop') continue;
+        const x1 = Math.max(R.x, a.x), y1 = Math.max(R.y, a.y);
+        const x2 = Math.min(R.x + R.w, a.x + a.w), y2 = Math.min(R.y + R.h, a.y + a.h);
+        if (x2 > x1 && y2 > y1) occ.push({ x: x1, y: y1, x2: x2, y2: y2 });
+    }
+    if (occ.length === 0) return [{ x: R.x, y: R.y, w: R.w, h: R.h }];
+
+    const xsSet = new Set([R.x, R.x + R.w]);
+    const ysSet = new Set([R.y, R.y + R.h]);
+    for (const o of occ) {
+        xsSet.add(o.x); xsSet.add(o.x2);
+        ysSet.add(o.y); ysSet.add(o.y2);
+    }
+    const xs = Array.from(xsSet).sort((a, b) => a - b);
+    const ys = Array.from(ysSet).sort((a, b) => a - b);
+    const nx = xs.length - 1, ny = ys.length - 1;
+
+    const blocked = Array.from({ length: ny }, (_, cy) =>
+        Array.from({ length: nx }, (_, cx) => {
+            const mx = (xs[cx] + xs[cx + 1]) / 2;
+            const my = (ys[cy] + ys[cy + 1]) / 2;
+            return occ.some(o => mx > o.x && mx < o.x2 && my > o.y && my < o.y2);
+        })
+    );
+
+    const pref = Array.from({ length: ny + 1 }, () => new Array(nx + 1).fill(0));
+    for (let cy = 0; cy < ny; cy++) {
+        for (let cx = 0; cx < nx; cx++) {
+            pref[cy + 1][cx + 1] = pref[cy][cx + 1] + pref[cy + 1][cx] - pref[cy][cx] + (blocked[cy][cx] ? 1 : 0);
+        }
+    }
+    const sum = (cx1, cy1, cx2, cy2) =>
+        pref[cy2 + 1][cx2 + 1] - pref[cy1][cx2 + 1] - pref[cy2 + 1][cx1] + pref[cy1][cx1];
+
+    const results = [];
+    for (let a = 0; a < nx; a++) {
+        for (let b = a; b < nx; b++) {
+            for (let c = 0; c < ny; c++) {
+                for (let d = c; d < ny; d++) {
+                    if (sum(a, c, b, d) !== 0) continue;
+                    // 只要还能朝任一方向扩一格，就不是最大空矩形
+                    if (a > 0 && sum(a - 1, c, a - 1, d) === 0) continue;
+                    if (b < nx - 1 && sum(b + 1, c, b + 1, d) === 0) continue;
+                    if (c > 0 && sum(a, c - 1, b, c - 1) === 0) continue;
+                    if (d < ny - 1 && sum(a, d + 1, b, d + 1) === 0) continue;
+                    results.push({
+                        x: xs[a], y: ys[c],
+                        w: xs[b + 1] - xs[a], h: ys[d + 1] - ys[c]
+                    });
+                }
+            }
+        }
+    }
+    return results;
+}
+
+// 复刻 OverlayLayout.Compute：条带厚、格子矩形与分隔线（局部坐标）
+function computeLayout(w, h, zoneCount, hasAction) {
+    const horizontal = h > 0 && (w / h) >= 1.75;
+    let strip = horizontal
+        ? Math.max(64, Math.floor(h * 0.08))
+        : Math.max(150, Math.floor(w * 0.12));
+    strip = Math.min(strip, horizontal ? h : w);
+
+    const total = horizontal ? w : h;
+    const action = hasAction && zoneCount >= 2;
+    const actionCount = action ? 1 : 0;
+    const paramCount = Math.max(0, zoneCount - actionCount);
+
+    const lengths = new Array(zoneCount).fill(0);
+    const separator = action && paramCount > 0 ? 2 : 0;
+    const available = Math.max(0, total - separator);
+    const actionLength = action ? Math.floor(available / 3) : 0;
+    const paramArea = Math.max(0, available - actionLength);
+
+    if (paramCount > 0) {
+        if (paramCount === 1) {
+            lengths[0] = paramArea;
+        } else {
+            const first = (paramCount === 2 && !action)
+                ? Math.floor(paramArea / 2)
+                : Math.floor(paramArea * 0.4);
+            lengths[0] = first;
+            const rest = Math.max(0, paramArea - first);
+            const restCount = paramCount - 1;
+            const each = restCount > 0 ? Math.floor(rest / restCount) : 0;
+            for (let i = 1; i < paramCount; i++) lengths[i] = each;
+            if (restCount > 0) lengths[paramCount - 1] += rest - each * restCount;
+        }
+    }
+    if (action) lengths[zoneCount - 1] = actionLength;
+
+    const rects = [];
+    let separatorRect = null;
+    let offset = 0;
+    for (let i = 0; i < zoneCount; i++) {
+        if (horizontal) {
+            const x = offset, y = h - strip;
+            rects.push({ x, y, w: lengths[i], h: strip });
+            offset += lengths[i];
+            if (action && i === paramCount - 1) {
+                separatorRect = { x: offset, y, w: separator, h: strip };
+                offset += separator;
+            }
+        } else {
+            const x = w - strip, y = offset;
+            rects.push({ x, y, w: strip, h: lengths[i] });
+            offset += lengths[i];
+            if (action && i === paramCount - 1) {
+                separatorRect = { x, y: offset, w: strip, h: separator };
+                offset += separator;
+            }
+        }
+    }
+    return { horizontal, stripThickness: strip, rects, separatorRect };
+}
+
+function displayZonesFor(tier) {
+    if (tier === 'minimal') {
+        return {
+            zones: [
+                { id: 'default', title: '默认', isAction: false },
+                { id: 'openDialog', title: '打开解压窗口…', isAction: true }
+            ],
+            hasAction: true
+        };
+    }
+    return { zones: ALL_ZONES, hasAction: true };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 选择与判定
+// ─────────────────────────────────────────────────────────────
+// 旧版「避让」：光标所在候选优先（会随光标切换）
+function chooseCandidateByCursor(pool) {
+    if (!pool || !pool.length) return null;
+    return pool.slice().sort((a, b) => {
+        if (a.rank !== b.rank) return b.rank - a.rank;
+        const areaA = a.w * a.h, areaB = b.w * b.h;
+        if (areaA !== areaB) return areaB - areaA;
+        return (b.overlapPrev || 0) - (a.overlapPrev || 0);
+    })[0];
+}
+
+// 提案「稳定定位」：档位更高 → 面积更大 → 位置靠上靠左（确定性，不看光标）
+function chooseCandidateStable(candidates) {
+    if (!candidates || !candidates.length) return null;
+    return candidates.slice().sort((a, b) => {
+        if (a.rank !== b.rank) return b.rank - a.rank;
+        const areaA = a.w * a.h, areaB = b.w * b.h;
+        if (areaA !== areaB) return areaB - areaA;
+        if (a.y !== b.y) return a.y - b.y;
+        return a.x - b.x;
+    })[0];
+}
+
+function rectInside(inner, outer) {
+    return inner.x >= outer.x && inner.y >= outer.y &&
+        inner.x + inner.w <= outer.x + outer.w &&
+        inner.y + inner.h <= outer.y + outer.h;
+}
+
+function clipRect(r, clip) {
+    const x1 = Math.max(r.x, clip.x), y1 = Math.max(r.y, clip.y);
+    const x2 = Math.min(r.x + r.w, clip.x + clip.w), y2 = Math.min(r.y + r.h, clip.y + clip.h);
+    if (x2 <= x1 || y2 <= y1) return null;
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+}
+
+function analyze(pt) {
+    const hitInfo = getHitWindow(pt);
+    if (!hitInfo) return null;
+    const { win, index } = hitInfo;
+    const above = STATE.windows.slice(index + 1);
+    const freeRects = maximalEmptyRects(win, above);
+    const prev = STATE.lastByWindow[win.id] || null;
+
+    const candidates = freeRects.map(r => {
+        const tier = fitTier(r);
+        return {
+            ...r, tier, rank: TIER_RANK[tier],
+            contains: containsPoint(r, pt),
+            overlapPrev: prev ? intersectArea(r, prev) : 0
+        };
+    });
+
+    // 遮挡矩形（目标窗口范围内、被上层窗口盖住的部分，按可见遮挡窗口裁剪）
+    const winRect = { x: win.x, y: win.y, w: win.w, h: win.h };
+    const blocks = [];
+    for (const a of above) {
+        if (a.kind === 'desktop') continue;
+        const c = clipRect(a, winRect);
+        if (c) blocks.push({ x: c.x, y: c.y, w: c.w, h: c.h, label: a.title });
+    }
+
+    let placement, chosen = null, tier, chooseReason;
+    if (STATE.mode === 'fixed') {
+        // 已锁定的矩形：只要仍在候选里（仍完整可见）就沿用
+        const lock = STATE.lockByWindow[win.id];
+        let locked = null;
+        if (lock) {
+            const hit = candidates.find(c => sameRect(c, lock));
+            if (hit) locked = hit;
+        }
+        if (locked) {
+            chosen = locked;
+            chooseReason = `沿用已锁定位置（${locked.w}×${locked.h}，仍完整可见）`;
+        } else {
+            chosen = chooseCandidateStable(candidates);
+            chooseReason = lock
+                ? `原锁定位置（${lock.w}×${lock.h}）被遮挡或已不可见 → 按「档位更高 → 面积更大 → 靠上靠左」重选 ${chosen.w}×${chosen.h}`
+                : `首次选定：按「档位更高 → 面积更大 → 靠上靠左」从 ${candidates.length} 个候选里取 ${chosen.w}×${chosen.h}`;
+        }
+        STATE.lockByWindow[win.id] = { x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h };
+        placement = { x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h };
+        tier = chosen.tier;
+        STATE.lastByWindow[win.id] = { x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h };
+    } else if (STATE.mode === 'avoid') {
+        const pool = candidates.filter(c => c.contains);
+        chosen = chooseCandidateByCursor(pool.length ? pool : candidates);
+        placement = { x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h };
+        tier = chosen.tier;
+        STATE.lastByWindow[win.id] = { x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h };
+        const poolText = pool.length <= 1
+            ? '包含光标的候选空矩形只有 1 个'
+            : `含光标的候选 ${pool.length} 个 → 按「档位更高 → 面积更大 → 与上一帧更重合」取 ${chosen.w}×${chosen.h}`;
+        chooseReason = `旧版避让：${poolText}（光标一跨入更大的含光标候选就会换块）`;
+    } else {
+        placement = { x: win.x, y: win.y, w: win.w, h: win.h };
+        tier = fitTier(placement);
+        chooseReason = '现状不避让';
+    }
+
+    let zones = [], layout = null, hoveredIdx = -1;
+    if (tier !== 'bare') {
+        const disp = displayZonesFor(tier);
+        zones = disp.zones;
+        layout = computeLayout(placement.w, placement.h, zones.length, disp.hasAction);
+        if (containsPoint(placement, pt)) {
+            const lx = pt.x - placement.x, ly = pt.y - placement.y;
+            for (let i = 0; i < layout.rects.length && i < zones.length; i++) {
+                const r = layout.rects[i];
+                if (lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h) {
+                    hoveredIdx = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    const hoveredZone = hoveredIdx >= 0 ? zones[hoveredIdx] : null;
+    const lines = buildMainLines(hoveredZone, win, tier);
+    return {
+        pt, win, above, candidates, chosen, placement, tier, blocks,
+        zones, layout, hoveredIdx, lines, chooseReason
+    };
+}
+
+function buildMainLines(hoveredZone, win, tier) {
+    const path = win.path || '桌面';
+    if (hoveredZone && hoveredZone.isAction) {
+        return [{ text: '在窗口里选择位置', indentLevel: 0, warning: false, color: '#ffffff' }];
+    }
+    const lines = [{ text: '解压到 ' + path, indentLevel: 0, warning: false, color: '#ffffff' }];
+    const id = hoveredZone ? hoveredZone.id : 'preserve';
+    if (tier === 'minimal') return lines;
+    if (id === 'flat') {
+        lines.push({ text: 'readme.txt', indentLevel: 1, warning: false, color: '#ffffff' });
+        lines.push({ text: '⚠ setup.exe（已存在）', indentLevel: 1, warning: true, color: '#ffffff' });
+        lines.push({ text: 'config.json', indentLevel: 1, warning: false, color: '#ffffff' });
+    } else if (id === 'alwaysWrap') {
+        lines.push({ text: 'archive/', indentLevel: 1, warning: false, color: '#ffffff' });
+        lines.push({ text: 'readme.txt', indentLevel: 2, warning: false, color: '#ffffff' });
+        lines.push({ text: 'setup.exe', indentLevel: 2, warning: false, color: '#ffffff' });
+    } else if (id === 'default') {
+        // 极小档默认：只显示目标路径一行
+    } else {
+        lines.push({ text: '项目文档/', indentLevel: 1, warning: false, color: '#ffffff' });
+        lines.push({ text: 'readme.txt', indentLevel: 2, warning: false, color: '#ffffff' });
+        lines.push({ text: 'setup.exe', indentLevel: 2, warning: false, color: '#ffffff' });
+    }
+    return lines;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 渲染：覆盖层
+// ─────────────────────────────────────────────────────────────
+let measureCanvas = null;
+function measureText(text, fontSize) {
+    if (!measureCanvas) measureCanvas = document.createElement('canvas');
+    const ctx = measureCanvas.getContext('2d');
+    ctx.font = `700 ${fontSize}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+    return ctx.measureText(text).width;
+}
+
+function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function abbrevPath(path, keep) {
+    if (!path) return '';
+    if (!path.includes('\\')) return path;
+    const parts = path.split('\\');
+    if (parts.length <= keep + 1) return path;
+    return parts.slice(0, 2).join('\\') + '\\…\\' + parts.slice(-(keep - 1)).join('\\');
+}
+
+function rowHtml(line, x, y, w, h, fontSize, paddingLeft, paddingRight) {
+    const color = line.color || '#ffffff';
+    return `<div class="ov-row${line.warning ? ' warning' : ''}" style="left:${x}px;top:${y}px;width:${Math.max(1, w)}px;height:${h}px;line-height:${h}px;font-size:${fontSize}px;padding-left:${paddingLeft}px;padding-right:${paddingRight}px;color:${color};">${escapeHtml(line.text)}</div>`;
+}
+
+function renderMainRows(p, layout, tier, lines) {
+    if (!lines || !lines.length) return '';
+    const horizontal = layout.horizontal;
+    const strip = layout.stripThickness;
+    const mainLeft = BORDER;
+    const mainRight = horizontal ? p.w - BORDER : p.w - strip;
+    const mainTop = BORDER + 4;
+    const mainBottom = horizontal ? p.h - strip : p.h - BORDER;
+    const mainW = Math.max(0, mainRight - mainLeft);
+    const mainH = Math.max(0, mainBottom - mainTop);
+    let out = '';
+
+    if (tier === 'minimal') {
+        const line = lines[0];
+        if (!line) return '';
+        const lh = 24;
+        out += rowHtml(line, mainLeft + 8, mainTop, Math.max(10, mainW - 16), lh, 16, 0, 0);
+        return out;
+    }
+    if (tier === 'compact') {
+        const font = 12, lh = 18, indent = 16;
+        let y = mainTop + 4;
+        for (const line of lines) {
+            if (y + lh > mainBottom + 4) break;
+            const x = mainLeft + 8 + line.indentLevel * indent;
+            const width = Math.max(10, mainRight - 8 - x);
+            out += rowHtml(line, x, y, width, lh, font, 0, 0);
+            y += lh;
+        }
+        return out;
+    }
+
+    // 常规档：按最长一行紧致定宽、整块居中，行内左对齐
+    const font = Math.max(16, Math.min(28, Math.round(20 * Math.min(p.w, p.h) / 600)));
+    const lh = Math.round(font * 1.5);
+    const indent = Math.round(font * 0.8);
+    const maxRows = Math.max(1, Math.floor((mainH - 8) / lh));
+    const shown = lines.slice(0, maxRows);
+    const maxAllowedW = Math.max(120, Math.min(mainW - 24, 900));
+    let naturalW = 0;
+    for (const line of shown) {
+        const needed = line.indentLevel * indent + measureText(line.text, font) + 6 + 2;
+        if (needed > naturalW) naturalW = needed;
+    }
+    const colW = Math.max(120, Math.min(Math.ceil(naturalW), maxAllowedW));
+    const colX = mainLeft + Math.round((mainW - colW) / 2);
+    const blockH = shown.length * lh;
+    const blockTop = mainTop + Math.max(0, Math.floor((mainH - blockH) / 2));
+    shown.forEach((line, i) => {
+        out += rowHtml(line, colX, blockTop + i * lh, colW, lh, font, line.indentLevel * indent, 6);
+    });
+    return out;
+}
+
+function renderOverlay(analysis) {
+    const layer = document.getElementById('ovLayer');
+    if (!analysis) { layer.innerHTML = ''; return; }
+    const { placement: p, tier, zones, layout, hoveredIdx, lines, win } = analysis;
+    const color = '#6bd46b';
+
+    let base = '';
+    if (STATE.mode === 'fixed') {
+        const winRect = { x: win.x, y: win.y, w: win.w, h: win.h };
+        // 绿色边框围住整个目标窗口（整窗都算可投放）；窗内先铺绿色可见底，再盖上被遮挡区（配色见 BLOCK_THEMES）。
+        // 遮挡块只覆盖到边框内侧，不压住窗口绿色边框。
+        base += `<div class="ov-cover window-frame" style="left:${winRect.x}px;top:${winRect.y}px;width:${winRect.w}px;height:${winRect.h}px;"></div>`;
+        const frameInset = 6;
+        const innerWin = { x: winRect.x + frameInset, y: winRect.y + frameInset, w: Math.max(0, winRect.w - frameInset * 2), h: Math.max(0, winRect.h - frameInset * 2) };
+        const themeId = STATE.blockTheme || 'dim';
+        for (const b of analysis.blocks) {
+            const cb = clipRect(b, innerWin);
+            if (!cb) continue;
+            base += `<div class="ov-blocked t-${themeId}" style="left:${cb.x}px;top:${cb.y}px;width:${cb.w}px;height:${cb.h}px;"></div>`;
+            // 遮挡标签放在遮挡块左上角（能放下才显示）；「去色虚线框」本身不填色，标签可稍小也显示
+            if (cb.w >= 64 && cb.h >= 22) {
+                base += `<div class="ov-blocked-label t-${themeId}" style="left:${cb.x + 4}px;top:${cb.y + 4}px;">⚠ ${escapeHtml(b.label)} 在此 · 鼠标移入会切到它</div>`;
+            }
+        }
+    }
+
+    if (tier === 'bare') {
+        const hint = bareHintFor(p);
+        layer.innerHTML = (STATE.mode === 'fixed' ? base : '') + `<div class="ov-panel bare${STATE.mode === 'fixed' ? ' flat' : ''}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;">
+            ${hint.text ? `<div class="ov-bare-hint">${escapeHtml(hint.text)}</div>` : ''}
+            ${STATE.mode === 'fixed' ? '' : `<div class="ov-border" style="border-width:4px;border-color:${color};"></div>`}
+        </div>`;
+        return;
+    }
+
+    const { horizontal, stripThickness, rects, separatorRect } = layout;
+    let inner = '';
+    if (horizontal) {
+        inner += `<div class="ov-strip" style="left:${BORDER}px;top:${p.h - stripThickness}px;width:${Math.max(0, p.w - BORDER * 2)}px;height:${Math.max(0, stripThickness - BORDER)}px;"></div>`;
+    } else {
+        inner += `<div class="ov-strip" style="left:${p.w - stripThickness}px;top:${BORDER}px;width:${Math.max(0, stripThickness - BORDER)}px;height:${Math.max(0, p.h - BORDER * 2)}px;"></div>`;
+    }
+    if (separatorRect) {
+        inner += `<div class="ov-separator" style="left:${separatorRect.x}px;top:${separatorRect.y}px;width:${separatorRect.w}px;height:${separatorRect.h}px;"></div>`;
+    }
+
+    const cellTitleSize = tier === 'normal' ? 13 : tier === 'compact' ? 12 : 16;
+    const drawDetail = tier === 'normal';
+    for (let i = 0; i < zones.length && i < rects.length; i++) {
+        const z = zones[i], r = rects[i];
+        if (r.w <= 0 || r.h <= 0) continue;
+        const hovered = i === hoveredIdx;
+        const titleColor = hovered ? '#101010' : '#ffffff';
+        const detailColor = hovered ? '#303030' : '#c8c8c8';
+        let cellHtml = `<div class="ov-cell${hovered ? ' hovered' : ''}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;">
+            <div class="cell-title" style="font-size:${cellTitleSize}px;color:${titleColor};">${escapeHtml(z.title)}</div>`;
+        if (drawDetail && !z.isAction && r.h >= 36) {
+            cellHtml += `<div class="cell-detail" style="font-size:11px;color:${detailColor};">${escapeHtml(abbrevPath(win.path || '桌面', 3))}</div>`;
+        }
+        cellHtml += '</div>';
+        inner += cellHtml;
+    }
+
+    inner += renderMainRows(p, layout, tier, lines);
+    if (STATE.mode !== 'fixed') {
+        inner += `<div class="ov-border" style="border-width:${BORDER}px;border-color:${color};"></div>`;
+    }
+    layer.innerHTML = (STATE.mode === 'fixed' ? base : '') + `<div class="ov-panel${STATE.mode === 'fixed' ? ' flat' : ''}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;">${inner}</div>`;
+}
+
+function renderCandidateOutlines(analysis) {
+    const layer = document.getElementById('candLayer');
+    if (!analysis || STATE.mode === 'problem' || !STATE.showCandidates) {
+        layer.innerHTML = '';
+        return;
+    }
+    let html = '';
+    for (const c of analysis.candidates) {
+        const chosen = analysis.chosen && sameRect(c, analysis.chosen);
+        html += `<div class="cand-rect${c.contains ? ' contains' : ''}${chosen ? ' chosen' : ''}" style="left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px;">
+            <span class="cand-label">${c.w}×${c.h} · ${TIER_SHORT[c.tier]}${STATE.mode === 'avoid' && c.contains ? ' · 含光标' : ''}${chosen ? ' ★选中' : ''}</span>
+        </div>`;
+    }
+    layer.innerHTML = html;
+}
+
+function renderInfo(analysis) {
+    const el = document.getElementById('infoPanel');
+    let html = '';
+    if (!analysis) {
+        html += '<h3>当前判定</h3>';
+        html += `<div class="info-note">${STATE.cursor ? '光标在任务栏或舞台边界上（不判命中）。' : '把鼠标移入左侧舞台，开始模拟拖拽光标；下面的信息会实时更新。'}</div>`;
+        html += staticNotesHtml();
+        el.innerHTML = html;
+        return;
+    }
+    const a = analysis;
+    const modeText = STATE.mode === 'fixed' ? '稳定定位（提案）'
+        : STATE.mode === 'avoid' ? '避让（旧版 · 含问题）' : '现状（问题复现）';
+    html += '<h3>当前判定</h3>';
+    html += infoRow('模式', modeText);
+    html += infoRow('光标（逻辑坐标）', `(${Math.round(a.pt.x)}, ${Math.round(a.pt.y)})`, true);
+    html += infoRow('命中窗口', `${a.win.title}（${a.win.kind === 'desktop' ? '桌面' : a.win.path}）`);
+    const aboveNames = a.above.map(w => w.title).join('、') || '无';
+    html += infoRow('其上方遮挡窗口', `${a.above.length} 个${a.above.length ? '：' + aboveNames : ''}`);
+    const coloredPart = a.pt && a.blocks.some(b => containsPoint(b, a.pt));
+    if (STATE.mode === 'fixed') {
+        const theme = BLOCK_THEMES.find(t => t.id === STATE.blockTheme) || BLOCK_THEMES[0];
+        html += infoRow('光标所在颜色区', coloredPart
+            ? `被遮挡蒙层「${theme.name}」（被「${a.blocks.find(b => containsPoint(b, a.pt)).label}」挡住）`
+            : '绿色（可投放区）');
+    }
+
+    html += `<h3>可见空矩形候选（${a.candidates.length}）</h3>`;
+    html += '<div class="cand-list">';
+    for (const c of a.candidates) {
+        const isChosen = a.chosen && sameRect(c, a.chosen);
+        html += `<div class="cand-row${c.contains ? ' contains' : ''}${isChosen ? ' chosen' : ''}">
+            <span class="mono">${c.w}×${c.h}</span>
+            <span class="tier">${TIER_SHORT[c.tier]}</span>
+            <span class="flags">${STATE.mode === 'avoid' && c.contains ? '含光标 ' : ''}${isChosen ? '★选中' : ''}</span>
+        </div>`;
+    }
+    html += '</div>';
+
+    html += '<h3>投放区安置</h3>';
+    html += infoRow('安置矩形', `(${a.placement.x}, ${a.placement.y}) ${a.placement.w}×${a.placement.h}`, true);
+    html += infoRow('档位', TIER_NAME[a.tier]);
+    if (STATE.mode !== 'problem') {
+        html += `<div class="info-note">${escapeHtml(a.chooseReason)}</div>`;
+        if (a.tier === 'bare') {
+            const hint = bareHintFor(a.placement);
+            html += `<div class="info-note">这个空矩形放不下格子：${hint.kind === 'hint' ? '只显示单行提示' : '仅剩边框轮廓'}；命中仍是「${escapeHtml(a.win.title)}」，可直接松手按默认参数投放。</div>`;
+        }
+    } else {
+        html += `<div class="warn-box">现状不避让：覆盖层铺满「${escapeHtml(a.win.title)}」整个窗口，被遮挡的部分也会画在上层窗口上面。光标进入那片区域时，命中窗口会切到上层窗口，投放区随之跳走。</div>`;
+    }
+    html += staticNotesHtml();
+    el.innerHTML = html;
+}
+
+function infoRow(k, v, mono) {
+    return `<div class="info-row"><span class="info-key">${k}</span><span class="info-val${mono ? ' mono' : ''}">${escapeHtml(v)}</span></div>`;
+}
+
+function staticNotesHtml() {
+    return `<h3>说明</h3><ul class="info-note">
+        <li>遮挡窗口可拖标题栏移动；拖动时命中最上层窗口（投放区随窗口走）；移开遮挡后若原锁定块被盖住会重选一次，否则投放区位置不变。</li>
+        <li>提案（稳定定位）：① 整窗显示——绿色边框围着整个目标窗口（整窗都算可投放），露出的部分是绿色，中性蒙层/虚线框=被遮挡（鼠标移入会切到遮挡窗口）；② 投放区在空矩形里按「档位更高 → 面积更大 → 靠上靠左」选一块后<b>不随光标移动</b>；只有目标窗口变了，或原选定块不再完整可见（被新遮挡 / 窗口移动缩放）时才重选。投放区底色仍与整窗同一套绿色（不再铺更深/更浓的整块绿底、也不单独画边框），每个选择格用一圈细描边 + 极轻的同色提亮界定成可点的按钮（方案 D）。</li>
+        <li>档位阈值（按所选空矩形尺寸）：常规 ≥480×360；紧凑 ≥320×240；极小 ≥160×80（两格：默认 + 打开解压窗口）；更小 → 单行提示（≥170×20）或仅轮廓，仍可按默认参数投放。</li>
+        <li>旧版避让优先级：包含当前光标 → 档位更高 → 面积更大 → 与上一帧重叠更多（仅作对照，能复现“朝投放区移动→投放区换块”）。</li>
+        <li>舞台 1200×760 逻辑像素，底部 40px 任务栏不判命中；缩放只影响显示。</li>
+    </ul>`;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 模拟窗口 DOM
+// ─────────────────────────────────────────────────────────────
+function buildStageWindows() {
+    const layer = document.getElementById('winLayer');
+    layer.innerHTML = '';
+    STATE.winEls = {};
+    for (const w of STATE.windows) {
+        if (w.kind === 'desktop') continue;
+        const el = document.createElement('div');
+        el.className = 'win ' + (w.role === 'occluder' ? 'win-occluder' : 'win-target');
+        el.dataset.id = w.id;
+        applyWinRect(el, w);
+        el.innerHTML = `
+            <div class="win-titlebar">
+                <span class="win-ico">📁</span>
+                <span class="win-title">${escapeHtml(w.title)} — 文件资源管理器</span>
+                <span class="win-btns">— □ ×</span>
+            </div>
+            <div class="win-addr">📁 ${escapeHtml(w.path)}</div>
+            <div class="win-body">
+                ${['📁 项目文档', '📄 readme.txt', '⚙️ setup.exe', '📄 config.json', '🖼️ 截图.png', '📁 备份']
+                    .map(x => `<div class="win-item">${x}</div>`).join('')}
+            </div>
+            <div class="win-status"><span>${w.w}×${w.h}</span><span>${w.role === 'occluder' ? '（可拖动标题栏）' : '目标窗口'}</span></div>`;
+        STATE.winEls[w.id] = el;
+        if (w.role === 'occluder') {
+            const tb = el.querySelector('.win-titlebar');
+            tb.addEventListener('pointerdown', e => startDrag(e, w, el, tb));
+        }
+        layer.appendChild(el);
+    }
+}
+
+function applyWinRect(el, w) {
+    el.style.left = w.x + 'px';
+    el.style.top = w.y + 'px';
+    el.style.width = w.w + 'px';
+    el.style.height = w.h + 'px';
+}
+
+function startDrag(e, win, el, handle) {
+    e.preventDefault();
+    const pt = toLogical(e);
+    STATE.drag = { win, el, offsetX: pt.x - win.x, offsetY: pt.y - win.y };
+    el.classList.add('dragging');
+    try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    STATE.cursor = { x: clamp(pt.x, 0, STAGE_W - 1), y: clamp(pt.y, 0, STAGE_H - 1) };
+    updateFromPointer();
+}
+
+function toLogical(e) {
+    const rect = document.getElementById('stageScaler').getBoundingClientRect();
+    return {
+        x: (e.clientX - rect.left) / STATE.scale,
+        y: (e.clientY - rect.top) / STATE.scale
+    };
+}
+
+// ─────────────────────────────────────────────────────────────
+// 主循环 / 事件
+// ─────────────────────────────────────────────────────────────
+function updateSimCursor() {
+    const el = document.getElementById('simCursor');
+    if (!STATE.cursor) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.style.left = STATE.cursor.x + 'px';
+    el.style.top = STATE.cursor.y + 'px';
+}
+
+function updateFromPointer() {
+    updateSimCursor();
+    const analysis = STATE.cursor ? analyze(STATE.cursor) : null;
+    STATE.analysis = analysis;
+    renderCandidateOutlines(analysis);
+    renderOverlay(analysis);
+    renderInfo(analysis);
+}
+
+function updateScale() {
+    const outer = document.querySelector('.stage-outer');
+    const availW = Math.max(300, outer.clientWidth - 28);
+    const scale = Math.min(1, availW / STAGE_W, 640 / STAGE_H);
+    STATE.scale = scale;
+    const scaler = document.getElementById('stageScaler');
+    scaler.style.width = Math.round(STAGE_W * scale) + 'px';
+    scaler.style.height = Math.round(STAGE_H * scale) + 'px';
+    document.getElementById('stage').style.transform = `scale(${scale})`;
+    updateFromPointer();
+}
+
+function buildConsoleUI() {
+    const seg = document.getElementById('scenarioSeg');
+    seg.innerHTML = '';
+    for (const s of SCENARIOS) {
+        const b = document.createElement('button');
+        b.textContent = s.name;
+        b.dataset.id = s.id;
+        b.addEventListener('click', () => applyScenario(s.id));
+        seg.appendChild(b);
+    }
+    const themeSeg = document.getElementById('themeSeg');
+    themeSeg.innerHTML = '';
+    for (const t of BLOCK_THEMES) {
+        const b = document.createElement('button');
+        b.dataset.theme = t.id;
+        b.innerHTML = `<i class="sw" style="background:${t.swatch};${t.id === 'dashed' ? 'border:2px dashed #d2d8e6;' : ''}"></i>${escapeHtml(t.name)}`;
+        b.addEventListener('click', () => {
+            STATE.blockTheme = t.id;
+            updateConsoleUI();
+            updateFromPointer();
+        });
+        themeSeg.appendChild(b);
+    }
+    document.getElementById('modeSeg').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-mode]');
+        if (!btn) return;
+        STATE.mode = btn.dataset.mode;
+        updateConsoleUI();
+        updateFromPointer();
+    });
+    document.getElementById('toggleCandidates').addEventListener('click', () => {
+        STATE.showCandidates = !STATE.showCandidates;
+        updateConsoleUI();
+        updateFromPointer();
+    });
+    document.getElementById('resetScenario').addEventListener('click', () => applyScenario(STATE.scenarioId));
+}
+
+function updateConsoleUI() {
+    document.querySelectorAll('#scenarioSeg button').forEach(b => b.classList.toggle('active', b.dataset.id === STATE.scenarioId));
+    document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === STATE.mode));
+    document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('active', b.dataset.theme === STATE.blockTheme));
+    document.getElementById('toggleCandidates').textContent = '候选空矩形：' + (STATE.showCandidates ? '开' : '关');
+    const theme = BLOCK_THEMES.find(t => t.id === STATE.blockTheme) || BLOCK_THEMES[0];
+    const legendDot = document.getElementById('legendBlocked');
+    if (legendDot) legendDot.className = 'dot t-' + theme.id;
+    const legendText = document.getElementById('legendBlockedText');
+    if (legendText) legendText.textContent = '被上层窗口挡住（当前配色：' + theme.name + '）；鼠标移过去会切窗口';
+    const themeHint = document.getElementById('themeHint');
+    if (themeHint) themeHint.textContent = '遮挡区配色「' + theme.name + '」：' + theme.desc;
+    const sc = SCENARIOS.find(s => s.id === STATE.scenarioId);
+    document.getElementById('scenarioHint').textContent = sc ? sc.hint : '';
+}
+
+function applyScenario(id) {
+    const sc = SCENARIOS.find(s => s.id === id) || SCENARIOS[0];
+    STATE.scenarioId = sc.id;
+    STATE.windows = [
+        { id: 'desktop', kind: 'desktop', role: 'base', title: '桌面', path: '桌面', x: 0, y: 0, w: STAGE_W, h: STAGE_H - TASKBAR_H },
+        ...sc.windows.map(w => ({ ...w }))
+    ];
+    STATE.lastByWindow = {};
+    STATE.lockByWindow = {};
+    STATE.drag = null;
+    buildStageWindows();
+    STATE.cursor = sc.initialCursor ? { ...sc.initialCursor } : null;
+    updateConsoleUI();
+    updateScale();
+}
+
+function attachEvents() {
+    window.addEventListener('pointermove', e => {
+        const pt = toLogical(e);
+        if (STATE.drag) {
+            const d = STATE.drag;
+            d.win.x = clamp(Math.round(pt.x - d.offsetX), 0, STAGE_W - d.win.w);
+            d.win.y = clamp(Math.round(pt.y - d.offsetY), 0, STAGE_H - d.win.h);
+            if (STATE.winEls[d.win.id]) applyWinRect(STATE.winEls[d.win.id], d.win);
+            STATE.cursor = { x: clamp(pt.x, 0, STAGE_W - 1), y: clamp(pt.y, 0, STAGE_H - 1) };
+            updateFromPointer();
+            return;
+        }
+        const inside = pt.x >= 0 && pt.y >= 0 && pt.x < STAGE_W && pt.y < STAGE_H;
+        if (!inside) {
+            if (STATE.cursor !== null) {
+                STATE.cursor = null;
+                updateFromPointer();
+            }
+            return;
+        }
+        STATE.cursor = pt;
+        updateFromPointer();
+    });
+
+    window.addEventListener('pointerup', () => {
+        if (!STATE.drag) return;
+        STATE.drag.el.classList.remove('dragging');
+        STATE.drag = null;
+        updateFromPointer();
+    });
+
+    window.addEventListener('pointercancel', () => {
+        if (!STATE.drag) return;
+        STATE.drag.el.classList.remove('dragging');
+        STATE.drag = null;
+        updateFromPointer();
+    });
+
+    const scaler = document.getElementById('stageScaler');
+    scaler.addEventListener('pointerleave', () => {
+        if (STATE.drag) return;
+        if (STATE.cursor !== null) {
+            STATE.cursor = null;
+            updateFromPointer();
+        }
+    });
+
+    window.addEventListener('resize', () => updateScale());
+}
+
+function init() {
+    buildConsoleUI();
+    attachEvents();
+    applyScenario(STATE.scenarioId);
+}
+
+init();
+</script>
+</body>
+</html>

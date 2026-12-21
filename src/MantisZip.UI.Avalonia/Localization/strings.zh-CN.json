@@ -1,4 +1,7 @@
 ﻿{
+  "DragOverlay_OccludedBy": "⚠ {0} 在此 · 鼠标移入会切到它",
+  "DragOverlay_BareHintFull": "松开解压到此文件夹（默认参数）",
+  "DragOverlay_BareHintShort": "松开解压",
   "DragZone_Default": "默认",
   "DragZone_Flat": "扁平解压",
   "DragZone_AlwaysWrap": "始终加根",

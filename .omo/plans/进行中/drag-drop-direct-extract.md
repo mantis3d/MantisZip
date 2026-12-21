@@ -1,7 +1,7 @@
 # 拖拽直接解压 — 放弃 CF_HDROP，Drop 后检测目标窗口路径直接提取
 
-> **状态**: 🟡 进行中 —— 拖拽编排主体已完成（Task 1–6，2026-07-23）；视觉反馈层（Task 7：7.1–7.7）已于 2026-12-16 落地并通过构建与自动化测试；**仅剩手工验收（Task 8）未做**。
-> **阶段**: [■■■■■■■■■□] (9/10) — Task 7 的 7.1–7.7 全部落地（`DragConflictPreview.cs`、`OverlayController.cs` 逐行渲染/多投放区/三档降级、`DragDropChoice` 透传、`ExtractFlow` 的 `rootMode` 形参、i18n 8 个新 key、`DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs`）。
+> **状态**: 🟡 进行中 —— 拖拽编排主体已完成（Task 1–6，2026-07-23）；视觉反馈层（Task 7：7.1–7.7）已于 2026-12-16 落地并通过构建与自动化测试；**7.8「稳定定位 + 遮挡避让（方案 D）」2026-12-21 落地**；**仅剩手工验收（Task 8）未做**。
+> **阶段**: [■■■■■■■■■□] (9/10) — Task 7 的 7.1–7.8 全部落地（`DragConflictPreview.cs`、`OverlayController.cs` 逐行渲染/多投放区/三档降级、`DragDropChoice` 透传、`ExtractFlow` 的 `rootMode` 形参、i18n 8 个新 key、`DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs`；7.8 `OverlayOcclusion` + `OverlayOcclusionTests.cs`）。
 > **分支**: `alpha` / `beta`（代码改动按规则 19 落地；`plans` 只写文档）
 > **2026-11-27 重写**: 视觉反馈层的设计**整体换成「主从式多投放区」** —— 覆盖层 = 一个主区域（目标目录 + 预览树）+ 一条参数条带，鼠标移到某个格子，主区域立即按该格参数重算。**2026-08-06 的「独立 Win32 预览弹窗」方案已废弃**（用户 2026-10-30 与 2026-11-27 两次确认不做弹窗），2026-10-30 的「落点冲突预览」与「双投放区」两节也已废弃。现设计见文末「落点冲突预览与多投放区 —— 主从式覆盖层」，废弃内容见「已废弃设计（存档）」。
 > **硬约束**: 拖拽期间 UI 线程被 OLE `DoDragDrop` 同步阻塞（`Services/CustomOleDragDrop.cs:387` 调 `NativeMethods.DoDragDrop`），树与冲突标记必须在拖拽启动前算好，拖拽中只能做 GDI 绘制与内存查表。
@@ -1026,6 +1026,7 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 | 7.5 | `RunSelectedItemsExtractionAsync` 加 `rootMode` 形参（下游 `SelectedItemsExtractService` 已支持 `stripRoot` / `addRoot`） | 🔧 `Services/ExtractFlow.cs` | ✅ |
 | 7.6 | i18n 新 key 三语（实际 8 个：含极小档「默认」格 `DragZone_Default`） | 三份 `Localization/strings.*.json` | ✅ |
 | 7.7 | 逻辑测试 + 结构绊线 | 🆕 `tests/MantisZip.UI.Avalonia.Tests/DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs` | ✅ |
+| 7.8 | 稳定定位 + 遮挡避让（方案 D） | 🔧 `Services/DragConflictPreview.cs` / `Services/OverlayController.cs` / `Services/NativeMethods.cs` + 🆕 `tests/MantisZip.UI.Avalonia.Tests/OverlayOcclusionTests.cs` | ✅ |
 
 > **实现差异（2026-12-16）**：① 7.6 实际 8 个新 key（计划列 7 个，缺极小档「默认」格的 `DragZone_Default`，已补）；② AlwaysWrap 单顶层撞上时的「`(N)` 计数」未做文本计数——按实际实现，第二层子项逐行缩进显示并带 `⚠` 标记（`OverlayController.AppendTreeLines` + `ResolveSecondLevelInfos`），测试按此口径断言。
 
@@ -1105,6 +1106,18 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 | 目标窗口 `w/h < 1.75` | 条带在**右侧**，厚度 `max(150, w × 12%)` |
 | 拖拽中窗口从宽变窄跨过 1.75 | 条带换边一次，无残影（整块重绘） |
 | 可用格 > 5（将来参数变多） | 只显示前 5 个，其余不渲染 |
+
+- [ ] **8.6 稳定定位 + 遮挡避让（方案 D，7.8 新增）**
+
+| 场景 | 预期 |
+|---|---|
+| 目标窗口上方无遮挡 | 投放区 = 整个目标窗口，常规档结构不变 |
+| 目标窗口右半被其他窗口遮挡 | 覆盖层整窗 6px 边框 + 约 16% 同色蒙层；投放区退到左侧露出区域并重排；遮挡窗口区域压暗并标注「被 X 遮挡」 |
+| 拖拽中另一窗口盖住原投放区 | 自动重选到新的最大空矩形（档位 > 面积 > 靠上 > 靠左）；遮挡消失后下次重选才会换回 |
+| 同一目标窗口来回经过（遮挡未变） | 投放区沿用上次锁定矩形，不跳动 |
+| 投放区只剩很小一块（< 160×80 / < 320×240） | 按空矩形实际尺寸降档；Bare 档只画投放区单行提示（≥170×20 全提示 / ≥72×18 短提示） |
+| 目标窗口极小或被完全遮挡 | 不提崩溃、不画错位；全遮挡时降级 Bare |
+| 拖拽中目标窗口移动/缩放 | 锁定矩形不在候选内则重选，覆盖层跟随 |
 
 ## 风险
 
@@ -1511,6 +1524,21 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 | 条带压住底部投放区 | 条带贴在目标窗口底部时，那里本来就是用户可能想丢东西的位置。缓解：厚度压到 `max(64, h×8%)`；且悬停格子时主区域标题明显变化（`拖到此处：D:\Projects（扁平）`） |
 | 目标检测失败时的行为变更 | 从「直接弹解压设置窗」改成「极小档只有『打开解压窗口』一格可选、常规档仍显示全部格但主区域写『无法识别目标目录』」。**不新增执行路径**，仍走 `DragDropService.cs:78-97` 的现有分支 |
 | 执行侧与预览解耦 | 实际落盘仍走 `ExtractFlow.RunSelectedItemsExtractionAsync`（Ask 弹冲突框），本次不改执行语义 |
+
+### 稳定定位 + 遮挡避让（方案 D，2026-12-21 落地）
+
+> **状态**: ✅ 7.8 已实现并通过单测/构建（用户 2026-12-21 确认原型方案「就是这个。做吧」）。
+
+**问题**：拖拽经过的窗口常被其他窗口挡住一部分，原来的固定几何会让投放区/条带压在遮挡窗口下面、看不见；且每次经过窗口都重算导致投放区跳动。
+
+**方案 D**（交互原型 `docs/prototypes/drag-overlay-occlusion-avoid.html`）：
+
+- **稳定定位**：对每个目标窗口记住上一次的投放区（`OverlayController._lockByWindow`，每目标窗口一份，`SetContent`/`Stop` 清空）。下次更新时，只要锁定矩形仍是无遮挡候选就沿用；被新遮挡吃掉（或窗口移动/缩放）才重选。重选规则 `OverlayOcclusion.ChooseStable`：档位高者优先 → 面积大者优先 → `Y` 小者优先 → `X` 小者优先。
+- **遮挡避让**：取目标窗口矩形，减去其上层窗口（`GetWindow(GW_HWNDPREV)` 枚举，可见、非最小化、非 DWM cloak；裁剪到目标窗口内）后的**最大空矩形集合**（坐标压缩扫描，`OverlayOcclusion.MaximalEmptyRects`），并按所选空矩形的尺寸走三档阈值（≥480×360 常规 / ≥320×240 紧凑 / ≥160×80 极小，否则 Bare）。
+- **视觉**：整窗 6px 同色边框 + 固定约 16% 同色蒙层（不再呼吸）；遮挡块用半透明暗色覆盖 + 1px 灰边 + 标签（足够大时）；投放区不单独铺底色/边框，格子用 1px 白色 20% 描边 + 轻微同色提亮，悬停反白；Bare 档只在投放区画居中单行提示（≥170×20 全提示、≥72×18 短提示）。
+- **代码**：`Services/DragConflictPreview.cs` 新增 `OverlayRect` / `OverlayOccluder` / `OverlayBlock` / `OverlayPlacementResult` / `OverlayOcclusion`（`Compute` / `Intersect` / `MaximalEmptyRects` / `ChooseStable`）；`Services/OverlayController.cs` 在 `UpdatePosition` 里算 placement 并把 `OverlayPlacementResult` 传进 `RenderFrame`，新增 `CollectOccluders`、`GetWindowLabel`、`BlendRoundedRect`、`BlendRoundedRectBorder`；`Services/NativeMethods.cs` 新增 `GetWindow` / `IsWindowVisible` / `IsIconic` / `DwmGetWindowAttributeInt`（`GW_HWNDPREV` / `DWMWA_CLOAKED`）。
+- **i18n**：三语各 3 个新 key：`DragOverlay_OccludedBy`（被 {0} 遮挡 / Occluded by {0}）、`DragOverlay_BareHintFull` / `DragOverlay_BareHintShort`（极小档单行提示）。
+- **测试**：🆕 `tests/MantisZip.UI.Avalonia.Tests/OverlayOcclusionTests.cs` 20 例（无遮挡/目标外/相切、左右上下遮挡裁剪、档位优先于面积、面积/y/x 稳定排序、锁定沿用与失效重选、最大空矩形不变量与全遮挡、Bare 阈值/布局降级）。
 
 ---
 
