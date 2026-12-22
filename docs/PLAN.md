@@ -3,7 +3,7 @@
 > 未来待开发功能规划。已实现的功能见 [docs/PROGRESS.md](PROGRESS.md)，技术架构见 [docs/ARCHITECTURE.md](ARCHITECTURE.md)，每项计划的完整设计见 `.omo/plans/`。
 
 **项目状态**: 🟢 开发中  
-**最后更新**: 2026-12-12  
+**最后更新**: 2026-12-22  
 **当前版本**: 0.5.10
 
 ---
@@ -57,7 +57,7 @@
 > 2. 阶段完成 = 发版（打 tag）→ 计划归档 → 与用户讨论下一阶段从 B 档补什么（规则 1 的计划归档同一动作里做）。
 > 3. 阶段工时只做参考；超了不追加，直接砍尾部或把剩余项退回 B 档。
 > 4. 实现阶段时**尽量拆成多个子代理并行**（用户 2026-10-28 起的固定要求）：按任务边界分派、每个子代理只碰约定文件、构建与测试由父 agent 统一跑（避免 `obj/bin` 互锁）。
-> 5. **当前排期（2026-12-12 起，以各阶段标题为准）**：v0.5.10 输入控件与碎片 → v0.5.11 拖拽收尾 → v0.5.12 拖出给第三方 → **v0.5.13 条目信息列（按格式自动隐藏 + 加密方式/压缩方法等五列）** → v0.5.14 压缩任务队列 → **v0.5.15 网页类内容预览** → **v0.5.16 新功能与债务**。标题以外那些「2026-x-x 排期变更」注记记的是**当时**的编号，可能已被后续重排取代，读之前先看这一行。
+> 5. **当前排期（2026-12-21 起，以各阶段标题为准）**：v0.5.10 输入控件与碎片 → v0.5.11 拖拽收尾 → v0.5.12 拖出给第三方 → **v0.5.13 条目信息列（按格式自动隐藏 + 加密方式/压缩方法等五列）** → v0.5.14 压缩任务队列 → **v0.5.15 网页类内容预览** → **v0.5.16 新功能与债务** → **v0.5.17 目录树注释并列节点 + SFX 配置（issue #85）**。标题以外那些「2026-x-x 排期变更」注记记的是**当时**的编号，可能已被后续重排取代，读之前先看这一行。
 >
 > **为什么这样切**：同一批文件只开一次刀。v0.5.5 三项都动 `CustomFilePickerDialog` / `QuickPathPicker` / 三处地址栏，一次跑完省一次全量回归；编辑器（重命名 + 暂存区）已降 B 档，等它被选中时再与 `ZipBinaryRewriter` 同批做。
 
@@ -295,6 +295,24 @@
 | 提取日志与解压「后悔药」 | [extract-journal-undo.md](.omo/plans/未开始/extract-journal-undo.md) | 🟡中 | 3-4h | **v0.5.16 尾部缓冲**（进度紧就退回 B 档）：记录每次解压的落点与覆盖情况，支持事后按记录撤销一批刚解压出来的文件 |
 
 > 剩余 2 项（上两行）为 v0.5.16 尾部缓冲：进度紧就退回 B 档。原在此列的「压缩文件名模板」已于 2026-11-11 升入 v0.5.7。
+
+### 阶段 v0.5.17 —— 目录树「注释」并列节点 + SFX 配置文本（约 8-11h）
+
+> **2026-12-21 插队立项**：来自 [issue #85](https://github.com/mantis3d/MantisZip/issues/85)（SFX 压缩包注释：选中条目后注释消失，且 7z SFX 配置文本无法查看）。判据第 3 条命中——「注释读到了但界面没有任何回看入口」是**点了没反应级**的失信 bug，而读取层早已可用（`ArchiveCommentReader` + `SfxProbe`），只差展示接线；7z SFX 配置段则是新增一段几十行的 Core 读取。
+>
+> **为什么排在 v0.5.16 之后而不是插到前面**：v0.5.13 / v0.5.14 / v0.5.15 三段都已排定且边界清晰，本项与它们无文件重叠（不碰信息列、不碰进度窗、不碰 WebView 预览），插到中间只会打断「同一批文件只开一次刀」的原则。
+>
+> **2026-12-22 入口方案变更**：工具栏按钮 → **目录树顶部「注释」并列节点**（根节点上方，与根节点同级；无注释时不出现、不带「只读」小标）。交互原型 [docs/prototypes/archive-comment-tree-node.html](docs/prototypes/archive-comment-tree-node.html) 已经用户确认（「我觉得这个设计可以，『只读』图标感觉可以不要」）。
+
+| 功能 | 设计文档 | 难度 | 工时 | 说明 |
+|---|---|:--:|:--:|---|
+| ① 目录树「注释」并列节点（现象①） | [archive-comment-anytime-viewer.md](.omo/plans/未开始/archive-comment-anytime-viewer.md) §4.1 | 🟢低 | **2.5-3.5h** | 新建 `CommentFolderNode : FolderNode`（`FullPath = "\0comment"` 哨兵值、`IconKey => "IconChat"`），在 `OnFolderTreeRootChanged`（`MainWindowViewModel.cs:1557`）按 `HasArchiveComment` 插到 `FolderTreeItems[0]`（根节点上方）。`OnSelectedFolderChanged` 拦截该类型：只调 `Preview.ShowArchiveComment`（并把 VM 的 `IsPreviewVisible` 置 true），**不改 `CurrentFolder` / 不推返回栈**。无注释时从集合移除；ZIP 编辑注释保存/清空时同步增删节点。顺手修 `Navigation.cs:59` 同目录早退导致的预览残留 |
+| ② 7z SFX 配置段读取（现象②） | 同上 §4.2 | 🟡中 | **3-4h** | 新增 `SfxProbe.TryGetOverlayStart`（复用现有私有 `TryGetImageEnd`）+ `Utils/SfxConfigReader.cs`：在 PE 镜像末尾之后的覆盖层里按 `;!@Install@!UTF-8!` / `!@InstallEnd@!` 定界串提取配置文本。现有 `ArchiveCommentReader` 的 `switch` 对 `SevenZip` 走 `_ => null`，而 SFX 经 `ResolveReaderFormat` 恒判成 SevenZip ⇒ 这就是现象②的直接原因。7z SFX 预览标题用「SFX 配置」区分 |
+| ③ 标题参数 / i18n / 测试 / 文档 | 同上 §4.3、§5、§7 | 🟢低 | **4.5h** | `ShowArchiveComment` 加可选 `title` 参数；三语只增 `Tree_ArchiveCommentNode` 与 `Preview_SfxConfigTitle` 两个 key（均走 C# `T()`，不进 XAML `keys` 数组）；Core 测试沿用「合成 PE 桩 + 追加配置文本 + 载荷」模式；UI 测试用真实 VM 断言节点增删与点击拦截；`docs/KNOWN_ISSUES.md` 登记 KI-029 / KI-030（§八 前三条） |
+
+> **v0.5.17 验收口径**：打开 RAR SFX 并选中任意文件后，点左侧目录树「注释」节点能看到 `Setup=…` / `TempMode` 全文，中间文件列表保持不变；7z SFX 点该节点能看到 `;!@Install@!UTF-8!` 配置内容、标题为「SFX 配置」；无注释的压缩包目录树里**不出现**该节点；编辑 ZIP 注释保存/清空后节点随之出现/消失；根节点与各目录间来回点击预览无残留。
+>
+> **明确不做**：RAR4 归档注释（7z.dll 不解析 CMT 块）、旧式 `runSFXWizard` / `7zS.sfx` 安装包的 `setup config` 流、加密 RAR5 事后补输密码时重读注释、条目级注释列（归 #90）、工具栏/状态栏按钮入口（已被目录树方案取代）、注释节点参与目录筛选。
 
 
 ---
