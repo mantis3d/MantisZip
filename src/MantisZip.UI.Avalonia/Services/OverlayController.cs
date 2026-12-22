@@ -29,6 +29,13 @@ internal class OverlayController : IDisposable
     private const int FrameThickness = 6;
     private const byte FrameFillAlpha = 41; // 约 16%：整窗绿色蒙层（方案 D）
 
+    // 投放格底板：独立蓝灰（rgba(48,60,82,.78)），与遮挡块的近黑中性灰拉开色相/明度；
+    // 两种样式共用，浅色/深色目标窗口下都能分辨按钮与「被遮挡不可投放」区域。
+    // 元组顺序与 Blend* 形参一致：B,G,R,A。
+    internal static readonly (byte B, byte G, byte R, byte A) CellPlateFill = (82, 60, 48, 199);
+    // 遮挡块压暗：更深、更中性的近黑（rgba(10,13,19,.82)），取代与旧按钮同基准色的 rgba(14,17,26,.66)。
+    internal static readonly (byte B, byte G, byte R, byte A) OcclusionFill = (19, 13, 10, 209);
+
     private nint _hwnd;
     private readonly nint _mainHwnd;
     private Thread? _trackingThread;
@@ -906,8 +913,9 @@ internal class OverlayController : IDisposable
                 int by2 = Math.Min(innerBottom, block.Rect.Bottom - posY);
                 if (bx2 <= bx1 || by2 <= by1) continue;
 
-                // 压暗：rgba(14,17,26,.66)（BlendRect 形参顺序为 B,G,R,A）
-                BlendRect(pixels, w, h, stride, bx1, by1, bx2, by2, 26, 17, 14, 168);
+                // 压暗：rgba(10,13,19,.82)（BlendRect 形参顺序为 B,G,R,A）
+                BlendRect(pixels, w, h, stride, bx1, by1, bx2, by2,
+                    OcclusionFill.B, OcclusionFill.G, OcclusionFill.R, OcclusionFill.A);
                 // 1px 边框：rgba(148,163,184,.28)
                 BlendRect(pixels, w, h, stride, bx1, by1, bx2, by1 + 1, 184, 163, 148, 71);
                 BlendRect(pixels, w, h, stride, bx1, by2 - 1, bx2, by2, 184, 163, 148, 71);
@@ -941,7 +949,7 @@ internal class OverlayController : IDisposable
                 }
             }
 
-            // ── 投放区（方案 D）：无自己的底色/外框、条带不压暗；格子用圆角细描边 + 极轻同色提亮 ──
+            // ── 投放区（方案 D）：无自己的底色/外框、条带不压暗；格子用独立蓝灰底板 + 圆角细描边，悬停反白 ──
             for (int i = 0; i < model.Cells.Count && i < layout.ZoneRects.Count; i++)
             {
                 var zr = layout.ZoneRects[i];
@@ -957,19 +965,12 @@ internal class OverlayController : IDisposable
                 }
                 else
                 {
-                    if (darkStyle)
-                    {
-                        // 加深蒙层样式：格子保持极轻绿色提亮（透明底，仅描边强化）
-                        BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 107, 212, 107, 15, 6);
-                    }
-                    else
-                    {
-                        // 半透明深色底板（B2）：rgba(14,17,26,.62) + inset 1px rgba(255,255,255,.30)
-                        BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 26, 17, 14, 158, 6);
-                    }
+                    // 两种样式统一用独立蓝灰底板（rgba(48,60,82,.78)），避免按钮与遮挡块同色
+                    BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2,
+                        CellPlateFill.B, CellPlateFill.G, CellPlateFill.R, CellPlateFill.A, 6);
                 }
                 BlendRoundedRectBorder(pixels, w, h, stride, x1, y1, x2, y2, 255, 255, 255,
-                    darkStyle ? 51 : 77, 6, 1);
+                    77, 6, 1);
             }
 
             if (layout.SeparatorRect is { } sep)
