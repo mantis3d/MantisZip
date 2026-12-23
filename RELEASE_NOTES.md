@@ -10,6 +10,9 @@ MantisZip-0.5.10-Setup-WebSetup.exe requires internet during installation. Manti
 
 **新增 / Features**
 
+- **目录树新增「注释」节点，7z 自解压包配置也能看** — 带注释的压缩包在目录树根节点上方显示「注释」，点文件后随时可以点回来再看；7z 自解压包（SFX）里的安装配置文本也会一并显示在这里。
+- **New "Comment" node in the folder tree, with 7z SFX configs too** — archives with a comment show a "Comment" entry above the root folder so you can return to it after selecting files, and the install config text inside 7z self-extracting (SFX) archives is shown there as well.
+
 - **命令行新增 `--unattended` 与 `--interactive` 开关** — 任务计划程序与没有控制台的 CI 环境会被判成交互式，显式写 `--unattended` 才保证全程不弹窗；在终端里想逐个确认时反过来写 `--interactive`。
 - **New `--unattended` and `--interactive` switches on the command line** — task scheduler and console-less CI environments are treated as interactive, so pass `--unattended` to keep every dialog away; use `--interactive` when you do want to confirm each step in a terminal.
 

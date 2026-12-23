@@ -1,4 +1,6 @@
 ﻿{
+  "Tree_ArchiveCommentNode": "註解",
+  "Preview_SfxConfigTitle": "SFX 設定",
   "Cli_StatusNoValidPath": "沒有找到可用的路徑",
   "Cli_StatusPasswordRequired": "缺少密碼",
   "Cli_StatusNeedElevation": "目標目錄不可寫，且無人值守模式下不會彈提權對話框",

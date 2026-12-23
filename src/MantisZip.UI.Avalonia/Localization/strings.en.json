@@ -1,4 +1,6 @@
 ﻿{
+  "Tree_ArchiveCommentNode": "Comment",
+  "Preview_SfxConfigTitle": "SFX Configuration",
   "Cli_StatusNoValidPath": "No valid path given",
   "Cli_StatusPasswordRequired": "Password required",
   "Cli_StatusNeedElevation": "Target folder is not writable and elevation prompts are suppressed in unattended mode",

@@ -172,6 +172,42 @@ public static class SfxProbe
         => TryDetectPayload(filePath, out var kind) ? MapArchiveFormat(kind) : null;
 
     /// <summary>
+    /// 计算 PE 文件的镜像末尾（= 覆盖层起点），供 7z SFX 配置段等覆盖层附加数据读取使用（issue #85）。
+    /// 非 MZ/PE、节表越界或解析失败返回 false 且 <paramref name="overlayStart"/> 为 0。
+    /// </summary>
+    public static bool TryGetOverlayStart(string filePath, out long overlayStart)
+    {
+        overlayStart = 0;
+        if (string.IsNullOrEmpty(filePath))
+            return false;
+
+        try
+        {
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            long length = fs.Length;
+            if (length < 2)
+                return false;
+
+            int headerSize = (int)Math.Min(length, HeaderWindowBytes);
+            var header = new byte[headerSize];
+            if (ReadFully(fs, header, 0, headerSize) != headerSize)
+                return false;
+
+            if (!TryGetImageEnd(header, length, out long imageEnd))
+                return false;
+
+            overlayStart = imageEnd;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CoreLog.Trace($"SfxProbe.TryGetOverlayStart: failed for {filePath}: {ex.Message}");
+            overlayStart = 0;
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 在给定缓冲区中找内嵌容器签名（按最先出现的位置返回）。纯字节操作，便于单测。
     /// </summary>
     /// <remarks>

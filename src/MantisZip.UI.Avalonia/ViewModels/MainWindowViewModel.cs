@@ -23,7 +23,11 @@ public partial class MainWindowViewModel : ObservableObject
 {
     private readonly ArchiveService _archiveService = new();
     private ArchiveFormat _currentFormat;
-    private string? _archiveComment;   // 压缩包注释（ZIP EOCD / RAR5 归档注释），根目录预览展示
+    private string? _archiveComment;   // 包级注释（ZIP EOCD / RAR5 归档注释 / 7z SFX 配置），由目录树「注释」节点展示
+    private bool _isViewingArchiveComment;   // 预览区当前是否处于「查看包注释」显式模式（issue #85）
+    private string? _archiveCommentTitle;    // 注释预览标题（归档注释 / SFX 配置）
+    private bool _archiveCommentIsSfxConfig; // 当前注释文本是否来自 SFX 覆盖层配置段（切语言时重算标题用）
+    private bool _suppressFolderSync;        // 代码同步目录树高亮时抑制 OnSelectedFolderChanged 重入
     private IReadOnlyList<ArchiveItem>? _allRawItems;
     private int _previewLoadVersion;
     private bool _isProgrammaticFilter;
@@ -1513,6 +1517,17 @@ public partial class MainWindowViewModel : ObservableObject
     private void OnCultureChanged(object? sender, EventArgs e)
     {
         UpdateLocalizedStrings();
+        // FolderNode.Name 无变更通知：用新实例替换目录树中的注释节点以刷新语言文案
+        if (FolderTreeItems.OfType<CommentFolderNode>().FirstOrDefault() is { } oldNode)
+        {
+            int idx = FolderTreeItems.IndexOf(oldNode);
+            var newNode = new CommentFolderNode();
+            bool wasSelected = ReferenceEquals(SelectedFolder, oldNode);
+            if (wasSelected)
+                SetSelectedFolderSilently(newNode);
+            FolderTreeItems[idx] = newNode;
+        }
+        RefreshArchiveCommentTitleIfViewing();
     }
 
     partial void OnSelectedEntryChanged(ArchiveItemModel? value)
@@ -1520,15 +1535,33 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectionStats));
         App.DebugLog($"[PRV] OnSelectedEntryChanged: {(value?.Name ?? "null")}, archive={CurrentArchivePath != null}");
 
-
-        if (value != null && CurrentArchivePath != null)
+        if (value != null)
         {
-            _ = ShowPreviewAsync(value);
+            LeaveArchiveCommentViewForFileSelection();
+            if (CurrentArchivePath != null)
+            {
+                _ = ShowPreviewAsync(value);
+            }
         }
-        else
+        else if (!_isViewingArchiveComment)
         {
             Preview.Clear();
         }
+    }
+
+    /// <summary>
+    /// 用户点选文件列表条目（含「再次点击当前已选中条目」）时退出注释预览，
+    /// 并把目录树高亮从注释节点回落到当前目录（保证下次再点「注释」必触发，issue #85）。
+    /// 供 <see cref="OnSelectedEntryChanged"/> 与 View 的鼠标按下入口共同调用。
+    /// </summary>
+    public void LeaveArchiveCommentViewForFileSelection()
+    {
+        if (!_isViewingArchiveComment && SelectedFolder is not CommentFolderNode)
+            return;
+
+        _isViewingArchiveComment = false;
+        Interlocked.Increment(ref _previewLoadVersion);
+        SyncFolderSelectionFromCommentNode();
     }
 
     /// <summary>
@@ -1545,8 +1578,19 @@ public partial class MainWindowViewModel : ObservableObject
 
     partial void OnSelectedFolderChanged(FolderNode? value)
     {
+        if (_suppressFolderSync)
+            return;
+
         if (value != null)
         {
+            if (value is CommentFolderNode)
+            {
+                // 点注释节点：只展示注释，不改 CurrentFolder、不压返回栈、不清文件选中
+                ShowArchiveCommentInPreview();
+                return;
+            }
+
+            _isViewingArchiveComment = false;
             NavigateToFolder(value);
         }
     }
@@ -1557,8 +1601,112 @@ public partial class MainWindowViewModel : ObservableObject
     partial void OnFolderTreeRootChanged(FolderNode? value)
     {
         FolderTreeItems.Clear();
+        if (value != null && HasArchiveComment)
+            FolderTreeItems.Add(new CommentFolderNode());
         if (value != null)
             FolderTreeItems.Add(value);
+    }
+
+    /// <summary>包是否带有可展示的包级注释（或 7z SFX 配置文本）；决定是否显示「注释」目录树节点。</summary>
+    public bool HasArchiveComment => !string.IsNullOrWhiteSpace(_archiveComment);
+
+    /// <summary>把注释预览渲染到预览区（唯一进入注释预览模式的出口，issue #85）。</summary>
+    private void ShowArchiveCommentInPreview()
+    {
+        if (string.IsNullOrEmpty(_archiveComment))
+            return;
+
+        // 使仍在后台提取中的文件预览结果作废，防止覆盖注释预览
+        Interlocked.Increment(ref _previewLoadVersion);
+        _isViewingArchiveComment = true;
+        IsPreviewVisible = true;
+        Preview.ShowArchiveComment(
+            _archiveComment,
+            Path.GetFileName(CurrentArchivePath ?? string.Empty),
+            _archiveCommentTitle);
+    }
+
+    /// <summary>刷新注释预览标题（内嵌注释 = 归档注释；覆盖层配置 = SFX 配置）。</summary>
+    private void RefreshArchiveCommentTitle()
+    {
+        _archiveCommentTitle = LocalizationManager.T(_archiveCommentIsSfxConfig ? "Preview_SfxConfigTitle" : "Preview_ArchiveCommentTitle");
+    }
+
+    private void RefreshArchiveCommentTitleIfViewing()
+    {
+        if (!_isViewingArchiveComment || _archiveComment == null)
+            return;
+        RefreshArchiveCommentTitle();
+        Preview.PreviewHeaderText = _archiveCommentTitle ?? string.Empty;
+    }
+
+    /// <summary>同步设置 <see cref="SelectedFolder"/> 但不触发目录导航（代码改高亮时使用）。</summary>
+    private void SetSelectedFolderSilently(FolderNode? node)
+    {
+        _suppressFolderSync = true;
+        try
+        {
+            SelectedFolder = node;
+        }
+        finally
+        {
+            _suppressFolderSync = false;
+        }
+    }
+
+    /// <summary>若目录树高亮停在「注释」节点上，把它回落到 CurrentFolder 对应的真实目录节点。</summary>
+    private void SyncFolderSelectionFromCommentNode()
+    {
+        if (SelectedFolder is not CommentFolderNode)
+            return;
+
+        var target = FindNode(FolderTreeRoot, CurrentFolder ?? string.Empty) ?? FolderTreeRoot;
+        SetSelectedFolderSilently(target);
+    }
+
+    /// <summary>
+    /// 按 <see cref="HasArchiveComment"/> 增删 / 刷新目录树中的注释节点（ZIP 编辑注释保存或清空后调用，issue #85）。
+    /// </summary>
+    private void RefreshCommentTreeNode()
+    {
+        OnPropertyChanged(nameof(HasArchiveComment));
+        if (FolderTreeRoot == null)
+            return;
+
+        int existingIndex = -1;
+        for (int i = 0; i < FolderTreeItems.Count; i++)
+        {
+            if (FolderTreeItems[i] is CommentFolderNode)
+            {
+                existingIndex = i;
+                break;
+            }
+        }
+
+        if (!HasArchiveComment)
+        {
+            bool wasViewing = _isViewingArchiveComment || SelectedFolder is CommentFolderNode;
+            if (SelectedFolder is CommentFolderNode)
+                SyncFolderSelectionFromCommentNode();
+            if (existingIndex >= 0)
+                FolderTreeItems.RemoveAt(existingIndex);
+            _archiveCommentIsSfxConfig = false;
+            _isViewingArchiveComment = false;
+            if (wasViewing || SelectedEntry == null)
+                Preview.Clear();
+            return;
+        }
+
+        if (existingIndex < 0)
+        {
+            FolderTreeItems.Insert(0, new CommentFolderNode());
+        }
+        else if (existingIndex != 0)
+        {
+            var node = FolderTreeItems[existingIndex];
+            FolderTreeItems.RemoveAt(existingIndex);
+            FolderTreeItems.Insert(0, node);
+        }
     }
 
     partial void OnFilterTextChanged(string? value) => ApplyFilter();
@@ -1804,13 +1952,15 @@ public partial class MainWindowViewModel : ObservableObject
 
             if (result.IsSuccess && result.Entries != null)
             {
-                // 先于 SelectedFolder 赋值（其触发链会读取 _archiveComment/CurrentArchivePath）：
-                // 确保打开压缩包后根目录预览能立即显示注释
+                // 先于 FolderTreeRoot 赋值（OnFolderTreeRootChanged 会按 HasArchiveComment 插注释节点）：
+                // 打开包末尾若 HasArchiveComment 则显式展示一次注释（issue #85）
                 CurrentArchivePath = path;
                 _currentFormat = ArchiveFormatHelper.GetFormat(path);
                 // 代码页下拉只在按名字解码的格式（ZIP/TAR/GZ）上可用，格式变了要重算可用性
                 OnPropertyChanged(nameof(CanChangeNameEncoding));
-                _archiveComment = ArchiveCommentReader.ReadComment(path, _currentFormat, _currentPassword);
+                _archiveComment = ArchiveCommentReader.ReadComment(path, _currentFormat, _currentPassword, out _archiveCommentIsSfxConfig);
+                RefreshArchiveCommentTitle();
+                RefreshCommentTreeNode();
 
                 foreach (var entry in result.Entries)
                 {
@@ -1823,7 +1973,17 @@ public partial class MainWindowViewModel : ObservableObject
                 {
                     FolderTreeRoot = ArchiveTreeBuilder.BuildTree(_allRawItems, Path.GetFileNameWithoutExtension(path));
                     FolderTreeRoot.IsExpanded = true;
-                    SelectedFolder = FolderTreeRoot;
+                    if (FolderTreeItems.OfType<CommentFolderNode>().FirstOrDefault() is { } commentNode && HasArchiveComment)
+                    {
+                        // 首屏展示注释（经 OnSelectedFolderChanged 的 CommentFolderNode 分支统一进入，不改 CurrentFolder）；
+                        // 先填一次根目录文件列表，保证注释背后右侧列表可直接点选文件退出注释
+                        PopulateEntries();
+                        SelectedFolder = commentNode;
+                    }
+                    else
+                    {
+                        SelectedFolder = FolderTreeRoot;
+                    }
 
                     // Populate address bar with unique directory paths
                     FolderPaths.Clear();
@@ -1937,6 +2097,10 @@ public partial class MainWindowViewModel : ObservableObject
         FolderTreeRoot = null;
         _allRawItems = null;
         _archiveComment = null;
+        _archiveCommentTitle = null;
+        _archiveCommentIsSfxConfig = false;
+        _isViewingArchiveComment = false;
+        _suppressFolderSync = false;
         if (resetNameEncoding)
         {
             // 代码页是「每个包」的会话态：关包就回到默认值，避免拿上一个包的选择去解下一个包
@@ -2277,11 +2441,14 @@ public partial class MainWindowViewModel : ObservableObject
             using (_archiveGuard?.BeginSelfWrite())
                 ZipCommentHelper.WriteComment(CurrentArchivePath, newComment);
 
-            // 注释预览的唯一事实源是 _archiveComment（只在打开时读一次）：写完同步更新，
-            // 否则根目录预览会一直显示旧注释，直到下一次重载。
-            _archiveComment = string.IsNullOrEmpty(newComment) ? null : newComment;
-            if (string.IsNullOrEmpty(CurrentFolder) && SelectedEntry == null)
-                UpdatePreviewForFolder();
+            // 注释预览的唯一事实源是 _archiveComment：写后立即同步内存缓存与目录树「注释」节点（issue #85）。
+            _archiveComment = string.IsNullOrWhiteSpace(newComment) ? null : newComment;
+            _archiveCommentIsSfxConfig = false;
+            RefreshArchiveCommentTitle();
+            RefreshCommentTreeNode();
+            // 保存非空注释时立即展示最新文本；清空注释的退出与预览清理由 RefreshCommentTreeNode 统一处理
+            if (HasArchiveComment && (_isViewingArchiveComment || SelectedFolder is CommentFolderNode || SelectedEntry == null))
+                ShowArchiveCommentInPreview();
 
             StatusMessage = LocalizationManager.T("Status_CommentSaved");
         }

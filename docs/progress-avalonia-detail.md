@@ -5,6 +5,28 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-23** — 目录树「注释」并列节点 + SFX 配置文本（issue #85 插队完成，计划 `archive-comment-anytime-viewer.md` 归档）
+- **触发与拍板**：issue #85（RAR SFX 选中条目后注释消失且无回看入口；7z SFX 配置文本不可见）原计划排 v0.5.17，用户 2026-12-23 拍板**立即插队、留在 `beta` 分支直接改产品代码、不升版本号（`Version` 保持 `0.5.10`，规则 2）**，撤下 PLAN.md 的 v0.5.17 节。方案 1（根节点上方并列节点、无「只读」小标）经原型 `docs/prototypes/archive-comment-tree-node.html` 确认。
+- **Core（3 个文件 + 1 新增）**：
+  - `src/MantisZip.Core/Utils/SfxProbe.cs`：新增 `public static bool TryGetOverlayStart(string filePath, out long overlayStart)`，复用既有私有 PE 镜像末尾解析 `TryGetImageEnd`；非 MZ / 解析失败返回 false。
+  - `src/MantisZip.Core/Utils/SfxConfigReader.cs`（新增）：按 ASCII 定界串 `;!@Install@!UTF-8!` … `!@InstallEnd@!` 在覆盖层前向窗口（1MB）与尾窗（8KB）内 64KB 分块重叠扫描，支持跨块切断、剥离 UTF-8 BOM 与首尾空白；有起无止或纯空白返回 null；全程 `try/catch` + `CoreLog.Trace` 不抛给调用方。
+  - `src/MantisZip.Core/Utils/ArchiveCommentReader.cs`：新增重载 `ReadComment(string archivePath, ArchiveFormat format, string? password, out bool isSfxConfig)`；先经 `SfxProbe.TryGetPayloadFormat` 修正 SFX 载荷格式读内嵌 ZIP/RAR5 注释，非空直接返回（`isSfxConfig=false`），否则调 `SfxConfigReader.TryReadConfig` 兜底（非空则 `isSfxConfig=true`）；原 3 参签名保留转调。
+  - `src/MantisZip.Core/Utils/ZipCommentHelper.cs`（顺带修复测试期暴露的偶发保存失败）：写 EOCD 注释从 `FileShare.None` 改为 `FileShare.Read`，新增 `OpenForWriteWithRetry`（对 HResult 低 16 位 `0x20` ERROR_SHARING_VIOLATION / `0x21` ERROR_LOCK_VIOLATION 重试，20ms 起步递增封顶 50ms，最长 2000ms），写出流拆成 `WriteCommentToStream(FileStream, byte[])`。
+- **UI（状态机与高亮）**：
+  - `Models/CommentFolderNode.cs`（新增）：继承 Core `FolderNode`，`FullPath = "\0comment"` 哨兵，`IconKey => "IconChat"`，`Name` 取 `Tree_ArchiveCommentNode`（「注释 / Comment / 註解」），默认文本色、不改 AXAML 模板。
+  - `MainWindowViewModel.cs`：新增 `HasArchiveComment` / `_isViewingArchiveComment` / `_archiveCommentTitle` / `_archiveCommentIsSfxConfig` / `_suppressFolderSync`；唯一进入出口 `ShowArchiveCommentInPreview()`（自增 `_previewLoadVersion` 作废旧预览 + 置 `_isViewingArchiveComment = true` + `IsPreviewVisible = true` + `Preview.ShowArchiveComment(..., _archiveCommentTitle)`）。`OnFolderTreeRootChanged` 在有注释时把注释节点插到 `FolderTreeItems[0]`；`EditComment` 保存/清空后同步节点增删；`OnCultureChanged` 用新实例替换 `CommentFolderNode`（因 `FolderNode.Name` 无变更通知）并重算标题。
+  - 点 `CommentFolderNode`（`OnSelectedFolderChanged` 分支）：只显示注释，**不改 `CurrentFolder`、不压返回栈、不清文件选中**；点其它目录 → `_isViewingArchiveComment = false` 后走 `NavigateToFolder`。
+  - 点文件退出（`LeaveArchiveCommentViewForFileSelection()`）：清标记 + 自增 `_previewLoadVersion` + 若 `SelectedFolder` 停在注释节点则用 `SetSelectedFolderSilently` 把高亮回落到 `FindNode(FolderTreeRoot, CurrentFolder)`（不触发导航），保证下次再点「注释」必触发 `SelectedFolder` 变化。接入点：`OnSelectedEntryChanged(value != null)`、`MainWindow.axaml.cs` 文件列表 Tunnel `PointerPressed`、`MainWindow.Thumbnails.cs` 的 `ApplyThumbnailSelection`（覆盖「再次点击同一已选中行/缩略图卡片，SelectedEntry 不变」的情况）。
+  - `MainWindowViewModel.Navigation.cs`：`LeaveCommentViewIfNeeded()`（清标记 + 自增 `_previewLoadVersion` + `Preview.Clear()`）放进 `NavigateAndPushHistory` / `NavigateToFolder` / `NavigateToFolderPath` / `GoBack` / `GoForward` 的**早退之前**（点当前根目录也能退出注释），`GoBack`/`GoForward` 在 `PopulateEntries()` 后补 `UpdatePreviewForFolder()`；`UpdatePreviewForFolder()` 删掉「根目录自动弹注释」分支（注释只在打开包首屏与点节点时出现）。
+  - `MainWindowViewModel.Preview.cs`：`ShowPreviewAsync` 计算 `IsStale() => version != _previewLoadVersion || _isViewingArchiveComment`，各早退分支、异步内容落地（含临时文件清理）与 `catch` 全部经 `IsStale()` 守卫，防止慢条目预览完成后覆盖注释预览。
+  - `PreviewViewModel.ShowArchiveComment(string comment, string archiveName, string? title = null)`：加可选 `title`，`isSfxConfig` 时传 `Preview_SfxConfigTitle`（「SFX 配置」），否则默认 `Preview_ArchiveCommentTitle`（「归档注释」）；首屏与点节点共用 `_archiveCommentTitle`，标题一致。
+  - i18n：三份 `strings.*.json` 在 `{` 后新增 `Tree_ArchiveCommentNode`、`Preview_SfxConfigTitle`（保持 UTF-8 BOM；三语 key 1591 个同步，`i18n` 检查通过）。
+- **测试与红绿过程**：全部放 UI 测试项目（Core 测试工程 xUnit v2 本机 VSTest 跑不起来，KI-002）：`SfxConfigReaderTests` 8 例 + `ArchiveCommentTreeNodeTests` 7 例（真实 VM + `AppSettingsTestSandbox`）。过程中抓到两个真 bug：① 文件列表里重新点**同一个**已选中条目时 `SelectedEntry` 不变化，仅靠 `OnSelectedEntryChanged` 不会退出注释 → 在 View 指针按下与缩略图选择入口补 `LeaveArchiveCommentViewForFileSelection()`；② 刚打开包立刻保存 ZIP 注释偶发 `IOException` 共享冲突 → 上面的 `ZipCommentHelper` 重试。验证：`pwsh -File scripts\verify-repo.ps1 -Task build -Target avalonia -ExtraArgsJson '["-c","Release"]'` 0 警告通过（Debug 产物被 Explorer/PecoFence 锁住 COM DLL 故走 Release，AGENTS.md 既有约定）；`-Task test -Target ui-tests` Release **1246 通过 / 0 失败 / 3 跳过**；`-Task test -Target tests` Release 通过；`-Task check` 全绿。
+- **真机手动验收（计划 §七 第 3 条 ①~⑥）尚未执行**：需在 Windows 桌面用真实 RAR SFX / 7z SFX 样本过一遍并截图（留待发版或用户验收时补）。
+- **留白登记**：`docs/KNOWN_ISSUES.md` 新增 KI-029（RAR4 CMT 块，等上游）、KI-030（`runSFXWizard` / `7zS.sfx` 的 `setup config` 流，成本超阈值）、KI-031（加密文件名 RAR5 事后补输密码不重读注释，成本超阈值）。
+- **未做**：未改版本号（仍为 0.5.10）；真机手动验收 ①~⑥ 未在本机桌面执行（留待用户验收）。
+- **发布说明与提交（2026-12-23 用户确认）**：用户选择「在 `RELEASE_NOTES.md` 的 v0.5.10『新增 / Features』写 1 条合并项」并「立即提交」，已按格式补入中英镜像一条（注明自解压包里的安装配置文本只读展示于注释节点）。
+
 **2026-12-13（晚）** — 发布说明：新开 v0.5.10 一节，覆盖输入控件与 CLI 两项（规则 18）
 （v0.5.10 发布说明）
 

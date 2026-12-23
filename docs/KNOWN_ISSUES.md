@@ -318,6 +318,33 @@
 - **复评条件**：① 便携模式真机验收时（与 `core-temp-root-injectable.md` 留白①同一次动作）确认 `%TEMP%\MantisZip\Preview` 仍在被写入；② 有用户报告「便携版用过预览后系统 TEMP 里留下 MantisZip 目录」时。
 - **关联**：`.omo/plans/已完成/core-temp-root-injectable.md` §实施结果「未做（明确留白）」第 ② 条；`docs/progress-avalonia-detail.md` 的 `v0.5.10 (2026-12-14) Core 临时目录根可注入` 条目。
 
+## KI-029 RAR4 归档注释不支持（7z.dll 不解析 CMT 块）
+
+- **发现**：2026-12-23（实施 issue #85 `archive-comment-anytime-viewer.md` 时核实 `ArchiveCommentReader` 的 RAR 注释读取路径）
+- **现象**：RAR4 格式的注释（老版 WinRAR 注释对话框写入、存于归档头 CMT 块）在 `ArchiveCommentReader` 中返回 null，左侧目录树「注释」节点不出现；RAR4 SFX 同样读不到。
+- **证据**：`src/MantisZip.Core/Utils/ArchiveCommentReader.cs` 的 RAR 注释读取依赖 SharpSevenZip / 7z.dll 的 `ArchiveProperties`（`kpidComment`），而 7z.dll 只解析 RAR5 归档注释、不解析 RAR4 CMT 块（计划 §一 / §六 已记录）。
+- **为什么现在不修**：**等上游**。解析 RAR4 CMT 块需要引入额外 RAR 解析库或自写 CMT 头扫描，超出 issue #85 范围；计划评审已明确列为「不做」。
+- **复评条件**：① 换用能解析 RAR4 CMT 块的解析库，或上游 7-Zip / SharpSevenZip 支持 RAR4 注释属性时；② 有用户提供 RAR4 带注释样本并要求支持时。
+- **关联**：`.omo/plans/已完成/archive-comment-anytime-viewer.md` §六；issue #85。
+
+## KI-030 旧式 `runSFXWizard` / `7zS.sfx` 自解压安装包的配置不在覆盖层，读不到配置文本
+
+- **发现**：2026-12-23（实施 issue #85 的 7z SFX 覆盖层配置兜底时确认定界与位置边界）
+- **现象**：部分 7z 自解压安装包（旧式 `runSFXWizard` 向导包、`7zS.sfx` 安装模块）的配置放在归档内 `setup config` 流而非 PE 覆盖层 `;!@Install@!UTF-8!` 段（或位于 SFX 模块资源段），本计划只扫覆盖层与尾窗，`SfxConfigReader` 返回 null，目录树不出现「注释」节点。
+- **证据**：`src/MantisZip.Core/Utils/SfxConfigReader.cs` 仅在 `SfxProbe.TryGetOverlayStart` 之后的覆盖层前向窗口与文件尾窗内按 `;!@Install@!UTF-8!` … `!@InstallEnd@!` 定界提取；`setup config` 流需像 7z 引擎那样解包读取内部特殊流。
+- **为什么现在不修**：**成本超阈值**。为读安装脚本流引入「以 7z 流方式打开自解压包并枚举特殊流」的通道，复杂度和出错面明显大于收益；issue #85 样本属于标准覆盖层配置，已被 `SfxConfigReader` 覆盖。
+- **复评条件**：收到用户报告「某 7z 安装包型 SFX 仍读不到配置文本」并提供可复现样本时。
+- **关联**：`.omo/plans/已完成/archive-comment-anytime-viewer.md` §六；`src/MantisZip.Core/Utils/SfxConfigReader.cs`。
+
+## KI-031 加密文件名 RAR5 未在首屏输入密码时，事后补输密码不会重读归档注释
+
+- **发现**：2026-12-23（实施 issue #85 注释节点首屏读取与密码重试链路核对时确认）
+- **现象**：RAR5 若开启「加密文件名」，打开包时未输入密码会导致 `ArchiveCommentReader.ReadComment` 返回 null ⇒ `_archiveComment` 为 null、目录树不生成「注释」节点；之后用户在预览/解压密码提示中补输正确密码进入包内，注释不会自动重读，「注释」节点仍不出现（重新打开包并先输对密码则正常）。
+- **证据**：`src/MantisZip.UI.Avalonia/ViewModels/MainWindowViewModel.cs` 中 `_archiveComment` 只在 `LoadArchiveAsync` 流程与 ZIP `EditComment` 保存时赋值；密码重试成功回调（`PasswordEntered` 后重新预览条目）只刷新条目预览，不重走注释读取与 `RefreshCommentTreeNode`。
+- **为什么现在不修**：**成本超阈值**。密码重试入口分散（首屏列目录重试、条目预览密码框、解压密码框），在每条重试成功路径补注释重读要先统一「已确认密码」来源；触发条件窄（需文件名加密的 RAR5 + 首次跳过密码 + 事后补输），重新打开包即可绕过。
+- **复评条件**：① 出现「加密 RAR5 输对密码后注释入口仍不出现」的用户反馈时；② 后续把密码重试统一收口、接入注释重读时。
+- **关联**：`.omo/plans/已完成/archive-comment-anytime-viewer.md` §六。
+
 ## 档案区（已修 / 不会修）
 > 修掉或决定放弃的条目移到这里，**保留 commit 或理由**。不要删行 —— 下次撞到同一个栈，靠这里判断「上次怎么处理的」。
 
