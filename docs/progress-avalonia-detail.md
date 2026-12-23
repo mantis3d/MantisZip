@@ -5,6 +5,14 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-23** — 进度窗「跳过」统计卡与警告黄字改用专用可读文字画刷
+- **根因**：进度窗跳过卡数值与两处警告文字直接复用了铺色/图标用的 `ThemeStatusWarningBrush`（浅色 `#FFE082` 奶黄、深色 `#5C4A1E` 深棕），在窗口底或卡片底纹进度条上对比度仅 1.06~1.95:1；成功/出错卡此前已有 `ThemeStatusSuccessTextBrush` / `ThemeStatusErrorTextBrush`，唯独跳过漏配。
+- **改动**：
+  - `ThemeLight.axaml` / `ThemeDark.axaml` 成对新增 `ThemeStatusWarningTextColor` + `ThemeStatusWarningTextBrush`（浅色 `#784D00`、深色 `#FFD54F`），叠在窗口底及 `ProgressFillBrushConverter` 全部状态底纹上对比度均 ≥ 4.5:1（最低为浅色运行态底纹 4.52:1）。
+  - `Dialogs/ProgressWindow.axaml` 4 处文字引用换成新键：完整档包级跳过卡 `ValueBrushKey`、条目级跳过卡 `ValueBrushKey`+`SubValueBrushKey`、批次行「密码匹配中」文本、底部 `ErrorSummaryYellowBox` 跳过摘要文本。`ThemeStatusWarningBrush` 原值不动，图标与边框装饰继续用原色。
+  - 详细档（灰字）与列表档（主文字色）跳过数字保持原样，不动档位间既有差异。
+- **测试**：新增 `tests/MantisZip.UI.Avalonia.Tests/WarningTextContrastTests.cs`（2 例）：校验两主题 `ThemeStatusWarningTextBrush` 在窗口底/表面底与 `ProgressFillBrushConverter` 全状态全进度组合底纹上对比度 ≥ 4.5:1，并对 `ProgressWindow.axaml` 的 `ValueBrushKey` / `SubValueBrushKey` / `Foreground` 不再绑 `ThemeStatusWarningBrush` 加源码绊线。验证：`-Task build -Target ui-tests` 与目标用例 Release 通过、`-Task check` 全绿。
+
 **2026-12-23** — 目录树「注释」并列节点 + SFX 配置文本（issue #85 插队完成，计划 `archive-comment-anytime-viewer.md` 归档）
 - **触发与拍板**：issue #85（RAR SFX 选中条目后注释消失且无回看入口；7z SFX 配置文本不可见）原计划排 v0.5.17，用户 2026-12-23 拍板**立即插队、留在 `beta` 分支直接改产品代码、不升版本号（`Version` 保持 `0.5.10`，规则 2）**，撤下 PLAN.md 的 v0.5.17 节。方案 1（根节点上方并列节点、无「只读」小标）经原型 `docs/prototypes/archive-comment-tree-node.html` 确认。
 - **Core（3 个文件 + 1 新增）**：

@@ -21,6 +21,9 @@ MantisZip-0.5.10-Setup-WebSetup.exe requires internet during installation. Manti
 - **输入框终于能看出能不能改** — 可编辑、悬停、聚焦、禁用四种状态现在都有肉眼可辨的底色与边框差异，浅色与深色主题都是如此；状态行、地址栏编辑态、侧栏搜索框这类内联输入仍保持无底无框。
 - **You can finally tell an input box is editable** — editable, hover, focus and disabled states now differ visibly in both light and dark themes, while inline fields such as status lines, the address-bar editor and the sidebar search keep their borderless look.
 
+- **「跳过」数字和提示黄字看得清了** — 进度窗完整档「跳过」卡片的数字与副标题改用深色/高对比的警告文字色（浅色深琥珀、深色亮琥珀），不再和卡片底纹融在一起；批次密码匹配提示与底部跳过摘要同步修正，图标仍保留原黄色。
+- **Skipped counts and warning hints are now legible** — in the full progress layout, the skipped card's value and subtitle use a dedicated high-contrast amber text color (dark amber in light theme, bright amber in dark theme) instead of blending into the card fill; the password-matching label and bottom skipped summary are fixed too, while icons keep their original yellow.
+
 - **命令行解压后会打开真正装着文件的那一层** — `--extract-here` / `--extract-to-name` / `--extract-smart` / `--extract` 四条路径在勾选「完成后打开文件夹」后生效，`--extract` 弹窗里的这个开关此前勾了没反应；多包批处理仍不打开。
 - **The command line opens the layer that actually holds the files** — the four single-archive paths (`--extract-here`, `--extract-to-name`, `--extract-smart`, `--extract`) now honour "open folder when finished", and that switch in the `--extract` dialog used to do nothing; batch runs over several archives still open nothing.
 
