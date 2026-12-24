@@ -136,6 +136,9 @@ public static class ExtractFlow
                 conflictAction, currentFolder, preserveFullPath,
                 liveConflictDialog, progress, pw.CancellationToken, nameEncoding, liveConflictPolicy);
 
+            // 终态屏障：先刷空已排队的 Background 逐条目/统计上报，再同步写终态
+            await pw.FlushPendingReportsAsync();
+
             // 成功：标记批处理行完成 + 尊重 KeepOpenOnComplete 图钉（对齐 RunWithProgress 语义）
             pw.UpdateBatchItemStatus(0, BatchItemStatus.Completed);
             pw.SetComplete(LocalizationManager.T("Cli_StatusDone"));
@@ -150,6 +153,7 @@ public static class ExtractFlow
         catch (PasswordRetryCancelledException)
         {
             // 用户在密码弹窗点取消：行标记「已取消 - 需要密码」（区别于普通失败）
+            await pw.FlushPendingReportsAsync();
             var msg = LocalizationManager.T("Status_PasswordCancelled");
             pw.UpdateBatchItemStatus(0, BatchItemStatus.Failed, msg);
             status = SelectedItemsExtractStatus.Failed;
@@ -158,6 +162,7 @@ public static class ExtractFlow
         catch (Exception ex)
         {
             // 失败：写错误汇总（自动压钉 📌）+ 日志（Task 6 统一关窗职责）
+            await pw.FlushPendingReportsAsync();
             var (wholeErrorText, wholeErrorDetail) = WholeArchiveErrorLocalizer.ToUserText(ex);
             pw.SetErrorSummary(wholeErrorText, wholeErrorDetail);
             App.DebugLog($"[ExtractFlow] extraction failed: {ex}");

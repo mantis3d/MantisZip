@@ -98,6 +98,10 @@ public sealed class CliProgressPresenter : IProgressPresenter
             else
                 await request.Operation(progress, window.CancellationToken);
 
+            // 终态屏障：刷空操作期间已排队的 Background 上报，再同步写终态；
+            // 必须排在 FinalizeBatch / OnCompleted / SetComplete 之前。
+            await window.FlushPendingReportsAsync();
+
             // 批处理收尾：把仍停在「进行中」的行统一置终态（旧 CLI 的 FinalizeBatch 语义）。
             if (hasFileList)
                 window.FinalizeBatch();
@@ -117,6 +121,8 @@ public sealed class CliProgressPresenter : IProgressPresenter
         {
             // 失败：错误摘要 + 计数落窗口（压钉等手动关闭），日志走 stderr（CLI 的传统通道），
             // 然后原样抛出，由调用方决定退出码/退出时机。
+            // 先 await 屏障（调度器空委托），再进 Normal 优先级的终态写入。
+            await window.FlushPendingReportsAsync();
             var (wholeErrorText, wholeErrorDetail) = WholeArchiveErrorLocalizer.ToUserText(ex);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

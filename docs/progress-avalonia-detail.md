@@ -5,6 +5,15 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-24** — 进度窗终态前刷空 Background 上报队列（队列屏障）
+- **现象与根因**：冲突策略选「跳过」解压 15 个同名文件，完成态统计卡显示「跳过 0 / 12 MB」。worker 把逐条目/汇总上报经 `ProgressViewModel.CreateBackgroundProgress` 以 `DispatcherPriority.Background` Post 到 UI 队列；`ProgressWindow.SetComplete` / `SetErrorSummary` 等在 UI 线程同步执行并先冻结 `_finalElapsed`，而 `ProgressViewModel.SetProgress` 见到终态就早退（只吸收 `TotalCompressedBytes`），队列里尚未执行的 `EntryStatus` / 计数 / 失败原因 / `UpdateBatchItemStatus` 帧被丢弃。
+- **改动**：
+  - `Dialogs/ProgressWindow.axaml.cs` 新增 `public Task FlushPendingReportsAsync()`：以同一 `Background` 优先级入队一个空委托并 `await`，FIFO 排在调用时刻已入队的上报之后；可从任意线程 await，UI 线程在 await 处让出消息循环（不阻塞等待），且只保证屏障入队前已入队的工作，屏障后真正迟到的上报仍按终态早退丢弃。未改 `SetComplete` 的同步语义（仍立即置 100% 并冻结耗时），未删 `TotalCompressedBytes` 豁免。
+  - 13 处终态写入之前插入 `await ...FlushPendingReportsAsync()`：`Services/MainWindowProgressPresenter.cs` 成功 / 密码取消 / 失败（置于 `FinalizeBatch` 与 `OnCompleted` 之前）；`Services/CliProgressPresenter.cs` 成功 / 失败；`Services/ExtractFlow.cs` 成功 / 密码取消 / 失败；`App.CliExtract.cs` 单文件成功 / 密码取消 / 外层失败、多包成功 / 外层失败。
+  - `Services/IProgressPresenter.cs`：`OnCompleted` 保持 `Action<ProgressWindow>` 同步签名，只在 XML 注释写明「presenter 已 flush 且批处理行已 `FinalizeBatch` 之后才回调，回调内可同步写终态」。
+- **测试**：新增 `tests/MantisZip.UI.Avalonia.Tests/ProgressWindowFlushBarrierTests.cs` 5 例 —— ① 排队中的 Skipped/Failed/Overwritten 逐条目帧与汇总帧在 `FlushPendingReportsAsync` + `SetComplete` 后统计卡完整（2/1/1 与 3/4/8 MB）；② 失败 + 带原因跳过条目生成红/黄摘要、`HasErrors`/`HasSkippedEntries` 为真、`KeepOpenOnComplete` 自动压钉且 tooltip 带 detail；③ `SetComplete` 之后真正迟到的上报泵队列后仍被丢弃（100% / 统计 / 汇总不变）；④ `SetComplete` 仍同步冻结 `_finalElapsed`、置 100%；⑤ `InitBatchMode` 后 Background 排队的 Completed/Failed 行在 flush → `FinalizeBatch` → `SetComplete` 后落地、`HasFailures` 为真。定向 `--filter FullyQualifiedName~ProgressWindowFlushBarrierTests` 5 通过；`-Task test -Target ui-tests` 全量通过、`-Task test -Target tests` 通过、`-Task check` 全绿；`-Task build -Target avalonia` 0 警告。
+- **留白**：真机手工验收（冲突策略「跳过」解压 15 个同名文件后立即看统计卡；带原因跳过的红/黄摘要 + 自动压钉）本轮未执行，待桌面环境验收；若真机仍缺摘要按规则 21 登记 KI。
+- **分支与版本**：`beta` 分支直接落地（缺陷修复），版本号未变（仍 0.5.10，规则 2）；发布说明是否更新待用户确认（规则 18）。
 **2026-12-23** — 进度窗「跳过」统计卡与警告黄字改用专用可读文字画刷
 - **根因**：进度窗跳过卡数值与两处警告文字直接复用了铺色/图标用的 `ThemeStatusWarningBrush`（浅色 `#FFE082` 奶黄、深色 `#5C4A1E` 深棕），在窗口底或卡片底纹进度条上对比度仅 1.06~1.95:1；成功/出错卡此前已有 `ThemeStatusSuccessTextBrush` / `ThemeStatusErrorTextBrush`，唯独跳过漏配。
 - **改动**：

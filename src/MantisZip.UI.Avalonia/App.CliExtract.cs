@@ -831,6 +831,8 @@ public partial class App : Application
                 tracker.ThrowIfNothingWritten(extractResult?.FailedEntries ?? 0);
 
                 hasFailures = extractResult is { HasFailures: true };
+                // 终态屏障：先刷空引擎期间已排队的 Background 上报，再 FinalizeBatch / SetComplete
+                await progressWindow.FlushPendingReportsAsync();
                 progressWindow.FinalizeBatch();
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
@@ -859,6 +861,7 @@ public partial class App : Application
                 // 脚本据此补密码重试；退成通用 1 会让它当普通失败无脑重跑来撞同一堵墙。
                 if (CliHostPolicy.IsUnattended)
                     passwordRequired = true;
+                await progressWindow.FlushPendingReportsAsync();
                 await Dispatcher.UIThread.InvokeAsync(() =>
                     progressWindow.UpdateBatchItemStatus(0, BatchItemStatus.Failed,
                         LocalizationManager.T("Status_PasswordCancelled")));
@@ -902,6 +905,7 @@ public partial class App : Application
         if (captureException != null)
         {
             // 失败：标记批次项为 Failed（FinalizeBatch 已把 InProgress 置为 Completed，这里覆盖为失败）
+            await progressWindow.FlushPendingReportsAsync();
             progressWindow.UpdateBatchItemStatus(0, BatchItemStatus.Failed, captureException.Message);
             // 显示错误汇总并等待用户手动关闭窗口
             await Dispatcher.UIThread.InvokeAsync(() =>
@@ -1148,6 +1152,8 @@ public partial class App : Application
                     }
                 }
 
+                // 终态屏障：先刷空最后几个包的 Background 上报（失败行/跳过计数/逐条目摘要）
+                await progressWindow.FlushPendingReportsAsync();
                 progressWindow.FinalizeBatch();
                 await Dispatcher.UIThread.InvokeAsync(() =>
                     progressWindow.SetComplete(LocalizationManager.T("Cli_StatusDone")));
@@ -1179,6 +1185,7 @@ public partial class App : Application
         if (captureException != null)
         {
             // 失败：标记首项为 Failed 并显示错误汇总（与 ExtractSession 的失败收口一致）
+            await progressWindow.FlushPendingReportsAsync();
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 progressWindow.UpdateBatchItemStatus(0, BatchItemStatus.Failed, captureException!.Message);

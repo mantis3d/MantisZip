@@ -432,6 +432,27 @@ public partial class ProgressWindow : Window
     }
 
     /// <summary>
+    /// 终态屏障：等待「调用这一刻之前」已排入 Background 队列的上报全部执行完，
+    /// 再允许调用方同步写终态（<see cref="SetComplete"/> / <see cref="SetErrorSummary"/> 等）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 后台上报（<see cref="CreateBackgroundProgress(ProgressWindow)"/>、批处理接口）与
+    /// <see cref="DispatchIfNeeded"/> 都以 <see cref="DispatcherPriority.Background"/> 入队；
+    /// 而 UI 线程上的终态写入是同步的，会先把 <c>_finalElapsed</c> 冻结。若终态不等队列，
+    /// 队列里已排队的最后几帧逐条目/统计上报会被 VM 的「终态早退」丢弃
+    /// （完成态统计卡少计、红/黄摘要与批处理行状态丢失）。
+    /// </para>
+    /// <para>
+    /// 空委托以同一优先级入队，FIFO 排在屏障调用时刻已入队的上报之后；可从任意线程 await
+    /// （不是同步阻塞：UI 线程在 await 处让出消息循环）。它<b>只</b>保证屏障入队前的工作；
+    /// 屏障之后才真正迟到的上报仍会被终态早退丢弃——这是预期语义。
+    /// </para>
+    /// </remarks>
+    public Task FlushPendingReportsAsync()
+        => Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background).GetTask();
+
+    /// <summary>
     /// Set the status message (e.g. "正在解压..." / "正在压缩..." / "完成").
     /// </summary>
     public void SetStatus(string message)
