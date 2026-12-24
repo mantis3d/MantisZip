@@ -12,6 +12,7 @@ MantisZip-0.5.10-Setup-WebSetup.exe requires internet during installation. Manti
 
 - **目录树新增「注释」节点，7z 自解压包配置也能看** — 带注释的压缩包在目录树根节点上方显示「注释」，点文件后随时可以点回来再看；7z 自解压包（SFX）里的安装配置文本也会一并显示在这里。
 - **New "Comment" node in the folder tree, with 7z SFX configs too** — archives with a comment show a "Comment" entry above the root folder so you can return to it after selecting files, and the install config text inside 7z self-extracting (SFX) archives is shown there as well.
+- ![打开带注释的 ZIP：左侧目录树根节点上方出现「注释」节点并处于选中态，右侧预览区显示完整注释文本](docs/images/version/v0.5.10/TreeCommentNode.png)
 
 - **命令行新增 `--unattended` 与 `--interactive` 开关** — 任务计划程序与没有控制台的 CI 环境会被判成交互式，显式写 `--unattended` 才保证全程不弹窗；在终端里想逐个确认时反过来写 `--interactive`。
 - **New `--unattended` and `--interactive` switches on the command line** — task scheduler and console-less CI environments are treated as interactive, so pass `--unattended` to keep every dialog away; use `--interactive` when you do want to confirm each step in a terminal.
@@ -20,6 +21,7 @@ MantisZip-0.5.10-Setup-WebSetup.exe requires internet during installation. Manti
 
 - **输入框终于能看出能不能改** — 可编辑、悬停、聚焦、禁用四种状态现在都有肉眼可辨的底色与边框差异，浅色与深色主题都是如此；状态行、地址栏编辑态、侧栏搜索框这类内联输入仍保持无底无框。
 - **You can finally tell an input box is editable** — editable, hover, focus and disabled states now differ visibly in both light and dark themes, while inline fields such as status lines, the address-bar editor and the sidebar search keep their borderless look.
+- ![UI 测试窗口的输入控件状态矩阵（TextBox 列）：可编辑为近白底加深边框，点入聚焦后边框变为强调色，禁用明显变灰，只读保持无底无框（悬停需鼠标移入查看）](docs/images/version/v0.5.10/InputControlStateMatrix.png)
 
 - **「跳过」数字和提示黄字看得清了** — 进度窗完整档「跳过」卡片的数字与副标题改用深色/高对比的警告文字色（浅色深琥珀、深色亮琥珀），不再和卡片底纹融在一起；批次密码匹配提示与底部跳过摘要同步修正，图标仍保留原黄色。
 - **Skipped counts and warning hints are now legible** — in the full progress layout, the skipped card's value and subtitle use a dedicated high-contrast amber text color (dark amber in light theme, bright amber in dark theme) instead of blending into the card fill; the password-matching label and bottom skipped summary are fixed too, while icons keep their original yellow.
