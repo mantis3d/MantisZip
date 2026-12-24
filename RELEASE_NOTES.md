@@ -24,6 +24,9 @@ MantisZip-0.5.10-Setup-WebSetup.exe requires internet during installation. Manti
 - **「跳过」数字和提示黄字看得清了** — 进度窗完整档「跳过」卡片的数字与副标题改用深色/高对比的警告文字色（浅色深琥珀、深色亮琥珀），不再和卡片底纹融在一起；批次密码匹配提示与底部跳过摘要同步修正，图标仍保留原黄色。
 - **Skipped counts and warning hints are now legible** — in the full progress layout, the skipped card's value and subtitle use a dedicated high-contrast amber text color (dark amber in light theme, bright amber in dark theme) instead of blending into the card fill; the password-matching label and bottom skipped summary are fixed too, while icons keep their original yellow.
 
+- **进度窗完成时「跳过 / 出错 / 覆盖」的统计不再少算** — 逐条目的计数、字节与红黄警告摘要在完成定稿前会全部刷进窗口，不再出现明明跳过了很多文件却显示「跳过 0」，也不会漏掉出错或跳过提示。
+- **Progress window counts no longer come up short at completion** — per-entry counts, bytes and error/skip summaries are now all flushed before the completion state freezes, so a run that skipped many files no longer reports "0 skipped" and error or skip warnings are no longer dropped.
+
 - **命令行解压后会打开真正装着文件的那一层** — `--extract-here` / `--extract-to-name` / `--extract-smart` / `--extract` 四条路径在勾选「完成后打开文件夹」后生效，`--extract` 弹窗里的这个开关此前勾了没反应；多包批处理仍不打开。
 - **The command line opens the layer that actually holds the files** — the four single-archive paths (`--extract-here`, `--extract-to-name`, `--extract-smart`, `--extract`) now honour "open folder when finished", and that switch in the `--extract` dialog used to do nothing; batch runs over several archives still open nothing.
 
