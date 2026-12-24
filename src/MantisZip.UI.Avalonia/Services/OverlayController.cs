@@ -27,14 +27,72 @@ internal class OverlayController : IDisposable
     private const uint ColorWarning = 0x0020E0FF;
     private const uint ColorDark = 0x00101010;
     private const int FrameThickness = 6;
-    private const byte FrameFillAlpha = 41; // 约 16%：整窗绿色蒙层（方案 D）
+    private const byte FrameFillAlpha = 41; // 约 16%：整窗蒙层（半透明底板样式，取当前状态色）
+    // 加深蒙层样式：蒙层的位置与色相不变（仍取当前状态色：绿 / 金 / 红 / 灰），
+    // 先把三通道按同一比例压暗、再把 alpha 提到约 72%。不是换一块固定暗蓝底。
+    //
+    // 为什么不只提 alpha：状态色本身很亮（绿 107,212,107 / 金 255,215,0），
+    // 在白底窗口上单纯把 alpha 从 41 提到 184，合成结果仍是 (148,224,148) 这种亮色，
+    // 白字对比只有约 1.57:1 —— 等于没修。
+    // 0.60 是 2026-12-24 与用户确认的折中档：既保留「绿纱」观感，又把白底上的白字拉到约 2.3:1
+    // （对照：不压暗 1.57:1 / 压到 35% 4.56:1）。想要更狠的对比就调这一个数。
+    private const double DarkVeilScale = 0.60;
+    private const byte DarkVeilAlpha = 184;
 
     // 投放格底板：独立蓝灰（rgba(48,60,82,.78)），与遮挡块的近黑中性灰拉开色相/明度；
-    // 两种样式共用，浅色/深色目标窗口下都能分辨按钮与「被遮挡不可投放」区域。
+    // 仅半透明底板样式使用；浅色/深色目标窗口下都能分辨按钮与「被遮挡不可投放」区域。
     // 元组顺序与 Blend* 形参一致：B,G,R,A。
     internal static readonly (byte B, byte G, byte R, byte A) CellPlateFill = (82, 60, 48, 199);
     // 遮挡块压暗：更深、更中性的近黑（rgba(10,13,19,.82)），取代与旧按钮同基准色的 rgba(14,17,26,.66)。
     internal static readonly (byte B, byte G, byte R, byte A) OcclusionFill = (19, 13, 10, 209);
+    // 加深蒙层样式的非悬停格：只留一点绿色轻提亮（rgba(107,212,107,.06)）+ 细描边，
+    // 不再套半透明底板样式的蓝灰底板 —— 该样式整窗已经很暗，格子靠描边定位即可。
+    // 绿色是「这里可投放」的功能提示，不跟状态色走（警告态下这些格本就会画成禁用灰字）。
+    internal static readonly (byte B, byte G, byte R, byte A) DarkCellLift = (107, 212, 107, 15);
+    // 悬停格：反白（两种样式共用），标题/详情转深色。
+    internal static readonly (byte B, byte G, byte R, byte A) CellHoverFill = (235, 235, 235, 219);
+
+    /// <summary>
+    /// 覆盖层配色：由「样式 + 当前状态色」派生的全部颜色/透明度。
+    /// 纯计算（不碰 GDI、不看屏幕），便于单测直接钉住样式语义。
+    /// </summary>
+    internal sealed record OverlayPalette(
+        byte FrameB,
+        byte FrameG,
+        byte FrameR,
+        byte VeilB,
+        byte VeilG,
+        byte VeilR,
+        byte VeilA,
+        (byte B, byte G, byte R, byte A) CellFill,
+        int CellBorderAlpha,
+        int SeparatorAlpha,
+        bool DrawMainPlate);
+
+    /// <summary>把 GDI 的 <c>0x00BBGGRR</c> 状态色拆成 B/G/R 三个通道。</summary>
+    internal static (byte B, byte G, byte R) DecomposeStatusColor(uint colorBgr) =>
+        ((byte)(colorBgr >> 16), (byte)(colorBgr >> 8), (byte)colorBgr);
+
+    /// <summary>
+    /// 按样式解析配色。两种样式的 6px 整窗外框都直接用当前状态色（<see cref="OverlayPalette.FrameB"/> 等，
+    /// 不压暗，保证状态一眼可辨）；整窗蒙层则：半透明底板 = 状态色 × 约 16%，
+    /// 加深蒙层 = 状态色按 60% 等比例压暗（色相不变）× 约 72%。
+    /// 格子/描边/分隔线/主文字底板按样式分别给出。
+    /// </summary>
+    internal static OverlayPalette ResolvePalette(string? overlayStyle, uint colorBgr)
+    {
+        var (b, g, r) = DecomposeStatusColor(colorBgr);
+        bool dark = string.Equals(overlayStyle, OverlayStyleDark, StringComparison.Ordinal);
+        return dark
+            ? new OverlayPalette(b, g, r,
+                Scale(b, DarkVeilScale), Scale(g, DarkVeilScale), Scale(r, DarkVeilScale), DarkVeilAlpha, DarkCellLift,
+                CellBorderAlpha: 51, SeparatorAlpha: 199, DrawMainPlate: false)
+            : new OverlayPalette(b, g, r, b, g, r, FrameFillAlpha, CellPlateFill,
+                CellBorderAlpha: 77, SeparatorAlpha: 140, DrawMainPlate: true);
+    }
+
+    private static byte Scale(byte channel, double factor) =>
+        (byte)Math.Clamp((int)Math.Round(channel * factor, MidpointRounding.AwayFromZero), 0, 255);
 
     private nint _hwnd;
     private readonly nint _mainHwnd;
@@ -59,7 +117,7 @@ internal class OverlayController : IDisposable
 
     /// <summary>覆盖层样式值：半透明深色底板（默认，B2）。</summary>
     public const string OverlayStylePlates = "plates";
-    /// <summary>覆盖层样式值：整体加深蒙层（C）。</summary>
+    /// <summary>覆盖层样式值：加深蒙层（蒙层仍由状态色派生，压暗并提高 alpha）。</summary>
     public const string OverlayStyleDark = "dark";
 
     // 当前悬停格
@@ -841,34 +899,20 @@ internal class OverlayController : IDisposable
 
             var oldBitmap = GdiSelectObject(hdcMem, hBitmap);
 
-            // colorBgr = 0x00BBGGRR (BGR format from GDI)
-            byte bgB = (byte)(colorBgr >> 16);
-            byte bgG = (byte)(colorBgr >> 8);
-            byte bgR = (byte)colorBgr;
-
             const int borderThickness = FrameThickness;
-            bool darkStyle = string.Equals(model.OverlayStyle, OverlayStyleDark, StringComparison.Ordinal);
-            byte fillB, fillG, fillR, fillA;
-            if (darkStyle)
-            {
-                // 加深蒙层（方案 C）：暗底 rgba(14,17,26,.72)，整窗几乎全黑、压住底层文字
-                fillB = 26;
-                fillG = 17;
-                fillR = 14;
-                fillA = 184;
-            }
-            else
-            {
-                // 半透明底板（方案 B2）：整窗保留 16% 绿色蒙层，文字/格子另加深色底板
-                fillB = bgB;
-                fillG = bgG;
-                fillR = bgR;
-                fillA = FrameFillAlpha;
-            }
+            // 蒙层与格子按样式取色（见 ResolvePalette）；6px 外框始终是不压暗的当前状态色
+            var palette = ResolvePalette(model.OverlayStyle, colorBgr);
+            byte frameB = palette.FrameB;
+            byte frameG = palette.FrameG;
+            byte frameR = palette.FrameR;
+            byte fillB = palette.VeilB;
+            byte fillG = palette.VeilG;
+            byte fillR = palette.VeilR;
+            byte fillA = palette.VeilA;
             int stride = w * 4;
             byte[] pixels = new byte[stride * h];
 
-            // 整窗蒙层（按样式取色/透明度）+ 不透明 6px 绿色边框围住整个目标窗口
+            // 整窗蒙层（按样式取色/透明度）+ 不透明 6px 状态色边框围住整个目标窗口
             for (int y = 0; y < h; y++)
             {
                 bool isBorderY = y < borderThickness || y >= h - borderThickness;
@@ -878,9 +922,9 @@ internal class OverlayController : IDisposable
                     int idx = y * stride + x * 4;
                     if (isBorder)
                     {
-                        pixels[idx + 0] = bgB;
-                        pixels[idx + 1] = bgG;
-                        pixels[idx + 2] = bgR;
+                        pixels[idx + 0] = frameB;
+                        pixels[idx + 1] = frameG;
+                        pixels[idx + 2] = frameR;
                         pixels[idx + 3] = 255;
                     }
                     else
@@ -961,23 +1005,25 @@ internal class OverlayController : IDisposable
                 if (i == model.HoveredCellIndex)
                 {
                     // 悬停反白（保留旧版 235 灰高亮；标题/详情转深色）
-                    BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2, 235, 235, 235, 219, 6);
+                    BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2,
+                        CellHoverFill.B, CellHoverFill.G, CellHoverFill.R, CellHoverFill.A, 6);
                 }
                 else
                 {
-                    // 两种样式统一用独立蓝灰底板（rgba(48,60,82,.78)），避免按钮与遮挡块同色
+                    // 半透明底板样式用独立蓝灰底板（rgba(48,60,82,.78)），避免按钮与遮挡块同色；
+                    // 加深蒙层样式整窗已够暗，格子只留一点绿色轻提亮（见 DarkCellLift）
                     BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2,
-                        CellPlateFill.B, CellPlateFill.G, CellPlateFill.R, CellPlateFill.A, 6);
+                        palette.CellFill.B, palette.CellFill.G, palette.CellFill.R, palette.CellFill.A, 6);
                 }
                 BlendRoundedRectBorder(pixels, w, h, stride, x1, y1, x2, y2, 255, 255, 255,
-                    77, 6, 1);
+                    palette.CellBorderAlpha, 6, 1);
             }
 
             if (layout.SeparatorRect is { } sep)
                 BlendRect(pixels, w, h, stride,
                     panelX + sep.X, panelY + sep.Y,
                     panelX + sep.X + sep.Width, panelY + sep.Y + sep.Height,
-                    200, 200, 200, darkStyle ? 199 : 140);
+                    200, 200, 200, palette.SeparatorAlpha);
 
             // ── 主区域行布局（投放区局部坐标；常规档按最长一行紧致定宽 + 整块居中） ──
             const int textBorder = 8;
@@ -1001,8 +1047,8 @@ internal class OverlayController : IDisposable
                 }));
             }
 
-            // 主区域文字块深色底板（仅 B2 半透明底板样式）
-            if (!darkStyle && lineLayouts.Count > 0)
+            // 主区域文字块深色底板（仅半透明底板样式；加深蒙层样式不叠底板）
+            if (palette.DrawMainPlate && lineLayouts.Count > 0)
             {
                 int platePadX = 10;
                 int platePadY = 8;

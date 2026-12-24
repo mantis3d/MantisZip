@@ -5,6 +5,15 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-24** — 拖拽覆盖层「加深蒙层」语义修正：蒙层回到状态色派生
+
+- **背景**：设置项「加深蒙层」（`dragOverlayStyle=dark`）在 2026-12-21 的实现里把整窗蒙层写成固定暗蓝 `rgba(14,17,26,.72)`，与「加深这个颜色的蒙层」的字面语义不符——切到该样式后投放区的绿/金/红状态色只留在 6px 外框上，整窗观感是一块与状态无关的深灰。
+- **修正**：`OverlayController` 抽出 `ResolvePalette(overlayStyle, statusColor)` 与 `OverlayPalette` 记录，把「外框色 / 蒙层色 / 格子填充 / 描边 alpha / 分隔线 alpha / 是否叠主文字底板」一次性算清；`dark` 的蒙层改为**同色相等比压暗**（`DarkVeilScale`）× alpha `184`（约 72%），6px 外框两样式都保持不压暗的状态色。
+- **为什么压暗而不止提 alpha**：状态色本身很亮（绿 `107,212,107` / 金 `255,215,0`），只把 alpha 从 41 提到 184、颜色一点不动，在纯白目标窗口上合成后仍是 `(148,224,148)` 这种亮色，白字对比只有 `1.57:1`，等于没修。等比压暗后色相不变、亮度下来，白字才压得住。
+- **档位**：与用户确认取「折中：压暗到 60%」（`DarkVeilScale = 0.60`），保留绿纱观感；白底白字对比约 `2.2:1`（对照：不压暗 `1.57:1`、压到 35% 约 `4.1:1`）。该常量是唯一可调点，想更狠只改这一个数。
+- **测试**：`DragOverlayStyleSettingsTests` 重写两例——`ResolvePalette_DarkStyle_KeepsStatusHueAndDeepensAlpha`（Theory 4 状态色：外框不压暗 / `plates` 蒙层即状态色 / `dark` 蒙层 = 状态色 × 0.60 / alpha 41→184 / 分隔线更实 / 格子回到轻提亮）与 `DarkStyle_WhiteTextStaysReadableOnLightBackdrop`（白底 + 浅灰底上「压暗后」必须明显比「只提 alpha」更暗，不再按 3:1 硬卡，因为用户选了折中档）；新增 `OverlayVisuals_KeepCellFillDistinctFromOcclusionFill`（Theory plates/dark × 三种底色的格子与遮挡块合成差异 ≥30）与 `PlatesStyle_CellFillStaysBlueGray`。
+- **文档**：新增对照图 `docs/prototypes/drag-overlay-dark-veil-compare.png`（4 状态 × 4 方案，画出合成底色 + 白字对比度）。
+
 **2026-12-22** — 拖拽覆盖层配色：投放格与遮挡块区分
 
 - **背景**：旧配色里两样式下的非悬停投放格与遮挡块同基准色 `rgba(14,17,26)`（`plates` 的 `.62` 格 / `.66` 遮挡、`dark` 的轻提亮叠在暗蒙层上），浅色/深色目标窗口上合成后两者几乎同色，可投放格被读成「被遮挡」。
