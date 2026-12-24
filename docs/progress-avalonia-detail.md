@@ -5,6 +5,9 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-24** — 阶段 v0.5.10 收口并发版
+- `docs/PLAN.md` 的 v0.5.10 阶段标题与「验收口径」标为 ✅ 已完成（阶段内计划文件均已在 `.omo/plans/已完成/`，`docs/PROGRESS.md` 历史设计方案索引已收录）。本周期交付：输入控件可编辑/禁用视觉可辨（issue #86）、注释节点（issue #85）、CLI 无人值守健壮性、CLI 解压后打开文件夹、Core 临时目录根可注入、进度窗跳过黄字与终态队列屏障。
+- 发版 v0.5.10：`v0.5.10` 标签触发 `.github/workflows/release.yml` 构建安装包与便携包并发布 Release；发布说明见 `RELEASE_NOTES.md` 对应章节与 `docs/images/version/v0.5.10/` 三张真机截图。
 **2026-12-24** — 进度窗终态前刷空 Background 上报队列（队列屏障）
 - **现象与根因**：冲突策略选「跳过」解压 15 个同名文件，完成态统计卡显示「跳过 0 / 12 MB」。worker 把逐条目/汇总上报经 `ProgressViewModel.CreateBackgroundProgress` 以 `DispatcherPriority.Background` Post 到 UI 队列；`ProgressWindow.SetComplete` / `SetErrorSummary` 等在 UI 线程同步执行并先冻结 `_finalElapsed`，而 `ProgressViewModel.SetProgress` 见到终态就早退（只吸收 `TotalCompressedBytes`），队列里尚未执行的 `EntryStatus` / 计数 / 失败原因 / `UpdateBatchItemStatus` 帧被丢弃。
 - **改动**：
