@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-has-comment="true" data-scene="rar-sfx" data-node-hint="none">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>目录树「注释」并列节点 · 原型（方案 1：根节点上方）</title>
+<style>
+html[data-theme="light"]{
+  --page-bg:#F0F2F5; --page-fg:#1F1F1F; --win-bg:#FFFFFF; --header:#F5F5F5;
+  --surface:#FFFFFF; --panel:#F0F0F0; --border:#E0E0E0; --border-l:#EDEDED;
+  --text:#1A1A1A; --text2:#6B6B6B; --hover:#F0F6FC; --selected:#D6EBFF;
+  --accent:#2196F3; --code-bg:#F6F8FA; --shadow:rgba(0,0,0,.14);
+}
+html[data-theme="dark"]{
+  --page-bg:#141414; --page-fg:#E8E8E8; --win-bg:#1E1E1E; --header:#252525;
+  --surface:#252525; --panel:#2A2A2A; --border:#3E3E3E; --border-l:#333333;
+  --text:#E8E8E8; --text2:#A0A0A0; --hover:#2E3A48; --selected:#173A5E;
+  --accent:#4A9EFF; --code-bg:#1B1B1B; --shadow:rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+body{
+  margin:0; padding:22px 26px 60px;
+  font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+  background:var(--page-bg); color:var(--page-fg); font-size:13px;
+}
+h1{font-size:18px; margin:0 0 4px}
+.sub{margin:0 0 16px; color:var(--text2); font-size:12px; line-height:1.8}
+code{background:rgba(128,128,128,.15); padding:0 4px; border-radius:3px; font-size:11.5px}
+
+/* 顶部控制条 */
+.ctrl{
+  display:flex; flex-wrap:wrap; gap:10px 24px; align-items:center;
+  padding:12px 16px; margin-bottom:18px;
+  background:var(--win-bg); border:1px solid var(--border); border-radius:8px; color:var(--text);
+}
+.ctrl .grp{display:flex; gap:5px; align-items:center; flex-wrap:wrap}
+.ctrl .lbl{font-size:12px; color:var(--text2); margin-right:4px; font-weight:600}
+.ctrl button{
+  font:inherit; font-size:12px; padding:4px 11px; cursor:pointer;
+  background:var(--header); color:var(--text); border:1px solid var(--border); border-radius:4px;
+}
+.ctrl button:hover{border-color:var(--accent)}
+.ctrl button[aria-pressed="true"]{background:var(--accent); color:#fff; border-color:transparent; font-weight:600}
+
+/* 主窗口外框 */
+.win{
+  width:1180px; max-width:100%;
+  background:var(--win-bg); border:1px solid var(--border); border-radius:8px;
+  overflow:hidden; box-shadow:0 10px 32px var(--shadow); color:var(--text);
+}
+.menubar{
+  display:flex; gap:18px; height:32px; align-items:center; padding:0 14px;
+  background:var(--header); border-bottom:1px solid var(--border-l); font-size:12.5px; color:var(--text);
+}
+.menubar span{opacity:.85}
+.toolbar{
+  display:flex; gap:6px; align-items:center; padding:7px 12px;
+  background:var(--header); border-bottom:1px solid var(--border);
+}
+.tb{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  min-width:52px; height:46px; gap:3px; border-radius:4px;
+  font-size:11.5px; color:var(--text2); border:1px solid transparent;
+}
+.tb .ico{font-size:18px; line-height:1}
+.tb.sep{width:1px; min-width:1px; height:26px; background:var(--border); margin:0 6px}
+.addrbar{
+  display:flex; align-items:center; gap:8px; padding:8px 14px;
+  background:var(--win-bg); border-bottom:1px solid var(--border); font-size:12.5px; color:var(--text2);
+}
+.addrbar .crumb{color:var(--accent); cursor:pointer}
+.addrbar .crumb:hover{text-decoration:underline}
+
+.body{display:grid; grid-template-columns:230px 1fr 250px; height:470px}
+.tree-pane{
+  border-right:1px solid var(--border); background:var(--surface);
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.tree-search{
+  margin:10px 10px 8px; padding:5px 9px; border:1px solid var(--border); border-radius:4px;
+  font-size:12px; color:var(--text2); background:var(--win-bg); display:flex; justify-content:space-between;
+}
+.tree-scroll{padding:0 4px 10px; overflow:auto; flex:1}
+
+/* TreeView 行 */
+.trow{
+  display:flex; align-items:center; gap:7px; min-height:26px; padding:2px 8px;
+  margin:1px 2px; border-radius:4px; cursor:pointer; color:var(--text);
+  font-size:12.5px; white-space:nowrap; user-select:none;
+}
+.trow:hover{background:var(--hover)}
+.trow.sel{background:var(--selected); font-weight:600}
+.trow .tw{width:11px; font-size:10px; color:var(--text2); text-align:center; flex:none}
+.trow .ico{width:17px; text-align:center; font-size:15px; flex:none; line-height:1}
+.trow .lbl{overflow:hidden; text-overflow:ellipsis}
+
+/* 注释节点：专属标记样式（开关可切） */
+html[data-node-hint="badge"] .trow.comment .tag{
+  margin-left:auto; font-size:10px; padding:0 5px; border-radius:8px;
+  background:rgba(74,158,255,.18); color:var(--accent); font-weight:500;
+}
+html[data-node-hint="none"] .trow.comment .tag{display:none}
+
+.list-pane{
+  background:var(--surface); padding:0; display:flex; flex-direction:column; overflow:hidden;
+}
+.list-head{
+  display:grid; grid-template-columns:1.6fr .7fr .9fr; padding:8px 12px;
+  background:var(--header); border-bottom:1px solid var(--border);
+  font-size:12px; color:var(--text2); font-weight:600;
+}
+.lrow{
+  display:grid; grid-template-columns:1.6fr .7fr .9fr; padding:8px 12px;
+  border-bottom:1px solid var(--border-l); font-size:12.5px; cursor:pointer;
+}
+.lrow:hover{background:var(--hover)}
+.lrow.sel{background:var(--selected)}
+
+.meta-pane{
+  border-left:1px solid var(--border); background:var(--surface);
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.pane-title{
+  padding:10px 12px; font-weight:600; font-size:12.5px; background:var(--header);
+  border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;
+}
+.pane-body{padding:12px 14px; font-size:12.5px; line-height:1.9; overflow:auto}
+.kv{display:grid; grid-template-columns:72px 1fr; row-gap:4px}
+.kv div:nth-child(odd){color:var(--text2)}
+.meta-preview{
+  margin:12px -14px -12px; border-top:1px solid var(--border); background:var(--win-bg);
+  padding:12px 14px; min-height:210px;
+}
+.meta-preview h4{margin:0 0 10px; font-size:12.5px; color:var(--accent)}
+pre{
+  margin:0; font-family:"Cascadia Mono","Consolas",monospace; font-size:12px;
+  line-height:1.75; white-space:pre-wrap; word-break:break-all;
+  background:var(--code-bg); padding:10px 12px; border-radius:5px; border:1px solid var(--border-l);
+}
+.statusbar{
+  display:flex; justify-content:space-between; align-items:center; padding:5px 14px;
+  background:var(--header); border-top:1px solid var(--border); font-size:11.5px; color:var(--text2);
+}
+.hidden{display:none !important}
+
+.notes{
+  margin-top:22px; padding:14px 18px; background:var(--win-bg);
+  border:1px solid var(--border); border-radius:8px; color:var(--text); max-width:1180px;
+}
+.notes h3{margin:0 0 8px; font-size:13.5px}
+.notes ul{margin:0; padding-left:20px; line-height:1.85; font-size:12.5px}
+</style>
+</head>
+<body>
+
+<h1>目录树「注释」并列节点 · 交互原型</h1>
+<p class="sub">
+  对应 issue #85 与方案 <code>archive-comment-anytime-viewer.md</code>。方案 1 = 注释节点放在<b>根节点上方</b>，与「压缩包本身」并列。<br>
+  试法：先选中文件列表里的任意文件（注释消失）→ 再点左侧目录树里的 <b>注释</b> 节点 → 右侧立即回到注释全文。
+</p>
+
+<div class="ctrl">
+  <div class="grp">
+    <span class="lbl">样本场景</span>
+    <button data-scene-btn="rar-sfx" aria-pressed="true">RAR SFX（现象①）</button>
+    <button data-scene-btn="7z-sfx" aria-pressed="false">7z SFX（现象②）</button>
+    <button data-scene-btn="normal-zip" aria-pressed="false">带注释的普通 ZIP</button>
+    <button data-scene-btn="no-comment" aria-pressed="false">无注释的包</button>
+  </div>
+  <div class="grp">
+    <span class="lbl">外观</span>
+    <button data-theme-btn="dark" aria-pressed="true">深色</button>
+    <button data-theme-btn="light" aria-pressed="false">浅色</button>
+  </div>
+  <div class="grp">
+    <span class="lbl">注释节点右上角小标</span>
+    <button data-hint-btn="badge" aria-pressed="false">显示「只读」</button>
+    <button data-hint-btn="none" aria-pressed="true">不显示（默认）</button>
+  </div>
+</div>
+
+<div class="win" id="win">
+  <div class="menubar"><span>文件</span><span>编辑</span><span>查看</span><span>工具</span><span>帮助</span></div>
+  <div class="toolbar">
+    <div class="tb"><div class="ico">📂</div><div>打开</div></div>
+    <div class="tb"><div class="ico">📤</div><div>解压</div></div>
+    <div class="tb"><div class="ico">➕</div><div>添加</div></div>
+    <div class="tb sep"></div>
+    <div class="tb"><div class="ico">👁</div><div>预览</div></div>
+  </div>
+  <div class="addrbar" id="addrbar"></div>
+
+  <div class="body">
+    <!-- 左侧：目录树 -->
+    <div class="tree-pane">
+      <div class="tree-search"><span>筛选目录…</span><span>🔍</span></div>
+      <div class="tree-scroll" id="tree"></div>
+    </div>
+
+    <!-- 中间：条目列表 -->
+    <div class="list-pane">
+      <div class="list-head"><span>名称</span><span>大小</span><span>修改时间</span></div>
+      <div id="entries"></div>
+    </div>
+
+    <!-- 右侧：信息 / 预览面板 -->
+    <div class="meta-pane">
+      <div class="pane-title"><span id="infoTitle">压缩包信息</span><span style="font-weight:400;color:var(--text2);font-size:11px">ℹ</span></div>
+      <div class="pane-body">
+        <div class="kv" id="kv"></div>
+        <div class="meta-preview" id="previewBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="statusbar">
+    <span id="statusLeft">就绪</span>
+    <span id="statusRight">MantisZip 0.5.10（原型示意）</span>
+  </div>
+</div>
+
+<div class="notes">
+  <h3>原型里特意演示的三个细节</h3>
+  <ul>
+    <li><b>注释节点只在有内容时出现</b>：切到「无注释的包」，注释节点整块消失，根节点自然回到顶部。</li>
+    <li><b>注释节点不进入文件导航历史栈</b>：从「注释」节点直接点文件列表里的文件，或在文件列表选中文件后点根节点，右侧面板都会正确切换（不会出现「地址栏是根目录、预览却是注释」的残留错位——再点根节点也会立刻刷新）。</li>
+    <li><b>7z SFX 用独立标题「SFX 配置」</b>：内容来自 PE 覆盖层的 <code>;!@Install@!UTF-8!</code> 配置段，不与 RAR 的 Setup 注释混用标题。</li>
+  </ul>
+</div>
+
+<script>
+const ARCHIVES = {
+  "rar-sfx": {
+    name: "Test_Rar_SFX.exe", size: "2.41 MB", format: "RAR 5 (SFX)",
+    comment: "Setup=CalcXP.exe\nTempMode\nSilent=1\nOverwrite=1",
+    title: "压缩包注释",
+    entries: [
+      {n:"CalcXP.exe", s:"2.38 MB", t:"2026-11-10 14:20"},
+      {n:"Config.ini", s:"4.12 KB", t:"2026-11-10 14:18"},
+      {n:"ReadMe.txt", s:"1.05 KB", t:"2026-11-09 09:41"}
+    ]
+  },
+  "7z-sfx": {
+    name: "SetupTool.7z.exe", size: "8.64 MB", format: "7z (SFX)",
+    comment: "Progress=\"yes\"\nGUIMode=\"2\"\nRunProgram=\"setup.exe /S\"",
+    rawDelim: true,
+    title: "SFX 配置",
+    entries: [
+      {n:"setup.exe", s:"6.10 MB", t:"2026-12-01 10:00"},
+      {n:"data.cab", s:"2.52 MB", t:"2026-12-01 10:00"}
+    ]
+  },
+  "normal-zip": {
+    name: "ReleaseBundle.zip", size: "18.30 MB", format: "ZIP",
+    comment: "Release 0.5.10 build #204\nSigned & verified on CI (windows-2022).\nSHA256: 9f2c…a41b",
+    title: "压缩包注释",
+    entries: [
+      {n:"MantisZip.exe", s:"4.20 MB", t:"2026-12-20 16:05"},
+      {n:"README.md", s:"8.64 KB", t:"2026-12-20 15:50"},
+      {n:"locales", s:"—", t:"2026-12-20 16:01", dir:true}
+    ]
+  },
+  "no-comment": {
+    name: "PlainArchive.zip", size: "1.05 MB", format: "ZIP",
+    comment: null, title: "",
+    entries: [
+      {n:"photo_01.jpg", s:"820 KB", t:"2026-10-11 12:00"},
+      {n:"notes.txt", s:"2.30 KB", t:"2026-10-11 11:58"}
+    ]
+  }
+};
+
+const state = { scene: "rar-sfx", view: "root", selIdx: null };
+
+const SVG_COMMENT = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6.5L3.5 14.5v-2.5h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M5 6.5h6M5 9h4"/></svg>`;
+const SVG_BOX = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4.5L8 2l6 2.5v7L8 14l-6-2.5v-7z"/><path d="M2 4.5L8 7l6-2.5M8 7v7"/></svg>`;
+const SVG_FOLDER = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4h4l1.5 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/></svg>`;
+
+function esc(s){return s.replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+
+function render(){
+  const a = ARCHIVES[state.scene];
+  const html = document.documentElement;
+
+  // 目录树
+  const tree = document.getElementById("tree");
+  let rows = [];
+  if (a.comment) {
+    const sel = state.view === "comment" ? " sel" : "";
+    rows.push(`<div class="trow comment${sel}" data-view="comment" style="color:var(--accent)">
+      <span class="tw"></span><span class="ico">${SVG_COMMENT}</span>
+      <span class="lbl">注释</span><span class="tag">只读</span></div>`);
+  }
+  const rootSel = state.view === "root" ? " sel" : "";
+  rows.push(`<div class="trow${rootSel}" data-view="root" style="padding-left:20px">
+    <span class="tw">▼</span><span class="ico">${SVG_BOX}</span>
+    <span class="lbl">${esc(a.name)}</span></div>`);
+  // 演示子目录（rarsfx 里加一层伪目录用于切换根目录测试）
+  rows.push(`<div class="trow" data-view="sub" style="padding-left:40px">
+    <span class="tw">▸</span><span class="ico">${SVG_FOLDER}</span>
+    <span class="lbl">extras</span></div>`);
+  tree.innerHTML = rows.join("");
+
+  tree.querySelectorAll(".trow").forEach(el => {
+    el.addEventListener("click", () => {
+      state.view = el.dataset.view;
+      state.selIdx = null;
+      render();
+    });
+  });
+
+  // 面包屑 / 地址栏
+  const crumbPath = state.view === "sub" ? a.name + " / extras" : a.name;
+  document.getElementById("addrbar").innerHTML =
+    `<span>位置：</span><span class="crumb" id="crumbRoot">${esc(crumbPath)}</span>` +
+    (state.view === "comment" ? ` <span style="color:var(--accent)">（正在查看注释 — 点上方路径返回文件列表）</span>` : "");
+  document.getElementById("crumbRoot").addEventListener("click", () => {
+    state.view = "root"; state.selIdx = null; render();
+  });
+
+  // 文件列表：注释节点下清空条目（与「点目录节点清空选中项」一致），选中任意文件 → 右侧切换为该文件
+  const list = document.getElementById("entries");
+  const items = state.view === "comment" ? [] : (state.view === "sub" ? [
+    {n:"changelog.txt", s:"3.40 KB", t:"2026-12-01 10:00"}
+  ] : a.entries);
+  list.innerHTML = items.map((it, i) =>
+    `<div class="lrow${state.selIdx===i?' sel':''}" data-i="${i}">
+      <span>${it.dir ? "📁" : "📄"} ${esc(it.n)}</span><span>${it.s}</span><span>${it.t}</span></div>`).join("");
+  list.querySelectorAll(".lrow").forEach(el => {
+    el.addEventListener("click", () => {
+      state.selIdx = Number(el.dataset.i);
+      if (state.view === "comment") state.view = "root";
+      render();
+    });
+  });
+
+  // 右侧信息面板 + 预览区
+  const kv = document.getElementById("kv");
+  const pv = document.getElementById("previewBox");
+  const infoTitle = document.getElementById("infoTitle");
+  const st = document.getElementById("statusLeft");
+
+  if (state.view === "comment" && a.comment) {
+    infoTitle.textContent = a.title;
+    kv.innerHTML = `<div>来源</div><div>${esc(a.name)}</div><div>格式</div><div>${esc(a.format)}</div><div>类型</div><div>只读文本</div>`;
+    const body = a.rawDelim
+      ? `;!@Install@!UTF-8!\n${a.comment}\n!@InstallEnd@!`
+      : a.comment;
+    pv.innerHTML = `<h4>${esc(a.title)}</h4><pre>${esc(body)}</pre>`;
+    st.textContent = "查看压缩包注释 · 选中文件后点左侧「注释」可再次打开";
+  } else if (state.selIdx !== null && items[state.selIdx]) {
+    const it = items[state.selIdx];
+    infoTitle.textContent = "文件信息";
+    kv.innerHTML = `<div>名称</div><div>${esc(it.n)}</div><div>大小</div><div>${it.s}</div><div>修改</div><div>${it.t}</div>`;
+    pv.innerHTML = `<h4>预览</h4><div style="color:var(--text2);padding:8px 0">（此处是所选文件的内容预览 —— 注释已被替换。点左侧「注释」节点可随时看回注释。）</div>`;
+    st.textContent = `已选中 ${it.n} · 注释仍保存在内存中，点目录树「注释」节点即可回看`;
+  } else {
+    infoTitle.textContent = "压缩包信息";
+    kv.innerHTML = `<div>文件名</div><div>${esc(a.name)}</div><div>大小</div><div>${a.size}</div><div>格式</div><div>${esc(a.format)}</div><div>注释</div><div>${a.comment ? "有" : "无"}</div>`;
+    if (a.comment && state.view === "root") {
+      const body = a.rawDelim ? `;!@Install@!UTF-8!\n${a.comment}\n!@InstallEnd@!` : a.comment;
+      pv.innerHTML = `<h4>${esc(a.title)}</h4><pre>${esc(body)}</pre>`;
+      st.textContent = "根目录默认展示注释（现状保留）";
+    } else {
+      pv.innerHTML = `<div style="color:var(--text2);padding:8px 0">（无包级注释可自动展示）</div>`;
+      st.textContent = a.comment ? "" : "本压缩包没有注释";
+    }
+  }
+}
+
+document.querySelectorAll("[data-scene-btn]").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("[data-scene-btn]").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    state.scene = b.dataset.sceneBtn;
+    document.documentElement.dataset.scene = state.scene;
+    state.view = "root";
+    state.selIdx = null;
+    render();
+  });
+});
+document.querySelectorAll("[data-theme-btn]").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("[data-theme-btn]").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    document.documentElement.dataset.theme = b.dataset.themeBtn;
+  });
+});
+document.querySelectorAll("[data-hint-btn]").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("[data-hint-btn]").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    document.documentElement.dataset.nodeHint = b.dataset.hintBtn;
+  });
+});
+
+render();
+</script>
+</body>
+</html>

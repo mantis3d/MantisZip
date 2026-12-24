@@ -77,6 +77,12 @@ public sealed class MainWindowProgressPresenter : IProgressPresenter
                 ProgressViewModel.CreateBackgroundProgress(window, p => window.SetProgress(p)));
             await request.Operation(progress, window.CancellationToken);
 
+            // 终态屏障：操作返回后 Background 队列里可能还积压着最后几帧逐条目/统计上报，
+            // 不刷空就直接同步写终态（FinalizeBatch / OnCompleted / SetComplete）会被 VM 的
+            // 终态早退丢弃（完成态统计卡少计、红/黄摘要与行状态丢失）。
+            // 放在 FinalizeBatch 与 OnCompleted 之前，回调内可直接同步写终态。
+            await window.FlushPendingReportsAsync();
+
             // 成功：整批逐行收尾（只给第 0 行收尾会让多包批处理里其余行停在最后一次上报的
             // 百分比并残留包名/底纹，看起来像「批次完成没有更新界面」），再交给调用方的完成回调
             // （测试流结果通道 / 删除后刷新）；没有回调时写默认完成文案；随后统一尊重 📌 的自动关闭倒计时。
@@ -101,6 +107,7 @@ public sealed class MainWindowProgressPresenter : IProgressPresenter
         {
             // 用户在密码弹窗点取消：行标记「已取消 - 需要密码」并回写状态栏，
             // 与旧 RunWithProgress 的呈现逐字对齐（行 Failed 会自动压钉等手动关闭）。
+            await window.FlushPendingReportsAsync();
             var message = LocalizationManager.T("Status_PasswordCancelled");
             window.SetStatusMessage(message);
             // 当前批次行（不是硬编码第 0 行）置 Failed：失败行自动压钉等手动关闭
@@ -114,6 +121,7 @@ public sealed class MainWindowProgressPresenter : IProgressPresenter
         {
             // 失败：文案先落到窗口（用户看得到），然后原样抛出把结论交给调用方，
             // 由调用方决定是 Failed 还是放弃——presenter 不吞异常、也不替调用方弹框。
+            await window.FlushPendingReportsAsync();
             var (wholeErrorText, wholeErrorDetail) = WholeArchiveErrorLocalizer.ToUserText(ex);
             window.SetErrorSummary(wholeErrorText, wholeErrorDetail);
             App.DebugLog($"[ProgressPresenter] operation failed: {ex}");

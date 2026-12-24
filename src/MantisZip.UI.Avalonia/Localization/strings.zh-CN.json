@@ -13,6 +13,8 @@
   "DragZone_SameAsDefault": "与默认相同",
   "DragOverlay_Checking": "正在检查…",
   "DragOverlay_MoreItems": "…另 {0} 项",
+  "Tree_ArchiveCommentNode": "注释",
+  "Preview_SfxConfigTitle": "SFX 配置",
   "Cli_StatusNoValidPath": "没有找到可用的路径",
   "Cli_StatusPasswordRequired": "缺少密码",
   "Cli_StatusNeedElevation": "目标目录不可写，且无人值守模式下不会弹提权对话框",

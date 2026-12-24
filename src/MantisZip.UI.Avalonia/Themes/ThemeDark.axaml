@@ -184,6 +184,8 @@
   <!-- 卡片数值在带色底纹上的可读色（深色底纹上需用浅色，原色只有 1.47:1） -->
   <Color x:Key="ThemeStatusSuccessTextColor">#FFC8E6C9</Color>
   <Color x:Key="ThemeStatusErrorTextColor">#FFFFB3AE</Color>
+  <!-- 警告/跳过文字色（ThemeStatusWarning #5C4A1E 是深棕底色，在深色窗口底/进度底纹上对比度仅 1.1~1.9:1） -->
+  <Color x:Key="ThemeStatusWarningTextColor">#FFFFD54F</Color>
   <Color x:Key="ThemeStatusError">#FFC62828</Color>
 
   <SolidColorBrush x:Key="ThemeStatusWarningBrush" Color="{StaticResource ThemeStatusWarning}" />
@@ -197,6 +199,7 @@
   <!-- Progress bar foreground/background for progress window -->
   <SolidColorBrush x:Key="ThemeStatusSuccessTextBrush" Color="{StaticResource ThemeStatusSuccessTextColor}" />
   <SolidColorBrush x:Key="ThemeStatusErrorTextBrush" Color="{StaticResource ThemeStatusErrorTextColor}" />
+  <SolidColorBrush x:Key="ThemeStatusWarningTextBrush" Color="{StaticResource ThemeStatusWarningTextColor}" />
   <SolidColorBrush x:Key="ThemeProgressFillBrush" Color="#FF64B5F6" />
   <!-- 进度条轨道：与 ThemeSplitterBg(#FF3E3E3E) 拉开对比（#55 vs #3E 单通道差 23≥16），否则 0% 时进度条不可见 -->
   <SolidColorBrush x:Key="ThemeProgressBgBrush" Color="#FF555555" />

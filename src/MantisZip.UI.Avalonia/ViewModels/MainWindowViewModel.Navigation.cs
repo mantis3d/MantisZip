@@ -34,7 +34,13 @@ public partial class MainWindowViewModel : ObservableObject
     private void NavigateAndPushHistory(string path)
     {
         if (_allRawItems == null) return;
-        if (CurrentFolder == path) return;
+        // 早退前先退出注释预览，保证「点根目录/向上/回根目录」不残留注释（issue #85）
+        LeaveCommentViewIfNeeded();
+        if (CurrentFolder == path)
+        {
+            UpdatePreviewForFolder();
+            return;
+        }
 
         if (CurrentFolder != null)
             _backStack.Add(CurrentFolder);
@@ -54,9 +60,14 @@ public partial class MainWindowViewModel : ObservableObject
     private void NavigateToFolder(FolderNode node)
     {
         if (_allRawItems == null) return;
+        LeaveCommentViewIfNeeded();
         // OnSelectedFolderChanged calls NavigateToFolder — we push history here
         // but skip push if already at the same folder
-        if (CurrentFolder == node.FullPath) return;
+        if (CurrentFolder == node.FullPath)
+        {
+            UpdatePreviewForFolder();
+            return;
+        }
 
         if (CurrentFolder != null)
             _backStack.Add(CurrentFolder);
@@ -70,19 +81,24 @@ public partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 目录导航后同步预览区：根目录且有压缩包注释时展示注释；
-    /// 否则若文件列表无选中项则清空预览（避免残留上个目录的内容）。
-    /// 注释展示覆盖一切（文件列表选中条目时由 ShowPreviewAsync 覆盖注释）。
+    /// 退出包注释预览模式（若正处于注释预览），供各目录导航入口统一调用。
+    /// </summary>
+    private void LeaveCommentViewIfNeeded()
+    {
+        if (_isViewingArchiveComment)
+        {
+            _isViewingArchiveComment = false;
+            Interlocked.Increment(ref _previewLoadVersion);
+            Preview.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 目录导航后同步预览区：若文件列表无选中项则清空预览（避免残留上个目录或注释的内容）。
+    /// 包注释只在首屏打开包与用户点选目录树「注释」节点时展示，不再随根目录自动弹出（issue #85）。
     /// </summary>
     private void UpdatePreviewForFolder()
     {
-        if (string.IsNullOrEmpty(CurrentFolder) && !string.IsNullOrEmpty(_archiveComment))
-        {
-            Preview.ShowArchiveComment(_archiveComment,
-                Path.GetFileName(CurrentArchivePath ?? string.Empty));
-            return;
-        }
-
         if (SelectedEntry == null)
         {
             Preview.Clear();
@@ -95,6 +111,7 @@ public partial class MainWindowViewModel : ObservableObject
     public void NavigateToFolderPath(string path)
     {
         if (_allRawItems == null) return;
+        LeaveCommentViewIfNeeded();
 
         if (CurrentFolder != null)
             _backStack.Add(CurrentFolder);
@@ -404,6 +421,7 @@ public partial class MainWindowViewModel : ObservableObject
     private void GoBack()
     {
         if (_backStack.Count == 0) return;
+        LeaveCommentViewIfNeeded();
         var target = _backStack[^1];
         _backStack.RemoveAt(_backStack.Count - 1);
 
@@ -415,6 +433,7 @@ public partial class MainWindowViewModel : ObservableObject
         {
             CurrentFolder = target;
             PopulateEntries();
+            UpdatePreviewForFolder();
             var node = FindNode(FolderTreeRoot, target) ?? FolderTreeRoot;
             if (node != null)
                 SelectedFolder = node;
@@ -431,6 +450,7 @@ public partial class MainWindowViewModel : ObservableObject
     private void GoForward()
     {
         if (_forwardStack.Count == 0) return;
+        LeaveCommentViewIfNeeded();
         var target = _forwardStack[^1];
         _forwardStack.RemoveAt(_forwardStack.Count - 1);
 
@@ -442,6 +462,7 @@ public partial class MainWindowViewModel : ObservableObject
         {
             CurrentFolder = target;
             PopulateEntries();
+            UpdatePreviewForFolder();
             var node = FindNode(FolderTreeRoot, target) ?? FolderTreeRoot;
             if (node != null)
                 SelectedFolder = node;

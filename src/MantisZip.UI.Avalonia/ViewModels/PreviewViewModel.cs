@@ -1145,7 +1145,8 @@ var secureHtml = InjectCspMeta(html, csp);
     /// </summary>
     /// <param name="comment">注释文本（已去除首尾空白）</param>
     /// <param name="archiveName">压缩包文件名（含扩展名），用于信息面板</param>
-    public void ShowArchiveComment(string comment, string archiveName)
+    /// <param name="title">可选标题覆盖（7z SFX 配置段传「SFX 配置」，issue #85）；为 null 时用默认「归档注释」</param>
+    public void ShowArchiveComment(string comment, string archiveName, string? title = null)
     {
         Clear();
 
@@ -1168,7 +1169,7 @@ var secureHtml = InjectCspMeta(html, csp);
         PreviewType = PreviewType.Text;
         IsPreviewVisible = true;
         IsToolbarVisible = true;
-        PreviewHeaderText = LocalizationManager.T("Preview_ArchiveCommentTitle");
+        PreviewHeaderText = string.IsNullOrEmpty(title) ? LocalizationManager.T("Preview_ArchiveCommentTitle") : title;
 
         // 信息面板：显示压缩包名（其余通用字段留空）
         UpdateCommonMetadata(archiveName, string.Empty, string.Empty, string.Empty, string.Empty);

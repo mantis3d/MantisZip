@@ -39,6 +39,50 @@
 - **测试**：`DragOverlayStyleSettingsTests` 重写两例——`ResolvePalette_DarkStyle_KeepsStatusHueAndDeepensAlpha`（Theory 4 状态色：外框不压暗 / `plates` 蒙层即状态色 / `dark` 蒙层 = 状态色 × 0.60 / alpha 41→184 / 分隔线更实 / 格子回到轻提亮）与 `DarkStyle_WhiteTextStaysReadableOnLightBackdrop`（白底 + 浅灰底上「压暗后」必须明显比「只提 alpha」更暗，不再按 3:1 硬卡，因为用户选了折中档）；新增 `OverlayVisuals_KeepCellFillDistinctFromOcclusionFill`（Theory plates/dark × 三种底色的格子与遮挡块合成差异 ≥30）与 `PlatesStyle_CellFillStaysBlueGray`。
 - **文档**：新增对照图 `docs/prototypes/drag-overlay-dark-veil-compare.png`（4 状态 × 4 方案，画出合成底色 + 白字对比度）。
 
+**2026-12-24** — 阶段 v0.5.10 收口并发版
+- `docs/PLAN.md` 的 v0.5.10 阶段标题与「验收口径」标为 ✅ 已完成（阶段内计划文件均已在 `.omo/plans/已完成/`，`docs/PROGRESS.md` 历史设计方案索引已收录）。本周期交付：输入控件可编辑/禁用视觉可辨（issue #86）、注释节点（issue #85）、CLI 无人值守健壮性、CLI 解压后打开文件夹、Core 临时目录根可注入、进度窗跳过黄字与终态队列屏障。
+- 发版 v0.5.10：`v0.5.10` 标签触发 `.github/workflows/release.yml` 构建安装包与便携包并发布 Release；发布说明见 `RELEASE_NOTES.md` 对应章节与 `docs/images/version/v0.5.10/` 三张真机截图。
+
+**2026-12-24** — 进度窗终态前刷空 Background 上报队列（队列屏障）
+- **现象与根因**：冲突策略选「跳过」解压 15 个同名文件，完成态统计卡显示「跳过 0 / 12 MB」。worker 把逐条目/汇总上报经 `ProgressViewModel.CreateBackgroundProgress` 以 `DispatcherPriority.Background` Post 到 UI 队列；`ProgressWindow.SetComplete` / `SetErrorSummary` 等在 UI 线程同步执行并先冻结 `_finalElapsed`，而 `ProgressViewModel.SetProgress` 见到终态就早退（只吸收 `TotalCompressedBytes`），队列里尚未执行的 `EntryStatus` / 计数 / 失败原因 / `UpdateBatchItemStatus` 帧被丢弃。
+- **改动**：
+  - `Dialogs/ProgressWindow.axaml.cs` 新增 `public Task FlushPendingReportsAsync()`：以同一 `Background` 优先级入队一个空委托并 `await`，FIFO 排在调用时刻已入队的上报之后；可从任意线程 await，UI 线程在 await 处让出消息循环（不阻塞等待），且只保证屏障入队前已入队的工作，屏障后真正迟到的上报仍按终态早退丢弃。未改 `SetComplete` 的同步语义（仍立即置 100% 并冻结耗时），未删 `TotalCompressedBytes` 豁免。
+  - 13 处终态写入之前插入 `await ...FlushPendingReportsAsync()`：`Services/MainWindowProgressPresenter.cs` 成功 / 密码取消 / 失败（置于 `FinalizeBatch` 与 `OnCompleted` 之前）；`Services/CliProgressPresenter.cs` 成功 / 失败；`Services/ExtractFlow.cs` 成功 / 密码取消 / 失败；`App.CliExtract.cs` 单文件成功 / 密码取消 / 外层失败、多包成功 / 外层失败。
+  - `Services/IProgressPresenter.cs`：`OnCompleted` 保持 `Action<ProgressWindow>` 同步签名，只在 XML 注释写明「presenter 已 flush 且批处理行已 `FinalizeBatch` 之后才回调，回调内可同步写终态」。
+- **测试**：新增 `tests/MantisZip.UI.Avalonia.Tests/ProgressWindowFlushBarrierTests.cs` 5 例 —— ① 排队中的 Skipped/Failed/Overwritten 逐条目帧与汇总帧在 `FlushPendingReportsAsync` + `SetComplete` 后统计卡完整（2/1/1 与 3/4/8 MB）；② 失败 + 带原因跳过条目生成红/黄摘要、`HasErrors`/`HasSkippedEntries` 为真、`KeepOpenOnComplete` 自动压钉且 tooltip 带 detail；③ `SetComplete` 之后真正迟到的上报泵队列后仍被丢弃（100% / 统计 / 汇总不变）；④ `SetComplete` 仍同步冻结 `_finalElapsed`、置 100%；⑤ `InitBatchMode` 后 Background 排队的 Completed/Failed 行在 flush → `FinalizeBatch` → `SetComplete` 后落地、`HasFailures` 为真。定向 `--filter FullyQualifiedName~ProgressWindowFlushBarrierTests` 5 通过；`-Task test -Target ui-tests` 全量通过、`-Task test -Target tests` 通过、`-Task check` 全绿；`-Task build -Target avalonia` 0 警告。
+- **真机验收（2026-12-24）**：`--extract-here` 解压含 15 个同名文件的 ZIP、目标文件已存在，冲突对话框勾「应用到全部」选「跳过」→ 完成态统计卡「跳过 15 / 180 MB」、已处理 0、出错 0、已覆盖 0，批次行「已完成 100% · 170.3 MB/s 已处理 0 跳过 15」；截图 `docs/images/version/v0.5.10/ProgressWindowCompletedSkipped.png` 已挂进 `RELEASE_NOTES.md`。带原因跳过的红/黄摘要 + 自动压钉仅由单元测试覆盖，未另做真机复验。
+- **分支与版本**：`beta` 分支直接落地（缺陷修复），版本号未变（仍 0.5.10，规则 2）；**发布说明（2026-12-24 用户确认）**：在 `RELEASE_NOTES.md` v0.5.10「修复 / Fixes」补一条中英镜像（进度窗完成时计数/摘要不再少算）。
+
+**2026-12-23** — 进度窗「跳过」统计卡与警告黄字改用专用可读文字画刷
+- **根因**：进度窗跳过卡数值与两处警告文字直接复用了铺色/图标用的 `ThemeStatusWarningBrush`（浅色 `#FFE082` 奶黄、深色 `#5C4A1E` 深棕），在窗口底或卡片底纹进度条上对比度仅 1.06~1.95:1；成功/出错卡此前已有 `ThemeStatusSuccessTextBrush` / `ThemeStatusErrorTextBrush`，唯独跳过漏配。
+- **改动**：
+  - `ThemeLight.axaml` / `ThemeDark.axaml` 成对新增 `ThemeStatusWarningTextColor` + `ThemeStatusWarningTextBrush`（浅色 `#784D00`、深色 `#FFD54F`），叠在窗口底及 `ProgressFillBrushConverter` 全部状态底纹上对比度均 ≥ 4.5:1（最低为浅色运行态底纹 4.52:1）。
+  - `Dialogs/ProgressWindow.axaml` 4 处文字引用换成新键：完整档包级跳过卡 `ValueBrushKey`、条目级跳过卡 `ValueBrushKey`+`SubValueBrushKey`、批次行「密码匹配中」文本、底部 `ErrorSummaryYellowBox` 跳过摘要文本。`ThemeStatusWarningBrush` 原值不动，图标与边框装饰继续用原色。
+  - 详细档（灰字）与列表档（主文字色）跳过数字保持原样，不动档位间既有差异。
+- **测试**：新增 `tests/MantisZip.UI.Avalonia.Tests/WarningTextContrastTests.cs`（2 例）：校验两主题 `ThemeStatusWarningTextBrush` 在窗口底/表面底与 `ProgressFillBrushConverter` 全状态全进度组合底纹上对比度 ≥ 4.5:1，并对 `ProgressWindow.axaml` 的 `ValueBrushKey` / `SubValueBrushKey` / `Foreground` 不再绑 `ThemeStatusWarningBrush` 加源码绊线。验证：`-Task build -Target ui-tests` 与目标用例 Release 通过、`-Task check` 全绿。
+
+**2026-12-23** — 目录树「注释」并列节点 + SFX 配置文本（issue #85 插队完成，计划 `archive-comment-anytime-viewer.md` 归档）
+- **触发与拍板**：issue #85（RAR SFX 选中条目后注释消失且无回看入口；7z SFX 配置文本不可见）原计划排 v0.5.17，用户 2026-12-23 拍板**立即插队、留在 `beta` 分支直接改产品代码、不升版本号（`Version` 保持 `0.5.10`，规则 2）**，撤下 PLAN.md 的 v0.5.17 节。方案 1（根节点上方并列节点、无「只读」小标）经原型 `docs/prototypes/archive-comment-tree-node.html` 确认。
+- **Core（3 个文件 + 1 新增）**：
+  - `src/MantisZip.Core/Utils/SfxProbe.cs`：新增 `public static bool TryGetOverlayStart(string filePath, out long overlayStart)`，复用既有私有 PE 镜像末尾解析 `TryGetImageEnd`；非 MZ / 解析失败返回 false。
+  - `src/MantisZip.Core/Utils/SfxConfigReader.cs`（新增）：按 ASCII 定界串 `;!@Install@!UTF-8!` … `!@InstallEnd@!` 在覆盖层前向窗口（1MB）与尾窗（8KB）内 64KB 分块重叠扫描，支持跨块切断、剥离 UTF-8 BOM 与首尾空白；有起无止或纯空白返回 null；全程 `try/catch` + `CoreLog.Trace` 不抛给调用方。
+  - `src/MantisZip.Core/Utils/ArchiveCommentReader.cs`：新增重载 `ReadComment(string archivePath, ArchiveFormat format, string? password, out bool isSfxConfig)`；先经 `SfxProbe.TryGetPayloadFormat` 修正 SFX 载荷格式读内嵌 ZIP/RAR5 注释，非空直接返回（`isSfxConfig=false`），否则调 `SfxConfigReader.TryReadConfig` 兜底（非空则 `isSfxConfig=true`）；原 3 参签名保留转调。
+  - `src/MantisZip.Core/Utils/ZipCommentHelper.cs`（顺带修复测试期暴露的偶发保存失败）：写 EOCD 注释从 `FileShare.None` 改为 `FileShare.Read`，新增 `OpenForWriteWithRetry`（对 HResult 低 16 位 `0x20` ERROR_SHARING_VIOLATION / `0x21` ERROR_LOCK_VIOLATION 重试，20ms 起步递增封顶 50ms，最长 2000ms），写出流拆成 `WriteCommentToStream(FileStream, byte[])`。
+- **UI（状态机与高亮）**：
+  - `Models/CommentFolderNode.cs`（新增）：继承 Core `FolderNode`，`FullPath = "\0comment"` 哨兵，`IconKey => "IconChat"`，`Name` 取 `Tree_ArchiveCommentNode`（「注释 / Comment / 註解」），默认文本色、不改 AXAML 模板。
+  - `MainWindowViewModel.cs`：新增 `HasArchiveComment` / `_isViewingArchiveComment` / `_archiveCommentTitle` / `_archiveCommentIsSfxConfig` / `_suppressFolderSync`；唯一进入出口 `ShowArchiveCommentInPreview()`（自增 `_previewLoadVersion` 作废旧预览 + 置 `_isViewingArchiveComment = true` + `IsPreviewVisible = true` + `Preview.ShowArchiveComment(..., _archiveCommentTitle)`）。`OnFolderTreeRootChanged` 在有注释时把注释节点插到 `FolderTreeItems[0]`；`EditComment` 保存/清空后同步节点增删；`OnCultureChanged` 用新实例替换 `CommentFolderNode`（因 `FolderNode.Name` 无变更通知）并重算标题。
+  - 点 `CommentFolderNode`（`OnSelectedFolderChanged` 分支）：只显示注释，**不改 `CurrentFolder`、不压返回栈、不清文件选中**；点其它目录 → `_isViewingArchiveComment = false` 后走 `NavigateToFolder`。
+  - 点文件退出（`LeaveArchiveCommentViewForFileSelection()`）：清标记 + 自增 `_previewLoadVersion` + 若 `SelectedFolder` 停在注释节点则用 `SetSelectedFolderSilently` 把高亮回落到 `FindNode(FolderTreeRoot, CurrentFolder)`（不触发导航），保证下次再点「注释」必触发 `SelectedFolder` 变化。接入点：`OnSelectedEntryChanged(value != null)`、`MainWindow.axaml.cs` 文件列表 Tunnel `PointerPressed`、`MainWindow.Thumbnails.cs` 的 `ApplyThumbnailSelection`（覆盖「再次点击同一已选中行/缩略图卡片，SelectedEntry 不变」的情况）。
+  - `MainWindowViewModel.Navigation.cs`：`LeaveCommentViewIfNeeded()`（清标记 + 自增 `_previewLoadVersion` + `Preview.Clear()`）放进 `NavigateAndPushHistory` / `NavigateToFolder` / `NavigateToFolderPath` / `GoBack` / `GoForward` 的**早退之前**（点当前根目录也能退出注释），`GoBack`/`GoForward` 在 `PopulateEntries()` 后补 `UpdatePreviewForFolder()`；`UpdatePreviewForFolder()` 删掉「根目录自动弹注释」分支（注释只在打开包首屏与点节点时出现）。
+  - `MainWindowViewModel.Preview.cs`：`ShowPreviewAsync` 计算 `IsStale() => version != _previewLoadVersion || _isViewingArchiveComment`，各早退分支、异步内容落地（含临时文件清理）与 `catch` 全部经 `IsStale()` 守卫，防止慢条目预览完成后覆盖注释预览。
+  - `PreviewViewModel.ShowArchiveComment(string comment, string archiveName, string? title = null)`：加可选 `title`，`isSfxConfig` 时传 `Preview_SfxConfigTitle`（「SFX 配置」），否则默认 `Preview_ArchiveCommentTitle`（「归档注释」）；首屏与点节点共用 `_archiveCommentTitle`，标题一致。
+  - i18n：三份 `strings.*.json` 在 `{` 后新增 `Tree_ArchiveCommentNode`、`Preview_SfxConfigTitle`（保持 UTF-8 BOM；三语 key 1591 个同步，`i18n` 检查通过）。
+- **测试与红绿过程**：全部放 UI 测试项目（Core 测试工程 xUnit v2 本机 VSTest 跑不起来，KI-002）：`SfxConfigReaderTests` 8 例 + `ArchiveCommentTreeNodeTests` 7 例（真实 VM + `AppSettingsTestSandbox`）。过程中抓到两个真 bug：① 文件列表里重新点**同一个**已选中条目时 `SelectedEntry` 不变化，仅靠 `OnSelectedEntryChanged` 不会退出注释 → 在 View 指针按下与缩略图选择入口补 `LeaveArchiveCommentViewForFileSelection()`；② 刚打开包立刻保存 ZIP 注释偶发 `IOException` 共享冲突 → 上面的 `ZipCommentHelper` 重试。验证：`pwsh -File scripts\verify-repo.ps1 -Task build -Target avalonia -ExtraArgsJson '["-c","Release"]'` 0 警告通过（Debug 产物被 Explorer/PecoFence 锁住 COM DLL 故走 Release，AGENTS.md 既有约定）；`-Task test -Target ui-tests` Release **1246 通过 / 0 失败 / 3 跳过**；`-Task test -Target tests` Release 通过；`-Task check` 全绿。
+- **真机手动验收（计划 §七 第 3 条 ①~⑥）尚未执行**：需在 Windows 桌面用真实 RAR SFX / 7z SFX 样本过一遍并截图（留待发版或用户验收时补）。
+- **留白登记**：`docs/KNOWN_ISSUES.md` 新增 KI-029（RAR4 CMT 块，等上游）、KI-030（`runSFXWizard` / `7zS.sfx` 的 `setup config` 流，成本超阈值）、KI-031（加密文件名 RAR5 事后补输密码不重读注释，成本超阈值）。
+- **未做**：未改版本号（仍为 0.5.10）；真机手动验收 ①~⑥ 未在本机桌面执行（留待用户验收）。
+- **发布说明与提交（2026-12-23 用户确认）**：用户选择「在 `RELEASE_NOTES.md` 的 v0.5.10『新增 / Features』写 1 条合并项」并「立即提交」，已按格式补入中英镜像一条（注明自解压包里的安装配置文本只读展示于注释节点）。
+
 **2026-12-22** — 拖拽覆盖层配色：投放格与遮挡块区分
 
 - **背景**：旧配色里两样式下的非悬停投放格与遮挡块同基准色 `rgba(14,17,26)`（`plates` 的 `.62` 格 / `.66` 遮挡、`dark` 的轻提亮叠在暗蒙层上），浅色/深色目标窗口上合成后两者几乎同色，可投放格被读成「被遮挡」。

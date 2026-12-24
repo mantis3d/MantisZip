@@ -101,6 +101,11 @@ public sealed record ProgressRunRequest
     /// 操作成功后、进入自动关闭倒计时之前的完成回调（如测试流程的成功 / 损坏文案）。
     /// 为 <see langword="null"/> 时由实现写默认完成态。
     ///
+    /// 调用时机：presenter 已 <see cref="Dialogs.ProgressWindow.FlushPendingReportsAsync"/>
+    /// （刷空已排队的 Background 上报、批处理行已 <c>FinalizeBatch</c>）之后，
+    /// 因此回调内可安全地同步写终态（<c>SetComplete</c> / <c>SetErrorSummary</c> 等）。
+    /// 回调本身保持同步签名——屏障在 presenter 内、调用回调之前完成。
+    ///
     /// 为什么用回调而不是请求字段：完成文案属于调用方业务（含本地化），presenter 不该认识它。
     /// </summary>
     public Action<ProgressWindow>? OnCompleted { get; init; }

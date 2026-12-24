@@ -1715,6 +1715,9 @@ public partial class MainWindow : Window
             }
             _dragStartEvent = e;
 
+            // 即便按下的已是当前选中行（SelectedEntry 不变），也要退出包注释预览（issue #85）
+            (DataContext as MainWindowViewModel)?.LeaveArchiveCommentViewForFileSelection();
+
             // 按下行是否已属于当前选区（镜像 WPF InputHitTest 语义）。
             // Tunnel 阶段先于 DataGrid 行自身的选中处理，此时 SelectedItems 仍是旧选区；
             // 若按下的是未选中行，则不保留旧多选区 —— 拖拽只拖新按下的行。

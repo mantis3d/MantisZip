@@ -154,9 +154,15 @@ public partial class MainWindowViewModel : ObservableObject
             entry.LastModifiedDisplay);
         StatusMessage = LocalizationManager.T("Status_Extracting");
 
+        // 用户已切到「注释预览」或又点了别的条目时，本次加载的所有回写一律丢弃
+        bool IsStale() => version != _previewLoadVersion || _isViewingArchiveComment;
+
         try
         {
             var ext = Path.GetExtension(entry.Name);
+
+            if (IsStale())
+                return;
 
             // 目录条目：没有可预览内容，直接显示"不支持预览"。
             // 必须短路，否则魔数检测会对 0 字节目录条目发起无意义的 ExtractHeadAsync 提取。
@@ -220,10 +226,15 @@ public partial class MainWindowViewModel : ObservableObject
 
             if (previewType == PreviewType.Unsupported)
             {
+                if (IsStale())
+                    return;
                 Preview.ShowUnsupported();
                 StatusMessage = LocalizationManager.T("Status_Unsupported", ext);
                 return;
             }
+
+            if (IsStale())
+                return;
 
             if (CurrentArchivePath == null)
             {
@@ -240,6 +251,8 @@ public partial class MainWindowViewModel : ObservableObject
                 && !PreviewService.CanPreviewPartially(previewType)
                 && entry.Size > PreviewService.MaxPreviewFileSize)
             {
+                if (IsStale())
+                    return;
                 var limitMb = PreviewService.MaxPreviewFileSize / (1024.0 * 1024.0);
                 Preview.ShowUnsupported(LocalizationManager.T(
                     "Preview_TooLarge", (double)entry.Size / 1024 / 1024, limitMb));
@@ -256,6 +269,17 @@ public partial class MainWindowViewModel : ObservableObject
                 ? $"[PRV] Loaded {memoryBytes.Length} bytes in memory for '{entry.Name}'"
                 : $"[PRV] Extracted to: {content?.TempPath}");
 
+            // Version guard: if user selected another file / switched to archive comment while extracting, discard
+            if (IsStale())
+            {
+                App.DebugLog($"[PRV] Stale preview result discarded (version {version} != {_previewLoadVersion})");
+                if (content?.TempPath is { } staleTemp)
+                {
+                    try { File.Delete(staleTemp); } catch { /* best effort */ }
+                }
+                return;
+            }
+
             if (content == null || (content.Bytes == null && content.TempPath == null))
             {
                 Preview.ShowUnsupported(LocalizationManager.T("Status_ExtractFailed"));
@@ -265,18 +289,6 @@ public partial class MainWindowViewModel : ObservableObject
             // 落盘分支用的临时文件路径；内存版（文本 head / 图片 / PDF）为 null，仅在这些分支不走字节版时使用。
             // 走到这里时「既无字节又无临时文件」已被上面的空判拦掉，故非空断言是安全的。
             var tempFile = content.TempPath!;
-
-            // Version guard: if user selected another file while extracting, discard
-            if (version != _previewLoadVersion)
-            {
-                App.DebugLog($"[PRV] Stale preview result discarded (version {version} != {_previewLoadVersion})");
-                // 只清理落盘产物；内存字节随 GC 回收，没有临时文件可删
-                if (content.TempPath is { } staleTemp)
-                {
-                    try { File.Delete(staleTemp); } catch { /* best effort */ }
-                }
-                return;
-            }
 
             // Phase 2: Content loaded — show the actual preview
             switch (previewType)
@@ -533,6 +545,8 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (IsStale())
+                return;
             App.DebugLog($"[PRV] ShowPreviewAsync EXCEPTION: {ex.GetType().Name}: {ex.Message}");
             Preview.ShowUnsupported(LocalizationManager.T("Status_PreviewFailed", ex.Message));
             StatusMessage = LocalizationManager.T("Status_PreviewFailed", ex.Message);

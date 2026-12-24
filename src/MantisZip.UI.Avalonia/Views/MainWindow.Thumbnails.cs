@@ -213,6 +213,9 @@ public partial class MainWindow
 
         _thumbnailSelectionAnchor = result.Anchor;
 
+        if (pressedItem != null)
+            vm.LeaveArchiveCommentViewForFileSelection();
+
         _isApplyingThumbnailSelection = true;
         try
         {

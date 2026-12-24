@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 
 namespace MantisZip.Core.Utils;
@@ -43,9 +44,36 @@ public static class ZipCommentHelper
         if (commentBytes.Length > ushort.MaxValue)
             throw new ArgumentException($"ZIP comment exceeds maximum length of {ushort.MaxValue} bytes (UTF-8).");
 
-        // 打开文件流（读写）
-        using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        // 刚打开压缩包后的极短窗口内，自身后台读取 / 杀毒 / 资源管理器预览等读句柄可能尚未释放，
+        // 且其共享模式为 FileShare.Read（不含 Write）。短暂重试等待读句柄退出，避免注释偶发保存失败。
+        FileStream fs = OpenForWriteWithRetry(archivePath);
+        using (fs)
+        {
+            WriteCommentToStream(fs, commentBytes);
+        }
+    }
 
+    private static FileStream OpenForWriteWithRetry(string archivePath)
+    {
+        var sw = Stopwatch.StartNew();
+        int delayMs = 20;
+        while (true)
+        {
+            try
+            {
+                // FileShare.Read：写入期间仍允许其它只读句柄并存（只读方须以 FileShare.Read 打开）。
+                return new FileStream(archivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            }
+            catch (IOException ex) when ((ex.HResult & 0xFFFF) is 0x20 or 0x21 && sw.ElapsedMilliseconds < 2000)
+            {
+                Thread.Sleep(delayMs);
+                delayMs = Math.Min(delayMs + 15, 50);
+            }
+        }
+    }
+
+    private static void WriteCommentToStream(FileStream fs, byte[] commentBytes)
+    {
         // 定位 EOCD 记录
         var eocdOffset = FindEocdOffset(fs);
         if (eocdOffset < 0)
