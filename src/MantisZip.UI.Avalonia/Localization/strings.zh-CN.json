@@ -3,7 +3,6 @@
   "Settings_Extract_DragOverlayStyle": "拖拽覆盖层样式",
   "Settings_Extract_DragOverlayStyle_Plates": "半透明底板（推荐）",
   "Settings_Extract_DragOverlayStyle_Dark": "加深蒙层",
-  "DragOverlay_OccludedBy": "⚠ {0} 在此 · 鼠标移入会切到它",
   "DragOverlay_BareHintFull": "松开解压到此文件夹（默认参数）",
   "DragOverlay_BareHintShort": "松开解压",
   "DragZone_Default": "默认",

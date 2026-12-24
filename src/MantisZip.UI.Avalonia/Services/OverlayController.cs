@@ -24,7 +24,6 @@ internal class OverlayController : IDisposable
     private const uint ColorMuted = 0x00B0B0B0;
     private const uint ColorDetail = 0x00C8C8C8;
     private const uint ColorDetailHover = 0x00303030;
-    private const uint ColorBlockLabel = 0x00E4D6CF;
     private const uint ColorWarning = 0x0020E0FF;
     private const uint ColorDark = 0x00101010;
     private const int FrameThickness = 6;
@@ -40,12 +39,9 @@ internal class OverlayController : IDisposable
     private const double DarkVeilScale = 0.60;
     private const byte DarkVeilAlpha = 184;
 
-    // 投放格底板：独立蓝灰（rgba(48,60,82,.78)），与遮挡块的近黑中性灰拉开色相/明度；
-    // 仅半透明底板样式使用；浅色/深色目标窗口下都能分辨按钮与「被遮挡不可投放」区域。
+    // 投放格底板：独立蓝灰（rgba(48,60,82,.78)）；仅半透明底板样式使用。
     // 元组顺序与 Blend* 形参一致：B,G,R,A。
     internal static readonly (byte B, byte G, byte R, byte A) CellPlateFill = (82, 60, 48, 199);
-    // 遮挡块压暗：更深、更中性的近黑（rgba(10,13,19,.82)），取代与旧按钮同基准色的 rgba(14,17,26,.66)。
-    internal static readonly (byte B, byte G, byte R, byte A) OcclusionFill = (19, 13, 10, 209);
     // 加深蒙层样式的非悬停格：只留一点绿色轻提亮（rgba(107,212,107,.06)）+ 细描边，
     // 不再套半透明底板样式的蓝灰底板 —— 该样式整窗已经很暗，格子靠描边定位即可。
     // 绿色是「这里可投放」的功能提示，不跟状态色走（警告态下这些格本就会画成禁用灰字）。
@@ -383,7 +379,7 @@ internal class OverlayController : IDisposable
                     && NativeMethods.IsWindowVisible(cur)
                     && !NativeMethods.IsIconic(cur)
                     && !IsCloaked(cur)
-                    && NativeMethods.GetWindowRect(cur, out var r)
+                    && TryGetOccluderRect(cur, out var r)
                     && r.Right > r.Left && r.Bottom > r.Top
                     && NativeMethods.IntersectRect(out _, ref r, ref targetRect))
                 {
@@ -399,6 +395,33 @@ internal class OverlayController : IDisposable
             cur = NativeMethods.GetWindow(cur, NativeMethods.GW_HWNDPREV);
         }
         return list;
+    }
+
+    /// <summary>
+    /// 取上层遮挡窗口的可见边界：优先 DWM 扩展边框，退回 <c>GetWindowRect</c>。
+    /// Win10/11 的 <c>GetWindowRect</c> 带约 7px 不可见缩放边框；遮挡块现在会挖成透明洞，
+    /// 用外扩的矩形会让洞边露出几像素没染色的目标窗口，所以取实际可见轮廓的边界。
+    /// </summary>
+    private static bool TryGetOccluderRect(nint hwnd, out NativeMethods.RECT rect)
+    {
+        try
+        {
+            uint size = (uint)Marshal.SizeOf<NativeMethods.RECT>();
+            if (NativeMethods.DwmGetWindowAttribute(
+                    hwnd, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out var extended, size) == 0
+                && extended.Right > extended.Left
+                && extended.Bottom > extended.Top)
+            {
+                rect = extended;
+                return true;
+            }
+        }
+        catch
+        {
+            // DWM 不可用（如远程会话 / 老系统）时静默回落 GetWindowRect
+        }
+
+        return NativeMethods.GetWindowRect(hwnd, out rect);
     }
 
     private static bool IsCloaked(nint hwnd)
@@ -958,7 +981,7 @@ internal class OverlayController : IDisposable
     /// 把覆盖层光栅化到预乘 BGRA 像素缓冲（w×h×4，通道顺序 B,G,R,A），不碰任何窗口句柄。
     /// 背景/底板/格子/描边走既有的 Blend* 像素混合；文字由 Skia 直接画在预乘缓冲上
     /// （Skia 的 source-over 覆盖率即 alpha，无需 GDI 之后的 alpha 修补）。
-    /// 纯函数，供单测直接对像素断言（抗锯齿边缘、格子与遮挡块区分、悬停反白）。
+    /// 纯函数，供单测直接对像素断言（抗锯齿边缘、遮挡块透明洞、悬停反白）。
     /// </summary>
     internal static byte[]? RasterizeOverlay(uint colorBgr, int posX, int posY, int w, int h, PaintModel model, bool drawText = true)
     {
@@ -1008,8 +1031,8 @@ internal class OverlayController : IDisposable
             int pw = model.Placement.Placement.Width;
             int ph = model.Placement.Placement.Height;
 
-            // ── 被上层窗口遮挡的部分：压暗蒙层 + 中性边框（裁到 6px 边框内侧，不压住外圈绿色边框） ──
-            var blockLabelDraws = new List<(string Text, NativeMethods.RECT Rect)>();
+            // ── 被上层窗口遮挡的部分：整块挖成透明洞（alpha=0），直接露出上层窗口原样；
+            //    不压暗、不描边、不画标签（2026-12-24 用户拍板）。洞裁在内侧，不压住外圈 6px 边框。 ──
             int innerLeft = borderThickness;
             int innerTop = borderThickness;
             int innerRight = Math.Max(innerLeft, w - borderThickness);
@@ -1022,40 +1045,7 @@ internal class OverlayController : IDisposable
                 int by2 = Math.Min(innerBottom, block.Rect.Bottom - posY);
                 if (bx2 <= bx1 || by2 <= by1) continue;
 
-                // 压暗：rgba(10,13,19,.82)（BlendRect 形参顺序为 B,G,R,A）
-                BlendRect(pixels, w, h, stride, bx1, by1, bx2, by2,
-                    OcclusionFill.B, OcclusionFill.G, OcclusionFill.R, OcclusionFill.A);
-                // 1px 边框：rgba(148,163,184,.28)
-                BlendRect(pixels, w, h, stride, bx1, by1, bx2, by1 + 1, 184, 163, 148, 71);
-                BlendRect(pixels, w, h, stride, bx1, by2 - 1, bx2, by2, 184, 163, 148, 71);
-                BlendRect(pixels, w, h, stride, bx1, by1 + 1, bx1 + 1, by2 - 1, 184, 163, 148, 71);
-                BlendRect(pixels, w, h, stride, bx2 - 1, by1 + 1, bx2, by2 - 1, 184, 163, 148, 71);
-
-                int cw = bx2 - bx1;
-                int ch = by2 - by1;
-                if (cw >= 64 && ch >= 22)
-                {
-                    string label = LocalizationManager.T("DragOverlay_OccludedBy", block.Label);
-                    const int labelFont = 11;
-                    int textW = MeasureTextWidth(label, labelFont, 600);
-                    int labX = bx1 + 4;
-                    int labY = by1 + 4;
-                    int labW = Math.Min(cw - 8, textW + 10);
-                    int labH = 18;
-                    if (labW > 8 && labH <= ch - 8)
-                    {
-                        // 标签底 rgba(15,18,28,.88) + 1px 边框 rgba(148,163,184,.30)
-                        BlendRect(pixels, w, h, stride, labX, labY, labX + labW, labY + labH, 28, 18, 15, 224);
-                        BlendRect(pixels, w, h, stride, labX, labY, labX + labW, labY + 1, 184, 163, 148, 77);
-                        BlendRect(pixels, w, h, stride, labX, labY + labH - 1, labX + labW, labY + labH, 184, 163, 148, 77);
-                        BlendRect(pixels, w, h, stride, labX, labY + 1, labX + 1, labY + labH - 1, 184, 163, 148, 77);
-                        BlendRect(pixels, w, h, stride, labX + labW - 1, labY + 1, labX + labW, labY + labH - 1, 184, 163, 148, 77);
-                        blockLabelDraws.Add((label, new NativeMethods.RECT
-                        {
-                            Left = labX + 5, Top = labY + 1, Right = labX + labW - 5, Bottom = labY + labH - 1
-                        }));
-                    }
-                }
+                ClearRect(pixels, w, h, stride, bx1, by1, bx2, by2);
             }
 
             // ── 投放区（方案 D）：无自己的底色/外框、条带不压暗；格子用独立蓝灰底板 + 圆角细描边，悬停反白 ──
@@ -1075,7 +1065,7 @@ internal class OverlayController : IDisposable
                 }
                 else
                 {
-                    // 半透明底板样式用独立蓝灰底板（rgba(48,60,82,.78)），避免按钮与遮挡块同色；
+                    // 半透明底板样式用独立蓝灰底板（rgba(48,60,82,.78)）；
                     // 加深蒙层样式整窗已够暗，格子只留一点绿色轻提亮（见 DarkCellLift）
                     BlendRoundedRect(pixels, w, h, stride, x1, y1, x2, y2,
                         palette.CellFill.B, palette.CellFill.G, palette.CellFill.R, palette.CellFill.A, 6);
@@ -1154,14 +1144,6 @@ internal class OverlayController : IDisposable
                 using var surface = SKSurface.Create(info, pinned.AddrOfPinnedObject(), stride);
                 if (surface is null) return pixels;
                 var canvas = surface.Canvas;
-
-                // ── 遮挡块标签文字（11px / 600，颜色 #cfd6e4，无阴影） ──
-                foreach (var (text, rect) in blockLabelDraws)
-                {
-                    OverlayTextRenderer.DrawLine(canvas, text, ColorBlockLabel,
-                        rect.Left, rect.Top, rect.Right, rect.Bottom,
-                        OverlayTextRenderer.HorizontalAlign.Left, 11, 600, shadow: false);
-                }
 
                 // ── 仅轮廓档单行提示（13px 粗体白字，在投放区内居中） ──
                 if (!string.IsNullOrEmpty(model.BareHint) && pw > 0 && ph > 0)
@@ -1256,6 +1238,21 @@ internal class OverlayController : IDisposable
     {
         if (string.IsNullOrEmpty(text)) return 0;
         return Math.Max(1, (int)Math.Ceiling(OverlayTextRenderer.MeasureWidth(text, fontSize, weight)));
+    }
+
+    /// <summary>把矩形像素清成完全透明（BGRA 全 0，预乘 alpha=0）；遮挡块按此挖洞。</summary>
+    private static void ClearRect(byte[] pixels, int w, int h, int stride,
+        int x1, int y1, int x2, int y2)
+    {
+        x1 = Math.Clamp(x1, 0, w);
+        x2 = Math.Clamp(x2, 0, w);
+        y1 = Math.Clamp(y1, 0, h);
+        y2 = Math.Clamp(y2, 0, h);
+        if (x2 <= x1 || y2 <= y1) return;
+
+        int count = (x2 - x1) * 4;
+        for (int y = y1; y < y2; y++)
+            Array.Clear(pixels, y * stride + x1 * 4, count);
     }
 
     /// <summary>像素缓冲内 source-over 预乘混合（剪裁到窗口内）。src 各通道为预乘值（0-255）。</summary>

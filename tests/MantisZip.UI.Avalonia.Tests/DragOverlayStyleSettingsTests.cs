@@ -175,43 +175,16 @@ public class DragOverlayStyleSettingsTests
         }
     }
 
-    [Theory]
-    [InlineData(OverlayController.OverlayStylePlates)]
-    [InlineData(OverlayController.OverlayStyleDark)]
-    public void OverlayVisuals_KeepCellFillDistinctFromOcclusionFill(string overlayStyle)
-    {
-        // 回归（2026-12-22）：非悬停投放格与遮挡块曾同基准色（both rgba(14,17,26)），
-        // 合成后每通道只差 0~6，按钮被读成「不可投放」的遮挡区。
-        // 现在按样式取格子填充色 + 整窗蒙层，在浅色/深色目标窗口上合成后仍要能分辨。
-        var palette = OverlayController.ResolvePalette(overlayStyle, StatusColor);
-        var occl = OverlayController.OcclusionFill;
-
-        foreach (var backdrop in new (byte R, byte G, byte B)[] { (255, 255, 255), (242, 242, 242), (31, 31, 31) })
-        {
-            var veil = Composite(backdrop.R, backdrop.G, backdrop.B,
-                palette.VeilR, palette.VeilG, palette.VeilB, palette.VeilA);
-            var cell = Composite(veil.R, veil.G, veil.B,
-                palette.CellFill.R, palette.CellFill.G, palette.CellFill.B, palette.CellFill.A);
-            var occ = Composite(veil.R, veil.G, veil.B, occl.R, occl.G, occl.B, occl.A);
-            int diff = Math.Abs(cell.R - occ.R) + Math.Abs(cell.G - occ.G) + Math.Abs(cell.B - occ.B);
-
-            // 旧配色为 0~7，现两样式各底色均远超阈值
-            Assert.True(diff >= 30,
-                $"样式 {overlayStyle} 底色 {backdrop} 下投放格 ({cell}) 与遮挡块 ({occ}) 差 {diff}");
-        }
-    }
-
     [Fact]
     public void PlatesStyle_CellFillStaysBlueGray()
     {
-        // 半透明底板样式的格子必须保持独立蓝灰（与遮挡块的近黑拉开色相），
-        // 否则浅色目标窗口上按钮又会被读成遮挡区。
+        // 半透明底板样式的格子保持独立蓝灰（遮挡块已改为透明洞，不再需要靠颜色与之区分）。
         var palette = OverlayController.ResolvePalette(OverlayController.OverlayStylePlates, StatusColor);
         var plate = OverlayController.CellPlateFill;
-        var occl = OverlayController.OcclusionFill;
 
         Assert.Equal(plate, palette.CellFill);
-        Assert.True(palette.CellFill.B > occl.B + 30, "投放格须保留蓝灰底色相，不能退化成与遮挡块同色系");
+        Assert.True(palette.CellFill.B > palette.CellFill.G + 15, "投放格须保留蓝灰底色相");
+        Assert.True(palette.CellFill.B > palette.CellFill.R + 20, "投放格须保留蓝灰底色相");
     }
 
     /// <summary>测试用状态色：警告金（B,G,R = 0,215,255 是整窗蒙层最亮的一档）。</summary>

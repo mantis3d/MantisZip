@@ -10,7 +10,8 @@ namespace MantisZip.UI.Avalonia.Tests;
 /// 拖拽覆盖层光栅化回归（2026-12-24）：文字由 GDI 迁到 Skia 直接画在预乘 BGRA 缓冲上之后，
 /// 直接对 <see cref="OverlayController.RasterizeOverlay"/> 的输出字节断言：
 /// 抗锯齿覆盖率平滑（不再是 FixGdiPixel 猜出来的台阶）、预乘 alpha 不变量处处成立、
-/// 两样式的格子与遮挡块在真实合成后可区分、悬停格反白、dark 样式仍由状态色派生（不写死暗蓝）。
+/// 遮挡块挖成完全透明的洞（不压暗/不描边/不画标签）、悬停格反白、
+/// dark 样式仍由状态色派生（不写死暗蓝）。
 /// </summary>
 public class OverlayRenderViewTests
 {
@@ -121,20 +122,24 @@ public class OverlayRenderViewTests
     [Theory]
     [InlineData(OverlayController.OverlayStylePlates)]
     [InlineData(OverlayController.OverlayStyleDark)]
-    public void RasterizeOverlay_NonHoverCellDiffersFromOcclusionBlock(string style)
+    public void RasterizeOverlay_OccludedBlockIsFullyTransparent(string style)
     {
         var block = new OverlayBlock("Other", new OverlayRect(40, 40, 220, 110));
         var model = CreateModel(style, hovered: -1, blocks: new[] { block });
         var pixels = Rasterize(GreenStatus, model);
 
-        var zr = model.Layout.ZoneRects[0];
-        var cell = ReadPixel(pixels, model.PanelX + zr.X + zr.Width / 2, model.PanelY + zr.Y + zr.Height / 2);
-        // 取遮挡块右下角内部（避开左上角的标签底与文字）
-        var occ = ReadPixel(pixels, block.Rect.Right - 15, block.Rect.Bottom - 10);
+        // 遮挡块内每个像素都是预乘 BGRA 全 0（挖成透明洞），不再有暗底/边框/标签。
+        var transparent = new Pixel(0, 0, 0, 0);
+        for (int y = block.Rect.Y; y < block.Rect.Bottom; y++)
+        {
+            for (int x = block.Rect.X; x < block.Rect.Right; x++)
+                Assert.Equal(transparent, ReadPixel(pixels, x, y));
+        }
 
-        int diff = Math.Abs(cell.R - occ.R) + Math.Abs(cell.G - occ.G) + Math.Abs(cell.B - occ.B);
-        Assert.True(diff >= 30,
-            $"样式 {style} 下非悬停格 {cell} 与遮挡块 {occ} 合成后只差 {diff}，会被读成同一类区域");
+        // 洞外仍有蒙层/外框，不是整窗被清空。
+        Assert.NotEqual(transparent, ReadPixel(pixels, block.Rect.X - 8, block.Rect.Y - 8));
+        var palette = OverlayController.ResolvePalette(style, GreenStatus);
+        Assert.Equal(new Pixel(palette.FrameB, palette.FrameG, palette.FrameR, 255), ReadPixel(pixels, 2, 2));
     }
 
     [Theory]

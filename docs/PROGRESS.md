@@ -27,6 +27,8 @@
 
 #### 2026-12
 
+- **12-24** — **拖拽覆盖层遮挡块改为透明洞** —— 被上层窗口遮挡的区域不再压暗/描边/标注，改为 `ClearRect` 清成 `BGRA=0` 直接露出上层窗口原样（保留洞外蒙层与 6px 外框，洞裁在内侧；避让布局不变）；`CollectOccluders` 改用 `DWMWA_EXTENDED_FRAME_BOUNDS`（失败退回 `GetWindowRect`）贴合可见窗口轮廓，去掉 Win10/11 约 7px 不可见缩放边框的误差。删除 `OcclusionFill` / `ColorBlockLabel` / `blockLabelDraws` 与三语 `DragOverlay_OccludedBy`（1602 key）；`OverlayRenderViewTests` 改为断言遮挡块全透明、`DragOverlayStyleSettingsTests` 去掉过时的遮挡色差用例。
+
 - **12-24** — **拖拽覆盖层：无效落点隐藏整块面板 + 单目录「去根」投放格** —— ① 拖到自己窗口/无法识别路径的窗口时，`OverlayController.RenderFrame` 早退为只画整窗外框 + 蒙层（颜色仍由目标状态决定），不再显示投放格、说明文字、Bare 提示或可悬停的「打开解压窗口…」；② 选中压缩包内单个目录拖拽时，参数条带新增「去根」格（`DragZone_StripRoot`）：剥掉选中目录自身这一层（`OverlayZone.StripRoot` = 该目录包内完整路径，经 `DragDropChoice` → `ExtractFlow` 的 `overrideStripRoot` → `ExtractRootPlan.Resolve` 优先于根策略），嵌套浏览如 `docs/sub` 也直接出内容；多选/选文件不出该格。`DragZoneCatalog.Build` 新增可选 `selectedItems`，三语 key 1603，补预览/执行/渲染测试。
 
 - **12-24** — **拖拽覆盖层文字光栅化迁 Skia（消除描边锯齿）** —— 覆盖层文字不再走 GDI `DrawTextW` + `FixGdiPixel` 猜 alpha，改为在预乘 BGRA 缓冲上直接由 Skia `SKCanvas.DrawText` 做 source-over：新增 `Services/OverlayTextRenderer.cs`（灰度抗锯齿、中文/emoji 回退、单行省略号截断、半透明软阴影、字重缓存）；`OverlayRender` 拆为纯函数 `RasterizeOverlay`（背景/底板/格子/描边仍走既有 `Blend*`）与 Win32 DIB 上传两段，GDI 只留 DIB 与 `UpdateLayeredWindow`，删除 `CreateFontW`/`DrawTextW`/`FixGdiPixel`/`TextRegion`。新增 `OverlayRenderViewTests` 8 例直接断言像素（预乘不变量、文字边缘 alpha 梯度、格子与遮挡块区分、悬停反白、dark 状态色相）；对照图 `docs/prototypes/overlay-skia-comparison.png`。

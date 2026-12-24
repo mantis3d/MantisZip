@@ -5,6 +5,13 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-24** — 拖拽覆盖层遮挡块改为透明洞（不再压暗/描边/标签）
+
+- **背景**：用户反馈被上层窗口遮挡的区域现在是一块暗色，要求改成透明；并确认三点：① 完全挖空（无底色、无边框、无标签，直接露出上层窗口原样）、② 遮挡边界改用 DWM 可见轮廓减少矩形误差、③ 不再需要「被 X 遮挡 · 鼠标移入会切到它」文案。
+- **渲染**：`OverlayController.RasterizeOverlay` 不再对遮挡块 `BlendRect(OcclusionFill)` 压暗、画 1px 灰边或登记 `blockLabelDraws`，改为 `ClearRect` 把每个遮挡块清成 `BGRA = 0`（保持洞裁在 6px 外框内侧）；Skia 文字阶段删除遮挡块标签绘制。删除 `OcclusionFill` 常量与 `ColorBlockLabel`，三语删除不再引用的 `DragOverlay_OccludedBy` key（1603 → 1602）。遮挡避让布局（`OverlayOcclusion` / `_lockByWindow`）不变，多块重叠是洞的并集。
+- **DWM 可见边界**：`CollectOccluders` 由 `GetWindowRect(cur)` 改为 `TryGetOccluderRect`：优先 `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)`（校验非空矩形），失败/异常时退回 `GetWindowRect`；去掉 Win10/11 约 7px 不可见缩放边框在洞边露出的未染色条。
+- **测试**：`OverlayRenderViewTests` 把「格子与遮挡块色差 ≥30」改为 `RasterizeOverlay_OccludedBlockIsFullyTransparent`（两样式：遮挡块内每像素都是 `0,0,0,0`，洞外仍有蒙层、外框仍是状态色）；`DragOverlayStyleSettingsTests` 删除已过时的遮挡块色差用例，`PlatesStyle_CellFillStaysBlueGray` 改为直接断言格子自身蓝灰色相；文档 `ARCHITECTURE.md` 同步。
+
 **2026-12-24** — 拖拽覆盖层落点不可识别时隐藏整块面板 + 单目录「去根」投放格
 
 - **背景**：用户实测发现两处投放区显隐不对——① 拖到自己窗口或识别不到路径的窗口时，参数格仍以灰显形式出现、「打开解压窗口…」还能悬停（自己窗口松手实际会取消），压缩/极小档甚至显示「松开解压到此文件夹」；② 选中压缩包内单个目录拖拽时，参数条带只有保留完整路径 / 扁平解压 / 始终加根，没有「去根」。
