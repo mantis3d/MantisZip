@@ -465,7 +465,8 @@ public partial class MainWindow
             dragSettings.ExtractRootMode,
             currentFolder,
             expandedItems,
-            archivePath);
+            archivePath,
+            selectedItems);
         controller.SetContent(
             overlayZones,
             expandedItems,

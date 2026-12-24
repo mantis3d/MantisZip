@@ -290,4 +290,103 @@ public class DragConflictPreviewTests
         Assert.Equal(LocalizationManager.T("DragZone_OpenDialog"), minimal[1].Title);
         Assert.True(minimal[1].IsAction);
     }
+
+    [Fact]
+    public void Build_SingleSelectedDirectory_AddsStripRootZoneForThatDirectory()
+    {
+        // 2026-12-24：拖单个目录时要有「去根」格；剥的是选中目录自身这一层，
+        // 即使在子目录里浏览（currentFolder = docs、选中 docs/sub）也要得到 a.txt / inner，而不是仍留 sub。
+        var selected = new List<ArchiveItem> { Dir("docs/sub") };
+        var expanded = new List<ArchiveItem> { File("docs/sub/a.txt"), File("docs/sub/inner/b.txt") };
+
+        var zones = DragZoneCatalog.Build(
+            defaultPreserveFullPath: false,
+            defaultRootMode: RootDirectoryMode.SmartWrap,
+            currentFolder: "docs",
+            expanded,
+            ArchivePath,
+            selected);
+
+        var stripZones = zones.Where(z => z.StripRoot != null).ToList();
+        var strip = Assert.Single(stripZones);
+        Assert.Equal(LocalizationManager.T("DragZone_StripRoot"), strip.Title);
+        Assert.Equal("docs/sub", strip.StripRoot);
+        Assert.False(strip.IsAction);
+        Assert.False(strip.IsDefault);
+
+        var top = DragConflictPreview.ResolveTopLevels(
+            expanded, "docs", strip.PreserveFullPath, strip.RootMode, ArchivePath, strip.StripRoot);
+        Assert.Equal(["a.txt", "inner"], top);
+    }
+
+    [Fact]
+    public void Build_NotExactlyOneSelectedDirectory_OmitsStripRootZone()
+    {
+        var expanded = new List<ArchiveItem> { File("docs/sub/a.txt") };
+        IReadOnlyList<ArchiveItem>?[] cases =
+        [
+            null,
+            Array.Empty<ArchiveItem>(),
+            new[] { File("docs/sub/a.txt") },
+            new[] { Dir("docs"), Dir("docs/sub") },
+            new[] { Dir("docs/sub"), File("docs/sub/a.txt") },
+        ];
+
+        foreach (var selected in cases)
+        {
+            var zones = DragZoneCatalog.Build(
+                false, RootDirectoryMode.SmartWrap, "docs", expanded, ArchivePath, selected);
+            Assert.DoesNotContain(zones, z => z.StripRoot != null);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolveTopLevels_OverrideStripRoot_StripsSelectedDirectorySelf(bool preserveFullPath)
+    {
+        var entries = new List<ArchiveItem>
+        {
+            File("docs/sub/a.txt"),
+            File("docs/sub/inner/b.txt"),
+        };
+
+        var tops = DragConflictPreview.ResolveTopLevels(
+            entries, currentFolder: "docs", preserveFullPath,
+            RootDirectoryMode.SmartWrap, ArchivePath, overrideStripRoot: "docs/sub");
+
+        Assert.Equal(["a.txt", "inner"], tops);
+    }
+
+    [Fact]
+    public void ExtractRootPlan_OverrideStripRoot_TakesPrecedenceOverMode()
+    {
+        var entries = new List<ArchiveItem> { File("docs/sub/a.txt") };
+
+        var (strip, add) = ExtractRootPlan.Resolve(
+            RootDirectoryMode.AlwaysWrap, entries, ArchivePath, "docs/sub");
+        Assert.Equal("docs/sub", strip);
+        Assert.Null(add);
+
+        var (stripOriginal, addOriginal) = ExtractRootPlan.Resolve(
+            RootDirectoryMode.Original, entries, ArchivePath, "docs/sub");
+        Assert.Equal("docs/sub", stripOriginal);
+        Assert.Null(addOriginal);
+    }
+
+    [Fact]
+    public void BuildMinimal_SingleDirectorySelection_IncludesStripRootZone()
+    {
+        var selected = new List<ArchiveItem> { Dir("photos") };
+        var expanded = new List<ArchiveItem> { File("photos/a.jpg") };
+        var zones = DragZoneCatalog.Build(
+            false, RootDirectoryMode.SmartWrap, "", expanded, ArchivePath, selected);
+
+        var minimal = DragZoneCatalog.BuildMinimal(zones, false, RootDirectoryMode.SmartWrap);
+
+        Assert.Equal(3, minimal.Count);
+        Assert.Equal(LocalizationManager.T("DragZone_Default"), minimal[0].Title);
+        Assert.Equal("photos", minimal[1].StripRoot);
+        Assert.True(minimal[2].IsAction);
+    }
 }

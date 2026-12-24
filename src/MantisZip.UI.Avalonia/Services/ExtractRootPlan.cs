@@ -29,15 +29,29 @@ public static class ExtractRootPlan
     /// <param name="mode">用户在设置窗选的「包内根目录」四态。</param>
     /// <param name="entries">该压缩包的条目列表（用于判定是否确有唯一根）。</param>
     /// <param name="archivePath">压缩包路径（加根时默认取它的主名作为根名）。</param>
+    /// <param name="overrideStripRoot">
+    /// 显式指定要剥的根段（拖拽覆盖层「去根」格：正在拖的选中目录在包内的完整路径）。
+    /// 非空时直接剥这一层、不加根，不再走 <paramref name="mode"/> 的判定；
+    /// 这样嵌套浏览时也能剥掉「选中目录自己」而不只是包级唯一根。
+    /// </param>
     /// <returns>
     /// <c>StripRoot</c> 非空 = 剥掉这一层；<c>AddRoot</c> 非空 = 最前面加这一层。
-    /// 原样模式下两者都是 <see langword="null"/>（与引入本功能前逐字节一致）。
+    /// 原样模式下两者都是 <see langword="null"/>（与引入本功能前逐字节一致）；
+    /// 显式传入 <paramref name="overrideStripRoot"/> 时以它为准（只剥这一层、不加根）。
     /// </returns>
     public static (string? StripRoot, string? AddRoot) Resolve(
         RootDirectoryMode mode,
         IReadOnlyList<ArchiveItem>? entries,
-        string? archivePath)
+        string? archivePath,
+        string? overrideStripRoot = null)
     {
+        if (!string.IsNullOrWhiteSpace(overrideStripRoot))
+        {
+            var explicitRoot = ArchivePath.Normalize(overrideStripRoot).Trim('/');
+            if (explicitRoot.Length > 0)
+                return (explicitRoot, null);
+        }
+
         if (mode == RootDirectoryMode.Original)
             return (null, null);
 

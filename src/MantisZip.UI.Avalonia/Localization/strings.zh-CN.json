@@ -1,4 +1,5 @@
 ﻿{
+  "DragZone_StripRoot": "去根",
   "Settings_Extract_DragOverlayStyle": "拖拽覆盖层样式",
   "Settings_Extract_DragOverlayStyle_Plates": "半透明底板（推荐）",
   "Settings_Extract_DragOverlayStyle_Dark": "加深蒙层",

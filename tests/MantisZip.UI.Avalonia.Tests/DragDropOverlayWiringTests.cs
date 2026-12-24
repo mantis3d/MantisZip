@@ -105,4 +105,37 @@ public class DragDropOverlayWiringTests
         Assert.Matches(@"ExecuteAfterDropAsync\([^)]*hoveredChoice", normalized);
         Assert.Contains("controller.SetContent(", normalized);
     }
+
+    [Fact]
+    public void MainWindowThumbnails_PassesSelectedItemsToDragZoneCatalog()
+    {
+        var source = ReadSource("src/MantisZip.UI.Avalonia/Views/MainWindow.Thumbnails.cs");
+        var normalized = NormalizeWhitespace(source);
+
+        // 「去根」格只对单目录选中出现：Build 必须拿到原始选中项（不能只看展开后的文件列表）。
+        Assert.Matches(@"DragZoneCatalog\.Build\([^;]*?archivePath,\s*selectedItems\)", normalized);
+    }
+
+    [Fact]
+    public void DragDropService_AndExtractFlow_PassStripRootOverrideThrough()
+    {
+        var service = NormalizeWhitespace(ReadSource("src/MantisZip.UI.Avalonia/Services/DragDropService.cs"));
+        Assert.Contains("overrideStripRoot: choice is { IsAction: false } ? choice.StripRoot : null", service);
+
+        var flow = NormalizeWhitespace(ReadSource("src/MantisZip.UI.Avalonia/Services/ExtractFlow.cs"));
+        Assert.Contains("ExtractRootPlan.Resolve(rootMode, entries, archivePath, overrideStripRoot)", flow);
+    }
+
+    [Fact]
+    public void OverlayController_InvalidTarget_RendersFrameOnlyModel()
+    {
+        var source = ReadSource("src/MantisZip.UI.Avalonia/Services/OverlayController.cs");
+        var normalized = NormalizeWhitespace(source);
+
+        // targetValid=false（自己窗口 / 无法识别路径）时整块面板不画：清掉悬停选择，
+        // 只把「空模型」（外框 + 蒙层）交给渲染，然后 return，不再走投放格/说明文字。
+        Assert.Matches(
+            @"if \(!targetValid\) \{ lock \(_stateLock\) \{ _hoveredZoneIndex = -1; _hoveredChoice = null; \} OverlayRender\(_hwnd, color, rect\.Left, rect\.Top, w, h, CreateFrameOnlyModel\(overlayStyle, w, h\)\); return; \}",
+            normalized);
+    }
 }

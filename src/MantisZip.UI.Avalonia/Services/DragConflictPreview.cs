@@ -54,10 +54,15 @@ public sealed record OverlayZone(
     RootDirectoryMode RootMode,
     bool IsAction,
     bool IsDefault,
-    bool SameAsDefault = false);
+    bool SameAsDefault = false,
+    string? StripRoot = null);
 
 /// <summary>松手时悬停格提交给执行器的不可变选择。</summary>
-public sealed record DragDropChoice(bool IsAction, bool PreserveFullPath, RootDirectoryMode RootMode);
+public sealed record DragDropChoice(
+    bool IsAction,
+    bool PreserveFullPath,
+    RootDirectoryMode RootMode,
+    string? StripRoot = null);
 
 /// <summary>屏幕坐标系下的矩形（遮挡避让与投放区定位用）。</summary>
 public readonly record struct OverlayRect(int X, int Y, int Width, int Height)
@@ -310,9 +315,11 @@ public static class DragConflictPreview
         string currentFolder,
         bool preserveFullPath,
         RootDirectoryMode rootMode,
-        string archivePath)
+        string archivePath,
+        string? overrideStripRoot = null)
     {
-        var infos = ResolveTopLevelInfos(expanded, currentFolder, preserveFullPath, rootMode, archivePath);
+        var infos = ResolveTopLevelInfos(
+            expanded, currentFolder, preserveFullPath, rootMode, archivePath, overrideStripRoot);
         return infos.Select(i => i.Name).ToList();
     }
 
@@ -324,12 +331,13 @@ public static class DragConflictPreview
         string currentFolder,
         bool preserveFullPath,
         RootDirectoryMode rootMode,
-        string archivePath)
+        string archivePath,
+        string? overrideStripRoot = null)
     {
         if (expanded.Count == 0)
             return Array.Empty<(string, bool)>();
 
-        var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, expanded, archivePath);
+        var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, expanded, archivePath, overrideStripRoot);
         var resolved = ExtractPathResolver.ResolveAll(expanded, currentFolder, preserveFullPath, stripRoot, addRoot);
 
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -367,12 +375,13 @@ public static class DragConflictPreview
         bool preserveFullPath,
         RootDirectoryMode rootMode,
         string archivePath,
-        string rootName)
+        string rootName,
+        string? overrideStripRoot = null)
     {
         if (expanded.Count == 0)
             return Array.Empty<(string, bool)>();
 
-        var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, expanded, archivePath);
+        var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, expanded, archivePath, overrideStripRoot);
         var resolved = ExtractPathResolver.ResolveAll(expanded, currentFolder, preserveFullPath, stripRoot, addRoot);
 
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -661,8 +670,10 @@ public static class OverlayLayout
 public static class DragZoneCatalog
 {
     /// <summary>
-    /// 第一版硬编码的投放区：保留完整路径 / 扁平解压 / 始终加根 / 打开解压窗口…。
+    /// 按设置默认值构建投放区：保留完整路径 / 扁平解压 /（单目录拖拽时）去根 / 始终加根 / 打开解压窗口…。
     /// <paramref name="currentFolder"/> 为空时去掉「扁平解压」格；
+    /// <paramref name="selectedItems"/> 恰好是单个目录且展开后有条目时，追加「去根」格
+    /// （<see cref="OverlayZone.StripRoot"/> = 该目录在包内的完整路径，剥掉它自己这一层）；
     /// 与默认参数顶层项集合相同的格标记 SameAsDefault（不隐藏）。
     /// </summary>
     public static IReadOnlyList<OverlayZone> Build(
@@ -670,7 +681,8 @@ public static class DragZoneCatalog
         RootDirectoryMode defaultRootMode,
         string currentFolder,
         IReadOnlyList<ArchiveItem> expanded,
-        string archivePath)
+        string archivePath,
+        IReadOnlyList<ArchiveItem>? selectedItems = null)
     {
         var defaultTop = DragConflictPreview.ResolveTopLevels(
             expanded, currentFolder, defaultPreserveFullPath, defaultRootMode, archivePath);
@@ -689,6 +701,19 @@ public static class DragZoneCatalog
                 defaultTop, expanded, currentFolder, archivePath));
         }
 
+        // 「去根」只对「选中项恰为一个目录」出现：剥掉的是正在拖的这个目录自身这一层，
+        // 与设置项/默认根策略无关（即使浏览在深层目录里也一样生效）。
+        var stripRoot = SingleSelectedDirectoryRoot(selectedItems);
+        if (stripRoot != null && expanded.Count > 0)
+        {
+            zones.Add(MakeZone(LocalizationManager.T("DragZone_StripRoot"),
+                preserveFullPath: defaultPreserveFullPath,
+                rootMode: RootDirectoryMode.Original,
+                isDefault: false,
+                defaultTop, expanded, currentFolder, archivePath,
+                overrideStripRoot: stripRoot));
+        }
+
         zones.Add(MakeZone(LocalizationManager.T("DragZone_AlwaysWrap"),
             preserveFullPath: defaultPreserveFullPath, rootMode: RootDirectoryMode.AlwaysWrap,
             isDefault: defaultRootMode == RootDirectoryMode.AlwaysWrap,
@@ -704,6 +729,20 @@ public static class DragZoneCatalog
         return zones;
     }
 
+    /// <summary>
+    /// 选中项恰为一个目录时返回它在包内的规范化路径（要剥的根）；多选、选文件或路径为空返回 null。
+    /// </summary>
+    private static string? SingleSelectedDirectoryRoot(IReadOnlyList<ArchiveItem>? selectedItems)
+    {
+        if (selectedItems is not { Count: 1 } || !selectedItems[0].IsDirectory)
+            return null;
+        var fullPath = selectedItems[0].FullPath;
+        if (string.IsNullOrWhiteSpace(fullPath))
+            return null;
+        var normalized = ArchivePath.Normalize(fullPath).Trim('/');
+        return normalized.Length > 0 ? normalized : null;
+    }
+
     private static OverlayZone MakeZone(
         string title,
         bool preserveFullPath,
@@ -712,15 +751,17 @@ public static class DragZoneCatalog
         IReadOnlyList<string> defaultTop,
         IReadOnlyList<ArchiveItem> expanded,
         string currentFolder,
-        string archivePath)
+        string archivePath,
+        string? overrideStripRoot = null)
     {
         var top = DragConflictPreview.ResolveTopLevels(
-            expanded, currentFolder, preserveFullPath, rootMode, archivePath);
+            expanded, currentFolder, preserveFullPath, rootMode, archivePath, overrideStripRoot);
         bool same = !isDefault && DragConflictPreview.AreSameTopLevelSet(defaultTop, top);
-        return new OverlayZone(title, preserveFullPath, rootMode, IsAction: false, IsDefault: isDefault, SameAsDefault: same);
+        return new OverlayZone(title, preserveFullPath, rootMode, IsAction: false, IsDefault: isDefault,
+            SameAsDefault: same, StripRoot: overrideStripRoot);
     }
 
-    /// <summary>极小档只显示的两格：「默认」+「打开解压窗口…」。</summary>
+    /// <summary>极小档显示：「默认」+（单目录选中时的「去根」）+「打开解压窗口…」。</summary>
     public static IReadOnlyList<OverlayZone> BuildMinimal(
         IReadOnlyList<OverlayZone> zones,
         bool defaultPreserveFullPath,
@@ -737,6 +778,7 @@ public static class DragZoneCatalog
             IsAction: false,
             IsDefault: true);
 
-        return new[] { def, action };
+        var strip = zones.FirstOrDefault(z => !z.IsAction && z.StripRoot != null);
+        return strip is null ? new[] { def, action } : new[] { def, strip, action };
     }
 }

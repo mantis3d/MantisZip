@@ -75,6 +75,9 @@ public static class ExtractFlow
     /// 包内根目录四态（拖拽覆盖层投放格传入；null/默认 = 原样）。
     /// 非原样时由 <see cref="ExtractRootPlan"/> 解析出要剥/要加的根段。
     /// </param>
+    /// <param name="overrideStripRoot">
+    /// 显式要剥的根段（拖拽「去根」格 = 选中目录在包内的完整路径）；非空时优先于 <paramref name="rootMode"/>。
+    /// </param>
     public static async Task<SelectedItemsExtractResult> RunSelectedItemsExtractionAsync(
         string archivePath,
         string? password,
@@ -87,7 +90,8 @@ public static class ExtractFlow
         string progressTitle,
         bool allowDeleteArchive = true,
         string? nameEncoding = null,
-        RootDirectoryMode rootMode = RootDirectoryMode.Original)
+        RootDirectoryMode rootMode = RootDirectoryMode.Original,
+        string? overrideStripRoot = null)
     {
         var pw = new ProgressWindow(progressTitle);
         pw.InitCancellation();
@@ -137,7 +141,7 @@ public static class ExtractFlow
             var progress = pw.CreatePauseAwareProgress(
                 ProgressViewModel.CreateBackgroundProgress(pw, p => pw.SetProgress(p)));
 
-            var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, entries, archivePath);
+            var (stripRoot, addRoot) = ExtractRootPlan.Resolve(rootMode, entries, archivePath, overrideStripRoot);
             await new SelectedItemsExtractService().ExtractEntriesAsync(
                 archivePath, password, entries, destinationPath,
                 conflictAction, currentFolder, preserveFullPath,

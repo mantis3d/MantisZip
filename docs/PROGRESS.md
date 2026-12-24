@@ -27,6 +27,8 @@
 
 #### 2026-12
 
+- **12-24** — **拖拽覆盖层：无效落点隐藏整块面板 + 单目录「去根」投放格** —— ① 拖到自己窗口/无法识别路径的窗口时，`OverlayController.RenderFrame` 早退为只画整窗外框 + 蒙层（颜色仍由目标状态决定），不再显示投放格、说明文字、Bare 提示或可悬停的「打开解压窗口…」；② 选中压缩包内单个目录拖拽时，参数条带新增「去根」格（`DragZone_StripRoot`）：剥掉选中目录自身这一层（`OverlayZone.StripRoot` = 该目录包内完整路径，经 `DragDropChoice` → `ExtractFlow` 的 `overrideStripRoot` → `ExtractRootPlan.Resolve` 优先于根策略），嵌套浏览如 `docs/sub` 也直接出内容；多选/选文件不出该格。`DragZoneCatalog.Build` 新增可选 `selectedItems`，三语 key 1603，补预览/执行/渲染测试。
+
 - **12-24** — **拖拽覆盖层文字光栅化迁 Skia（消除描边锯齿）** —— 覆盖层文字不再走 GDI `DrawTextW` + `FixGdiPixel` 猜 alpha，改为在预乘 BGRA 缓冲上直接由 Skia `SKCanvas.DrawText` 做 source-over：新增 `Services/OverlayTextRenderer.cs`（灰度抗锯齿、中文/emoji 回退、单行省略号截断、半透明软阴影、字重缓存）；`OverlayRender` 拆为纯函数 `RasterizeOverlay`（背景/底板/格子/描边仍走既有 `Blend*`）与 Win32 DIB 上传两段，GDI 只留 DIB 与 `UpdateLayeredWindow`，删除 `CreateFontW`/`DrawTextW`/`FixGdiPixel`/`TextRegion`。新增 `OverlayRenderViewTests` 8 例直接断言像素（预乘不变量、文字边缘 alpha 梯度、格子与遮挡块区分、悬停反白、dark 状态色相）；对照图 `docs/prototypes/overlay-skia-comparison.png`。
 
 - **12-24** — **拖拽解压覆盖层「加深蒙层」语义修正（默认样式不变）** —— 设置项「拖拽覆盖层样式」的「加深蒙层」此前把整窗蒙层写成固定暗蓝 `rgba(14,17,26,.72)`，与「加深状态色」的语义不符：切到该样式后绿/金/红只留在 6px 外框上。现改为同色相等比压暗（`DarkVeilScale = 0.60`）× alpha 72%，外框保持不压暗的状态色；`OverlayController` 抽出 `ResolvePalette` / `OverlayPalette` 收拢外框、蒙层、格子、描边、分隔线与主文字底板的分派。压暗口径是因为状态色本身过亮——只提 alpha 到 72% 在白底窗口上白字对比仍只有 `1.57:1`。默认的「半透明底板」样式渲染零变化；`DragOverlayStyleSettingsTests` 同步重写并补两例。

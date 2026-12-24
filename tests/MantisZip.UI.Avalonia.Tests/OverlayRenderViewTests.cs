@@ -175,4 +175,37 @@ public class OverlayRenderViewTests
         Assert.True(cell.G > cell.R + 20, $"dark 格子应保留绿色状态相：{cell}");
         Assert.True(cell.G > cell.B + 20, $"dark 格子应保留绿色状态相：{cell}");
     }
+
+    [Theory]
+    [InlineData(OverlayController.OverlayStylePlates)]
+    [InlineData(OverlayController.OverlayStyleDark)]
+    public void CreateFrameOnlyModel_HidesWholePanelAndText(string style)
+    {
+        // 无效落点（自己窗口 / 无法识别路径）只保留整窗外框 + 蒙层，整块面板、
+        // 投放格、说明文字、遮挡块、Bare 提示都不画 —— 内部每个像素都应与纯蒙层一致。
+        var model = OverlayController.CreateFrameOnlyModel(style, W, H);
+        Assert.Empty(model.Lines);
+        Assert.Empty(model.Cells);
+        Assert.Empty(model.Placement.Blocks);
+        Assert.Null(model.BareHint);
+
+        var pixels = Rasterize(GreenStatus, model);
+        var palette = OverlayController.ResolvePalette(style, GreenStatus);
+        var veil = new Pixel(
+            (byte)(palette.VeilB * palette.VeilA / 255),
+            (byte)(palette.VeilG * palette.VeilA / 255),
+            (byte)(palette.VeilR * palette.VeilA / 255),
+            palette.VeilA);
+        var frame = new Pixel(palette.FrameB, palette.FrameG, palette.FrameR, 255);
+
+        for (int y = 0; y < H; y++)
+        {
+            for (int x = 0; x < W; x++)
+            {
+                bool border = x < 6 || y < 6 || x >= W - 6 || y >= H - 6;
+                var actual = ReadPixel(pixels, x, y);
+                Assert.Equal(border ? frame : veil, actual);
+            }
+        }
+    }
 }

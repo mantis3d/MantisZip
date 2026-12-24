@@ -487,6 +487,19 @@ internal class OverlayController : IDisposable
             StartEnumeration(validDir, zones, expanded, currentFolder, archivePath);
         }
 
+        // ── 不能识别路径 / 自己窗口：投放面板（主区域、说明文字、投放格、Bare 提示）整个不画，
+        // 只保留整窗外框 + 蒙层（颜色由 UpdatePosition 的同一份状态判定给出，与颜色切换同源）。
+        if (!targetValid)
+        {
+            lock (_stateLock)
+            {
+                _hoveredZoneIndex = -1;
+                _hoveredChoice = null;
+            }
+            OverlayRender(_hwnd, color, rect.Left, rect.Top, w, h, CreateFrameOnlyModel(overlayStyle, w, h));
+            return;
+        }
+
         // ── 布局与悬停格（面板坐标相对投放区 placement） ──
         var placementRect = placement.Placement;
         int panelX = placementRect.X - rect.Left;
@@ -524,7 +537,8 @@ internal class OverlayController : IDisposable
         OverlayZone? hoveredZone = hovered >= 0 ? displayZones[hovered] : null;
         DragDropChoice? choice = hoveredZone == null
             ? null
-            : new DragDropChoice(hoveredZone.IsAction, hoveredZone.PreserveFullPath, hoveredZone.RootMode);
+            : new DragDropChoice(
+                hoveredZone.IsAction, hoveredZone.PreserveFullPath, hoveredZone.RootMode, hoveredZone.StripRoot);
         lock (_stateLock)
         {
             _hoveredZoneIndex = hovered;
@@ -573,6 +587,20 @@ internal class OverlayController : IDisposable
         OverlayRender(_hwnd, color, rect.Left, rect.Top, w, h, model);
     }
 
+    /// <summary>
+    /// 无有效落点（自己窗口 / 无法识别路径）时使用的空模型：只有整窗外框 + 蒙层，
+    /// 不画投放面板、说明文字、格子、遮挡块或 Bare 提示。整窗颜色仍由状态色决定。
+    /// </summary>
+    internal static PaintModel CreateFrameOnlyModel(string overlayStyle, int w, int h)
+    {
+        var layout = OverlayLayout.Compute(w, h, zoneCount: 0, hasAction: false);
+        var placement = new OverlayPlacementResult(
+            new OverlayRect(0, 0, w, h), layout.Tier,
+            Array.Empty<OverlayBlock>(), Array.Empty<OverlayRect>(), ReusedLock: false);
+        return new PaintModel(
+            layout, Array.Empty<OverlayLine>(), Array.Empty<ZoneCell>(), -1, placement, 0, 0, null, overlayStyle);
+    }
+
     private static bool IsZoneSelectable(OverlayZone zone, bool targetValid)
         => zone.IsAction || targetValid;
 
@@ -602,7 +630,8 @@ internal class OverlayController : IDisposable
         bool preserve = zone?.PreserveFullPath ?? defaultPreserve;
         var rootMode = zone?.RootMode ?? defaultRoot;
 
-        var topInfos = DragConflictPreview.ResolveTopLevelInfos(expanded, currentFolder, preserve, rootMode, archivePath);
+        var topInfos = DragConflictPreview.ResolveTopLevelInfos(
+            expanded, currentFolder, preserve, rootMode, archivePath, zone?.StripRoot);
         if (topInfos.Count == 0)
             return;
 
@@ -624,7 +653,7 @@ internal class OverlayController : IDisposable
             if (singleRootAlwaysWrap && conflicted && snap.ChildNames.TryGetValue(name, out var childNames))
             {
                 var second = DragConflictPreview.ResolveSecondLevelInfos(
-                    expanded, currentFolder, preserve, rootMode, archivePath, name);
+                    expanded, currentFolder, preserve, rootMode, archivePath, name, zone?.StripRoot);
                 foreach (var (childName, childIsDir) in second)
                 {
                     bool childConflict = childNames.Contains(childName);
@@ -678,7 +707,7 @@ internal class OverlayController : IDisposable
             if (tier == OverlayTier.Normal && !zone.IsAction && targetValid)
             {
                 var tops = DragConflictPreview.ResolveTopLevels(
-                    expanded, currentFolder, zone.PreserveFullPath, zone.RootMode, archivePath);
+                    expanded, currentFolder, zone.PreserveFullPath, zone.RootMode, archivePath, zone.StripRoot);
                 string sample = tops.Count > 0
                     ? Path.Combine(displayPath, tops[0])
                     : displayPath;
@@ -711,7 +740,7 @@ internal class OverlayController : IDisposable
             if (z.IsAction || z.RootMode != RootDirectoryMode.AlwaysWrap)
                 continue;
             var tops = DragConflictPreview.ResolveTopLevelInfos(
-                expanded, currentFolder, z.PreserveFullPath, z.RootMode, archivePath);
+                expanded, currentFolder, z.PreserveFullPath, z.RootMode, archivePath, z.StripRoot);
             if (tops.Count == 1 && tops[0].IsDirectory)
                 alwaysWrapRoots.Add(tops[0].Name);
         }

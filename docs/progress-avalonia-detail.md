@@ -5,6 +5,14 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-24** — 拖拽覆盖层落点不可识别时隐藏整块面板 + 单目录「去根」投放格
+
+- **背景**：用户实测发现两处投放区显隐不对——① 拖到自己窗口或识别不到路径的窗口时，参数格仍以灰显形式出现、「打开解压窗口…」还能悬停（自己窗口松手实际会取消），压缩/极小档甚至显示「松开解压到此文件夹」；② 选中压缩包内单个目录拖拽时，参数条带只有保留完整路径 / 扁平解压 / 始终加根，没有「去根」。
+- **隐藏整块面板**：`OverlayController.RenderFrame` 在 `targetValid == false`（自己窗口、普通窗口、取不到路径的对话框）时清空 `_hoveredChoice` / `_hoveredZoneIndex`，交 `CreateFrameOnlyModel` 给渲染并立即返回：`RasterizeOverlay` 只画整窗 6px 外框 + 蒙层，主区域、说明文字、投放格、遮挡块、Bare 提示都不绘制。外框/蒙层颜色仍由 `UpdatePosition` 的同一份状态判定给出（与颜色切换同源）；`validDir` 的清空/快照失效逻辑仍在早退之前，回到有效目录会重新枚举。占用锁定与 `_lockByWindow` 的计算未改。
+- **单目录「去根」**：`OverlayZone` / `DragDropChoice` 新增 `StripRoot`；`DragZoneCatalog.Build` 新增可选 `selectedItems` 形参，仅当选中项恰为一个目录且 `expanded.Count > 0` 时追加「去根」格（`DragZone_StripRoot`，位于扁平解压与始终加根之间；`PreserveFullPath` 沿用默认设置、`RootMode=Original`、`StripRoot` = 该目录在包内规范化完整路径，如 `docs/sub`）；`BuildMinimal` 在极小档也带上该格（默认 + 去根 + 打开解压窗口…）。`ExtractRootPlan.Resolve(..., overrideStripRoot)` 非空时直接剥这一层且不加根，优先于 `rootMode` 的判定——因此浏览在 `docs` 里选中 `docs/sub` 时也剥 `docs/sub` 本身（现有 `SmartStrip` 只剥包级唯一根 `docs`，嵌套场景下不会动 `sub`）。`DragConflictPreview.ResolveTopLevels/Infos/SecondLevelInfos` 与 `OverlayController` 的树预览、格子示例路径都透传 `zone.StripRoot`；执行侧经 `DragDropService` → `ExtractFlow.RunSelectedItemsExtractionAsync(overrideStripRoot:)` → `ExtractRootPlan.Resolve` → `ExtractPathResolver`，与预览共用同一条 override。
+- **i18n**：新增 `DragZone_StripRoot`（zh-CN / zh-TW「去根」，en「Strip root」），三语 key 一致（1603）。
+- **测试**：`DragConflictPreviewTests` 新增 `Build_SingleSelectedDirectory_AddsStripRootZoneForThatDirectory`、`Build_NotExactlyOneSelectedDirectory_OmitsStripRootZone`、`ResolveTopLevels_OverrideStripRoot_StripsSelectedDirectorySelf`（preserveFullPath 两态）、`ExtractRootPlan_OverrideStripRoot_TakesPrecedenceOverMode`；`OverlayRenderViewTests` 新增 `CreateFrameOnlyModel_HidesWholePanelAndText`（两样式，全缓冲只有外框或蒙层）；`DragDropOverlayWiringTests` 新增 selectedItems 透传、StripRoot 执行链透传、无效落点早退分支三例。
+
 **2026-12-24** — 拖拽覆盖层文字光栅化迁 Skia（消除描边锯齿）
 
 - **背景**：覆盖层文字原先走 GDI `DrawTextW` 直接画在预乘 BGRA 缓冲上，再用 `FixGdiPixel` 按「通道最大值」回填 alpha（≤60 直接设 255、>60 当 alpha 再乘 RGB），把字形覆盖率压成台阶；`DrawTextLine` 还以 (+1,+1) 偏移实心重绘同一字形当阴影，浅底/悬停格上呈现一圈硬黑描边。用户实机反馈「文字描边有锯齿」。
