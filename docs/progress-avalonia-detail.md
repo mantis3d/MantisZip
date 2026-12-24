@@ -5,6 +5,16 @@
 ---
 
 ## MantisZip.UI.Avalonia（主力版）
+**2026-12-24** — 拖拽覆盖层文字光栅化迁 Skia（消除描边锯齿）
+
+- **背景**：覆盖层文字原先走 GDI `DrawTextW` 直接画在预乘 BGRA 缓冲上，再用 `FixGdiPixel` 按「通道最大值」回填 alpha（≤60 直接设 255、>60 当 alpha 再乘 RGB），把字形覆盖率压成台阶；`DrawTextLine` 还以 (+1,+1) 偏移实心重绘同一字形当阴影，浅底/悬停格上呈现一圈硬黑描边。用户实机反馈「文字描边有锯齿」。
+- **改法**：新增 `Services/OverlayTextRenderer.cs`：在 `SKSurface`（`Bgra8888`+`Premul`，直接包住 `RasterizeOverlay` 的 `byte[]` 缓冲）上用 `SKCanvas.DrawText` 画字；`SKFont` 灰度抗锯齿（`SKFontEdging.Antialias`，不用子像素彩边）+ 轻微 hinting；中文/emoji 用 `SKFontManager.MatchCharacter` 回退（`Segoe UI` 不含中文）；按文本元素二分实现单行省略号截断；阴影改为半透明（alpha 140）+ `SKMaskFilter.CreateBlur(0.7)` 软阴影；字体按字重缓存 `SKTypeface`。
+- **结构**：`OverlayRender` 拆成 `RasterizeOverlay(colorBgr,posX,posY,w,h,model,drawText=true)` 纯函数（背景/底板/格子/描边仍走既有 `Blend*` 像素混合，文字走 Skia）与 Win32 上传两段；GDI 只保留 `CreateCompatibleDC`/`CreateDIBSection`/`SelectObject`/`DeleteObject`/`DeleteDC` 与 `UpdateLayeredWindow`，删除 `CreateFontW`/`DrawTextW`/`SetTextColor`/`SetBkMode` 与 `FixGdiPixel`/`TextRegion`。`PaintModel`/`ZoneCell` 改 `internal` 供测试构造。
+- **度量变化**：Skia 与 GDI 同一字号下的字宽/字高略有差异（Skia 略大、更饱满），主区域定宽与省略号截断按 Skia 实测宽度重排；`MeasureTextWidth` 改为走 `OverlayTextRenderer.MeasureWidth`。
+- **测试**：新增 `OverlayRenderViewTests`（8 例）：两样式全缓冲预乘不变量（R,G,B≤A）；两样式文字边缘 alpha 梯度 >16 种且落在 (基线 alpha,255)；两样式非悬停格与遮挡块合成后 L1≥30；两样式悬停格反白；dark 样式绿色状态色下外框=纯状态绿、格子仍 G 明显大于 R/B（拦住旧版写死暗蓝）。
+- **文档**：`docs/prototypes/overlay-skia-comparison.png`（同背景同文案，改前 GDI 管线复刻 vs 改后 Skia，2× 放大；主文字 + 悬停格）。
+- **验证**：`-Task build -Target avalonia` 0 警告；`-Task test -Target ui-tests --filter OverlayRenderViewTests|DragOverlayStyleSettingsTests` 通过；`-Task check` 通过。
+
 **2026-12-24** — 拖拽覆盖层「加深蒙层」语义修正：蒙层回到状态色派生
 
 - **背景**：设置项「加深蒙层」（`dragOverlayStyle=dark`）在 2026-12-21 的实现里把整窗蒙层写成固定暗蓝 `rgba(14,17,26,.72)`，与「加深这个颜色的蒙层」的字面语义不符——切到该样式后投放区的绿/金/红状态色只留在 6px 外框上，整窗观感是一块与状态无关的深灰。

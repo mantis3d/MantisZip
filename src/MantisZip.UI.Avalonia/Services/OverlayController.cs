@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MantisZip.Core.Abstractions;
 using MantisZip.Core.Utils;
+using SkiaSharp;
 
 namespace MantisZip.UI.Avalonia.Services;
 
@@ -139,9 +140,9 @@ internal class OverlayController : IDisposable
         IReadOnlySet<string> ExistingNames,
         IReadOnlyDictionary<string, IReadOnlySet<string>> ChildNames);
 
-    private sealed record ZoneCell(string Title, string? Detail, bool Enabled, bool IsAction);
+    internal sealed record ZoneCell(string Title, string? Detail, bool Enabled, bool IsAction);
 
-    private sealed record PaintModel(
+    internal sealed record PaintModel(
         OverlayLayoutResult Layout,
         IReadOnlyList<OverlayLine> Lines,
         IReadOnlyList<ZoneCell> Cells,
@@ -151,8 +152,6 @@ internal class OverlayController : IDisposable
         int PanelY,
         string? BareHint,
         string OverlayStyle);
-
-    private readonly record struct TextRegion(int X, int Y, int Width, int Height);
 
     public OverlayController(nint hwnd, nint mainHwnd)
     {
@@ -865,13 +864,15 @@ internal class OverlayController : IDisposable
     }
 
     /// <summary>
-    /// 逐行渲染覆盖层（UpdateLayeredWindow）。主区域行 + 条带格子共用同一套行渲染器：
-    /// 先画像素缓冲（背景 / 条带底色 / 冲突行底 / 分隔线 / 悬停格高亮），
-    /// 再用 GDI 逐行 DrawText（暗影 + 主字），最后修正 GDI 弄坏的 alpha。
+    /// 逐行渲染覆盖层（UpdateLayeredWindow）。像素缓冲由 <see cref="RasterizeOverlay"/> 生成
+    /// （背景/底板/格子/描边走既有 Blend*，文字走 Skia），这里只负责把缓冲搬到 32bpp DIB 并上传。
     /// </summary>
     private static void OverlayRender(nint hwnd, uint colorBgr, int posX, int posY, int w, int h, PaintModel model)
     {
         if (hwnd == nint.Zero || w <= 0 || h <= 0) return;
+
+        var pixels = RasterizeOverlay(colorBgr, posX, posY, w, h, model);
+        if (pixels is null) return;
 
         var hdcScreen = NativeMethods.GetDC(nint.Zero);
         if (hdcScreen == nint.Zero) return;
@@ -898,8 +899,43 @@ internal class OverlayController : IDisposable
             if (hBitmap == nint.Zero || bitsPtr == nint.Zero) return;
 
             var oldBitmap = GdiSelectObject(hdcMem, hBitmap);
+            Marshal.Copy(pixels, 0, bitsPtr, pixels.Length);
 
-            const int borderThickness = FrameThickness;
+            // Update the layered window (hBitmap must still be selected in hdcMem!)
+            var ptWnd = new NativeMethods.POINT { X = posX, Y = posY };
+            var szWnd = new NativeMethods.SIZE { cx = w, cy = h };
+            var ptSrc = new NativeMethods.POINT { X = 0, Y = 0 };
+            var blend = new NativeMethods.BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+
+            NativeMethods.UpdateLayeredWindow(hwnd, nint.Zero, ref ptWnd, ref szWnd,
+                hdcMem, ref ptSrc, 0, ref blend, 2); // ULW_ALPHA = 2
+
+            // Cleanup
+            GdiSelectObject(hdcMem, oldBitmap);
+            GdiDeleteObject(hBitmap);
+        }
+        catch (Exception ex)
+        {
+            App.DebugLog($"[Overlay] OverlayRender error: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            GdiDeleteDC(hdcMem);
+            NativeMethods.ReleaseDC(nint.Zero, hdcScreen);
+        }
+    }
+
+    /// <summary>
+    /// 把覆盖层光栅化到预乘 BGRA 像素缓冲（w×h×4，通道顺序 B,G,R,A），不碰任何窗口句柄。
+    /// 背景/底板/格子/描边走既有的 Blend* 像素混合；文字由 Skia 直接画在预乘缓冲上
+    /// （Skia 的 source-over 覆盖率即 alpha，无需 GDI 之后的 alpha 修补）。
+    /// 纯函数，供单测直接对像素断言（抗锯齿边缘、格子与遮挡块区分、悬停反白）。
+    /// </summary>
+    internal static byte[]? RasterizeOverlay(uint colorBgr, int posX, int posY, int w, int h, PaintModel model, bool drawText = true)
+    {
+        if (w <= 0 || h <= 0) return null;
+
+        const int borderThickness = FrameThickness;
             // 蒙层与格子按样式取色（见 ResolvePalette）；6px 外框始终是不压暗的当前状态色
             var palette = ResolvePalette(model.OverlayStyle, colorBgr);
             byte frameB = palette.FrameB;
@@ -972,7 +1008,7 @@ internal class OverlayController : IDisposable
                 {
                     string label = LocalizationManager.T("DragOverlay_OccludedBy", block.Label);
                     const int labelFont = 11;
-                    int textW = MeasureTextWidth(hdcMem, label, labelFont, 600);
+                    int textW = MeasureTextWidth(label, labelFont, 600);
                     int labX = bx1 + 4;
                     int labY = by1 + 4;
                     int labW = Math.Min(cw - 8, textW + 10);
@@ -1034,7 +1070,7 @@ internal class OverlayController : IDisposable
             int tierMainFontSize = OverlayLayout.GetMainFontSize(layout.Tier, pw, ph);
             var textLayout = OverlayLayout.ComputeMainText(
                 layout.Tier, pw, ph, mainLeft, mainRight, mainTop, mainBottom,
-                model.Lines, text => MeasureTextWidth(hdcMem, text, tierMainFontSize));
+                model.Lines, text => MeasureTextWidth(text, tierMainFontSize));
             var lineLayouts = new List<(OverlayLine Line, NativeMethods.RECT Rect)>();
             foreach (var row in textLayout.Rows)
             {
@@ -1077,90 +1113,52 @@ internal class OverlayController : IDisposable
                     208, 48, 48, 110);
             }
 
-            // Write pixel data to DIB before GDI text overlay
-            Marshal.Copy(pixels, 0, bitsPtr, pixels.Length);
+            if (!drawText)
+                return pixels;
 
-            var regions = new List<TextRegion>();
-            GdiSetBkMode(hdcMem, 1); // TRANSPARENT
-
-            const uint dtMainFlags = 0x0000 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // left|vcenter|singleline|endellipsis|noprefix
-            const uint dtCellFlags = 0x0001 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // center|vcenter|singleline|endellipsis|noprefix
-            const uint dtBlockFlags = 0x0000 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // left|vcenter|singleline|endellipsis|noprefix
-            const uint dtBareFlags = 0x0001 | 0x0004 | 0x0020 | 0x8000 | 0x0800; // center|vcenter|singleline|endellipsis|noprefix
-
-            // ── 遮挡块标签文字（11px / 600，颜色 #cfd6e4） ──
-            if (blockLabelDraws.Count > 0)
-            {
-                var hLabelFont = GdiCreateFont(-11, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
-                if (hLabelFont != nint.Zero)
-                {
-                    var oldFont = GdiSelectObject(hdcMem, hLabelFont);
-                    foreach (var (text, rect) in blockLabelDraws)
-                    {
-                        GdiSetTextColor(hdcMem, 0x00E4D6CF);
-                        var lr = rect;
-                        GdiDrawText(hdcMem, text, text.Length, ref lr, dtBlockFlags);
-                        regions.Add(new TextRegion(
-                            rect.Left - 2, rect.Top - 2,
-                            Math.Max(1, rect.Right - rect.Left) + 4,
-                            Math.Max(1, rect.Bottom - rect.Top) + 4));
-                    }
-                    GdiSelectObject(hdcMem, oldFont);
-                    GdiDeleteObject(hLabelFont);
-                }
-            }
-
-            // ── 仅轮廓档单行提示（13px 粗体白字，在投放区内居中） ──
-            if (!string.IsNullOrEmpty(model.BareHint) && pw > 0 && ph > 0)
-            {
-                var hBareFont = GdiCreateFont(-13, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
-                if (hBareFont != nint.Zero)
-                {
-                    var oldFont = GdiSelectObject(hdcMem, hBareFont);
-                    var bareRect = new NativeMethods.RECT
-                    {
-                        Left = panelX + 8, Top = panelY + 2,
-                        Right = panelX + pw - 8, Bottom = panelY + ph - 2
-                    };
-                    DrawTextLine(hdcMem, model.BareHint!, ColorWhite, bareRect, dtBareFlags, regions);
-                    GdiSelectObject(hdcMem, oldFont);
-                    GdiDeleteObject(hBareFont);
-                }
-            }
-
-            // ── 主区域文字 ──
-            if (lineLayouts.Count > 0)
-            {
-                var hFont = GdiCreateFont(-tierMainFontSize, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
-                if (hFont != nint.Zero)
-                {
-                    var oldFont = GdiSelectObject(hdcMem, hFont);
-                    foreach (var (line, rect) in lineLayouts)
-                    {
-                        DrawTextLine(hdcMem, line.Text, line.Color, rect, dtMainFlags, regions);
-                    }
-                    GdiSelectObject(hdcMem, oldFont);
-                    GdiDeleteObject(hFont);
-                }
-            }
-
-            // ── 条带格子文字 ──
-            int cellTitleSize = model.Layout.Tier switch
-            {
-                OverlayTier.Normal => 13,
-                OverlayTier.Compact => 12,
-                _ => 16
-            };
-            int cellDetailSize = 11;
-            bool drawDetail = model.Layout.Tier == OverlayTier.Normal;
-
-            nint? titleFont = null;
-            nint? detailFont = null;
+            // ── 文字：Skia 直接画在预乘 BGRA 缓冲上 ──
+            // 覆盖率即 alpha，边缘由 Skia 抗锯齿自然得出；不再走 GDI DrawText + FixGdiPixel。
+            var pinned = GCHandle.Alloc(pixels, GCHandleType.Pinned);
             try
             {
-                titleFont = GdiCreateFont(-cellTitleSize, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
-                if (drawDetail)
-                    detailFont = GdiCreateFont(-cellDetailSize, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
+                var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
+                using var surface = SKSurface.Create(info, pinned.AddrOfPinnedObject(), stride);
+                if (surface is null) return pixels;
+                var canvas = surface.Canvas;
+
+                // ── 遮挡块标签文字（11px / 600，颜色 #cfd6e4，无阴影） ──
+                foreach (var (text, rect) in blockLabelDraws)
+                {
+                    OverlayTextRenderer.DrawLine(canvas, text, ColorBlockLabel,
+                        rect.Left, rect.Top, rect.Right, rect.Bottom,
+                        OverlayTextRenderer.HorizontalAlign.Left, 11, 600, shadow: false);
+                }
+
+                // ── 仅轮廓档单行提示（13px 粗体白字，在投放区内居中） ──
+                if (!string.IsNullOrEmpty(model.BareHint) && pw > 0 && ph > 0)
+                {
+                    OverlayTextRenderer.DrawLine(canvas, model.BareHint!, ColorWhite,
+                        panelX + 8, panelY + 2, panelX + pw - 8, panelY + ph - 2,
+                        OverlayTextRenderer.HorizontalAlign.Center, 13, 700, shadow: true);
+                }
+
+                // ── 主区域文字 ──
+                foreach (var (line, rect) in lineLayouts)
+                {
+                    OverlayTextRenderer.DrawLine(canvas, line.Text, line.Color,
+                        rect.Left, rect.Top, rect.Right, rect.Bottom,
+                        OverlayTextRenderer.HorizontalAlign.Left, tierMainFontSize, 700, shadow: true);
+                }
+
+                // ── 条带格子文字 ──
+                int cellTitleSize = model.Layout.Tier switch
+                {
+                    OverlayTier.Normal => 13,
+                    OverlayTier.Compact => 12,
+                    _ => 16
+                };
+                const int cellDetailSize = 11;
+                bool drawDetail = model.Layout.Tier == OverlayTier.Normal;
 
                 for (int i = 0; i < model.Cells.Count && i < layout.ZoneRects.Count; i++)
                 {
@@ -1171,189 +1169,65 @@ internal class OverlayController : IDisposable
                         ? ColorDark
                         : cell.Enabled ? ColorWhite : ColorMuted;
 
-                    if (titleFont is { } tf && tf != nint.Zero)
+                    NativeMethods.RECT titleRect;
+                    NativeMethods.RECT? detailRect = null;
+                    if (drawDetail && !string.IsNullOrEmpty(cell.Detail))
                     {
-                        var oldFont = GdiSelectObject(hdcMem, tf);
-                        NativeMethods.RECT titleRect;
-                        NativeMethods.RECT? detailRect = null;
-                        if (drawDetail && !string.IsNullOrEmpty(cell.Detail) && detailFont is { } df && df != nint.Zero)
+                        int titleH = (int)(zr.Height * 0.58);
+                        titleRect = new NativeMethods.RECT
                         {
-                            int titleH = (int)(zr.Height * 0.58);
-                            titleRect = new NativeMethods.RECT
-                            {
-                                Left = panelX + zr.X + 4, Top = panelY + zr.Y + 2,
-                                Right = panelX + zr.X + zr.Width - 4, Bottom = panelY + zr.Y + 2 + titleH
-                            };
-                            detailRect = new NativeMethods.RECT
-                            {
-                                Left = panelX + zr.X + 4, Top = panelY + zr.Y + 2 + titleH,
-                                Right = panelX + zr.X + zr.Width - 4, Bottom = panelY + zr.Y + zr.Height - 2
-                            };
-                        }
-                        else
+                            Left = panelX + zr.X + 4,
+                            Top = panelY + zr.Y + 2,
+                            Right = panelX + zr.X + zr.Width - 4,
+                            Bottom = panelY + zr.Y + 2 + titleH
+                        };
+                        detailRect = new NativeMethods.RECT
                         {
-                            titleRect = new NativeMethods.RECT
-                            {
-                                Left = panelX + zr.X + 4, Top = panelY + zr.Y + 2,
-                                Right = panelX + zr.X + zr.Width - 4, Bottom = panelY + zr.Y + zr.Height - 2
-                            };
-                        }
-                        DrawTextLine(hdcMem, cell.Title, textColor, titleRect, dtCellFlags, regions);
-                        GdiSelectObject(hdcMem, oldFont);
-
-                        if (detailRect is { } dr && detailFont is { } detailFontHandle && detailFontHandle != nint.Zero
-                            && !string.IsNullOrEmpty(cell.Detail))
-                        {
-                            var oldDetailFont = GdiSelectObject(hdcMem, detailFontHandle);
-                            DrawTextLine(hdcMem, cell.Detail!, hovered ? ColorDetailHover : ColorDetail, dr, dtCellFlags, regions);
-                            GdiSelectObject(hdcMem, oldDetailFont);
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                if (titleFont is { } tf2 && tf2 != nint.Zero) GdiDeleteObject(tf2);
-                if (detailFont is { } df2 && df2 != nint.Zero) GdiDeleteObject(df2);
-            }
-
-            // ── Fix alpha channel in DIB bits after GDI operations ──
-            byte[] rowBuf = new byte[stride];
-            void FixGdiPixel(byte[] row, int xOffset)
-            {
-                byte b = row[xOffset];
-                byte g = row[xOffset + 1];
-                byte r = row[xOffset + 2];
-                int maxChannel = Math.Max(r, Math.Max(g, b));
-                if (maxChannel > 0)
-                {
-                    if (maxChannel <= 60)
-                    {
-                        row[xOffset + 3] = 255;
+                            Left = panelX + zr.X + 4,
+                            Top = panelY + zr.Y + 2 + titleH,
+                            Right = panelX + zr.X + zr.Width - 4,
+                            Bottom = panelY + zr.Y + zr.Height - 2
+                        };
                     }
                     else
                     {
-                        int alpha = maxChannel;
-                        row[xOffset] = (byte)(b * alpha / 255);
-                        row[xOffset + 1] = (byte)(g * alpha / 255);
-                        row[xOffset + 2] = (byte)(r * alpha / 255);
-                        row[xOffset + 3] = (byte)alpha;
-                    }
-                }
-            }
-
-            foreach (var region in regions)
-            {
-                int x1 = Math.Clamp(region.X, 0, w);
-                int y1 = Math.Clamp(region.Y, 0, h);
-                int x2 = Math.Clamp(region.X + region.Width, 0, w);
-                int y2 = Math.Clamp(region.Y + region.Height, 0, h);
-                int len = (x2 - x1) * 4;
-                if (len <= 0) continue;
-                for (int y = y1; y < y2; y++)
-                {
-                    int rowOffset = y * stride;
-                    int xOffsetBytes = x1 * 4;
-                    Marshal.Copy(bitsPtr + rowOffset + xOffsetBytes, rowBuf, 0, len);
-                    for (int x = 0; x < x2 - x1; x++)
-                    {
-                        int idx = x * 4;
-                        int bufIdx = rowOffset + xOffsetBytes + idx;
-                        if (rowBuf[idx] != pixels[bufIdx]
-                            || rowBuf[idx + 1] != pixels[bufIdx + 1]
-                            || rowBuf[idx + 2] != pixels[bufIdx + 2])
+                        titleRect = new NativeMethods.RECT
                         {
-                            FixGdiPixel(rowBuf, idx);
-                        }
+                            Left = panelX + zr.X + 4,
+                            Top = panelY + zr.Y + 2,
+                            Right = panelX + zr.X + zr.Width - 4,
+                            Bottom = panelY + zr.Y + zr.Height - 2
+                        };
                     }
-                    Marshal.Copy(rowBuf, 0, bitsPtr + rowOffset + xOffsetBytes, len);
+
+                    OverlayTextRenderer.DrawLine(canvas, cell.Title, textColor,
+                        titleRect.Left, titleRect.Top, titleRect.Right, titleRect.Bottom,
+                        OverlayTextRenderer.HorizontalAlign.Center, cellTitleSize, 600, shadow: true);
+
+                    if (detailRect is { } dr && !string.IsNullOrEmpty(cell.Detail))
+                    {
+                        OverlayTextRenderer.DrawLine(canvas, cell.Detail!, hovered ? ColorDetailHover : ColorDetail,
+                            dr.Left, dr.Top, dr.Right, dr.Bottom,
+                            OverlayTextRenderer.HorizontalAlign.Center, cellDetailSize, 400, shadow: true);
+                    }
                 }
+
+                canvas.Flush();
+            }
+            finally
+            {
+                pinned.Free();
             }
 
-            // Update the layered window (hBitmap must still be selected in hdcMem!)
-            var ptWnd = new NativeMethods.POINT { X = posX, Y = posY };
-            var szWnd = new NativeMethods.SIZE { cx = w, cy = h };
-            var ptSrc = new NativeMethods.POINT { X = 0, Y = 0 };
-            var blend = new NativeMethods.BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-
-            NativeMethods.UpdateLayeredWindow(hwnd, nint.Zero, ref ptWnd, ref szWnd,
-                hdcMem, ref ptSrc, 0, ref blend, 2); // ULW_ALPHA = 2
-
-            // Cleanup
-            GdiSelectObject(hdcMem, oldBitmap);
-            GdiDeleteObject(hBitmap);
-        }
-        catch (Exception ex)
-        {
-            App.DebugLog($"[Overlay] OverlayRender error: {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            GdiDeleteDC(hdcMem);
-            NativeMethods.ReleaseDC(nint.Zero, hdcScreen);
-        }
+        return pixels;
     }
 
-    private static void DrawTextLine(
-        nint hdc,
-        string text,
-        uint color,
-        NativeMethods.RECT rect,
-        uint flags,
-        List<TextRegion> regions)
-    {
-        if (string.IsNullOrEmpty(text))
-            return;
-        // Shadow: single offset at (+1,+1)
-        GdiSetTextColor(hdc, 0x00101010);
-        var shadowRect = new NativeMethods.RECT
-        {
-            Left = rect.Left + 1,
-            Top = rect.Top + 1,
-            Right = rect.Right + 1,
-            Bottom = rect.Bottom + 1
-        };
-        GdiDrawText(hdc, text, text.Length, ref shadowRect, flags);
-
-        // Main text
-        GdiSetTextColor(hdc, color);
-        var r = rect;
-        GdiDrawText(hdc, text, text.Length, ref r, flags);
-
-        regions.Add(new TextRegion(
-            rect.Left - 3,
-            rect.Top - 3,
-            Math.Max(1, rect.Right - rect.Left) + 6,
-            Math.Max(1, rect.Bottom - rect.Top) + 6));
-    }
-
-    /// <summary>用与 DrawText 相同的字体实测一行文字宽度（常规档整块紧致定宽用）。</summary>
-    private static int MeasureTextWidth(nint hdc, string text, int fontSize, int weight = 700)
+    /// <summary>用与 Skia 绘制相同的字体实测一行文字宽度（常规档整块紧致定宽用）。</summary>
+    private static int MeasureTextWidth(string text, int fontSize, int weight = 700)
     {
         if (string.IsNullOrEmpty(text)) return 0;
-        var hFont = GdiCreateFont(-fontSize, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI");
-        if (hFont == nint.Zero)
-            return (int)Math.Ceiling(text.Length * fontSize * 0.62);
-        var oldFont = GdiSelectObject(hdc, hFont);
-        try
-        {
-            var rect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 0, Bottom = 0 };
-            GdiDrawText(hdc, text, text.Length, ref rect, dtMeasureFlags);
-            int width = rect.Right - rect.Left;
-            return width >= 0 ? width : (int)Math.Ceiling(text.Length * fontSize * 0.62);
-        }
-        finally
-        {
-            GdiSelectObject(hdc, oldFont);
-            GdiDeleteObject(hFont);
-        }
+        return Math.Max(1, (int)Math.Ceiling(OverlayTextRenderer.MeasureWidth(text, fontSize, weight)));
     }
-
-    /// <summary>
-    /// 主区域测量用 <c>DrawTextW</c> 标志：left|vcenter|singleline|noprefix|DT_CALCRECT。
-    /// 不带 endellipsis —— 测量要的是整行未截断宽度；省略号只在真正绘制时由 dtMainFlags 触发。
-    /// </summary>
-    private const uint dtMeasureFlags = 0x0000 | 0x0004 | 0x0020 | 0x0800 | 0x0400;
 
     /// <summary>像素缓冲内 source-over 预乘混合（剪裁到窗口内）。src 各通道为预乘值（0-255）。</summary>
     private static void BlendRect(byte[] pixels, int w, int h, int stride,
@@ -1516,18 +1390,6 @@ internal class OverlayController : IDisposable
 
     [DllImport("gdi32.dll", EntryPoint = "DeleteDC")]
     private static extern bool GdiDeleteDC(nint hdc);
-
-    [DllImport("gdi32.dll", EntryPoint = "CreateFontW", CharSet = CharSet.Unicode)]
-    private static extern nint GdiCreateFont(int nHeight, int nWidth, int nEscapement, int nOrientation, int fnWeight, uint fdwItalic, uint fdwUnderline, uint fdwStrikeOut, uint fdwCharSet, uint fdwOutputPrecision, uint fdwClipPrecision, uint fdwQuality, uint fdwPitchAndFamily, string lpszFace);
-
-    [DllImport("gdi32.dll", EntryPoint = "SetBkMode")]
-    private static extern int GdiSetBkMode(nint hdc, int mode);
-
-    [DllImport("gdi32.dll", EntryPoint = "SetTextColor")]
-    private static extern uint GdiSetTextColor(nint hdc, uint crColor);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "DrawTextW")]
-    private static extern int GdiDrawText(nint hdc, string lpchText, int cchText, ref NativeMethods.RECT lprc, uint format);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BITMAPINFOHEADER { public int biSize; public int biWidth; public int biHeight; public short biPlanes; public short biBitCount; public int biCompression; public int biSizeImage; public int biXPelsPerMeter; public int biYPelsPerMeter; public int biClrUsed; public int biClrImportant; }

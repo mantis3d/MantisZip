@@ -27,6 +27,8 @@
 
 #### 2026-12
 
+- **12-24** — **拖拽覆盖层文字光栅化迁 Skia（消除描边锯齿）** —— 覆盖层文字不再走 GDI `DrawTextW` + `FixGdiPixel` 猜 alpha，改为在预乘 BGRA 缓冲上直接由 Skia `SKCanvas.DrawText` 做 source-over：新增 `Services/OverlayTextRenderer.cs`（灰度抗锯齿、中文/emoji 回退、单行省略号截断、半透明软阴影、字重缓存）；`OverlayRender` 拆为纯函数 `RasterizeOverlay`（背景/底板/格子/描边仍走既有 `Blend*`）与 Win32 DIB 上传两段，GDI 只留 DIB 与 `UpdateLayeredWindow`，删除 `CreateFontW`/`DrawTextW`/`FixGdiPixel`/`TextRegion`。新增 `OverlayRenderViewTests` 8 例直接断言像素（预乘不变量、文字边缘 alpha 梯度、格子与遮挡块区分、悬停反白、dark 状态色相）；对照图 `docs/prototypes/overlay-skia-comparison.png`。
+
 - **12-24** — **拖拽解压覆盖层「加深蒙层」语义修正（默认样式不变）** —— 设置项「拖拽覆盖层样式」的「加深蒙层」此前把整窗蒙层写成固定暗蓝 `rgba(14,17,26,.72)`，与「加深状态色」的语义不符：切到该样式后绿/金/红只留在 6px 外框上。现改为同色相等比压暗（`DarkVeilScale = 0.60`）× alpha 72%，外框保持不压暗的状态色；`OverlayController` 抽出 `ResolvePalette` / `OverlayPalette` 收拢外框、蒙层、格子、描边、分隔线与主文字底板的分派。压暗口径是因为状态色本身过亮——只提 alpha 到 72% 在白底窗口上白字对比仍只有 `1.57:1`。默认的「半透明底板」样式渲染零变化；`DragOverlayStyleSettingsTests` 同步重写并补两例。
 
 - **12-21** — **拖拽覆盖层样式设置项（半透明底板 / 加深蒙层）** —— 设置 → 解压 → 通用选项卡片「开启拖拽解压」下方新增「拖拽覆盖层样式」下拉框：默认「半透明底板（推荐）」（整窗保留 16% 绿色蒙层 + 投放区格子/主文字深色底板），可切「加深蒙层」（整窗暗底约 72% 蒙层、格子保持轻提亮）；`AppSettings.DragOverlayStyle`（出厂快照同步 `"plates"`），`OverlayController.SetContent` 新增 `overlayStyle` 形参并按样式分派蒙层/格子/分隔线/文字底板颜色，三语 3 个新 key，`DragOverlayStyleSettingsTests` 6 例。
