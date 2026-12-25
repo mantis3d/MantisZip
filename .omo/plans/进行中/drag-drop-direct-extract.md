@@ -1030,7 +1030,7 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 
 > **实现差异（2026-12-16）**：① 7.6 实际 8 个新 key（计划列 7 个，缺极小档「默认」格的 `DragZone_Default`，已补）；② AlwaysWrap 单顶层撞上时的「`(N)` 计数」未做文本计数——按实际实现，第二层子项逐行缩进显示并带 `⚠` 标记（`OverlayController.AppendTreeLines` + `ResolveSecondLevelInfos`），测试按此口径断言。
 
-> **🔗 与 v0.5.12「拖出给第三方」的串行关系**（2026-12-09 定稿）：Task 7 是那个阶段的**硬前置**，两者不能并行也不能换序 —— 争的是同一处代码的同一个决定。三条争用点（同一渲染路径 `OverlayRender`、同一松手契约 `ExecuteAfterDropAsync`、同一可见性语义）与**开工判据四条**见 [drag-out-virtual-files.md](../未开始/drag-out-virtual-files.md) §4.5.4。**2026-12-11 重编号**：本计划（拖拽收尾）独立为 **v0.5.11**，那个阶段顺延为 **v0.5.12**；本文其余「v0.5.10」措辞是当时的排期，串行关系不变。
+> **🔗 与 v0.5.13「拖出给第三方」的串行关系**（2026-12-09 定稿）：Task 7 是那个阶段的**硬前置**，两者不能并行也不能换序 —— 争的是同一处代码的同一个决定。三条争用点（同一渲染路径 `OverlayRender`、同一松手契约 `ExecuteAfterDropAsync`、同一可见性语义）与**开工判据四条**见 [drag-out-virtual-files.md](../未开始/drag-out-virtual-files.md) §4.5.4。**2026-12-25 再编号**：本计划（拖拽收尾）仍为 **v0.5.11**；新增的 v0.5.12 是「启动性能二期」（issue #99），那个拖出阶段顺延为 **v0.5.13**；本文其余「v0.5.10」措辞是当时的排期，串行关系不变。
 >
 > **对 Task 7 的两处提醒**：① 7.2 的逐行渲染器是那个阶段蓝区分支的**宿主**，改完就是公共基础设施，别在 7.2 里为「整段单色」留兼容路径；② 7.4 的「认不出落点 ⇒ 覆层仍在 + 『打开解压窗口…』唯一可选格 + 不许静默丢弃」是**被写死的语义**，后续任何「认不出就藏覆层」的写法都是回退。
 
@@ -1592,4 +1592,3 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 - 树结构取自 `DragDropItemExpander.ExpandItems` + `ExtractPathResolver.ResolveAll`，与执行侧同源。
 
 **`DragPreviewBitmapBuilder.cs` 的处理（2026-12-17 已执行）**：它 136 行、曾 0 调用者；新方案的逐行树构建（`OverlayController.AppendTreeLines`）不依赖它，**文件连同 `Drag_FileCount` 已删除**。
-
