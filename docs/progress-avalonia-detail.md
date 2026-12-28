@@ -6,6 +6,14 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-29** — 拖入解压后续任务改为通用适配器引擎 + 三份配置适配器（粗估 26–40h）
+
+- **用户决策（2026-12-29）**：一期三个适配器全部配置化、脚本暂不做（以后遇到配置表达不了的再留逃生口）；把后续任务从「三个写死解析器」改为「通用适配器引擎 + 三份随包配置适配器」（Arke / Total Commander / Directory Opus），并同步更新计划与工时。
+- **方案**：`.omo/plans/进行中/drag-drop-direct-extract.md` 文末重写为「后续任务：第三方文件管理器目标路径识别（通用适配器引擎 + 配置适配器）」。引擎只提供与软件无关的原语：窗口/进程/祖先匹配、`sendMessage` + `WM_GETTEXT`、请求-应答 `WM_COPYDATA`（隐藏顶层 STA 接收窗、串行化/超时）、进程目录/注册表定位 helper、隐藏 `exec`（参数数组、超时、唯一临时文件清理）、`readTextFile`、JSON 字段/列表过滤、XML XPath/属性筛选、十六进制规范化/trim/映射/简单条件；配置为有限步骤 JSON（`schemaVersion`/`id`/`match`/`steps`/`output` 等），不做循环/eval/软件专用原语。内置三份配置从发布目录 `adapters/` 加载，用户配置从 `AppSettings.DataDir/adapters/` 启动时扫描（同 id 覆盖内置，坏配置忽略并记日志）；适配器按优先级/id 定序，命中后失败即 Warning，未知窗口才 None。覆盖层与松手入口共用统一门面、TTL 缓存与松手强制重查。
+- **协议与边界**：Arke 走官方 Integration API v1（`ArkeWindow` / `WM_COPYDATA` `0x454B5241` / `selection:false` / 仅 `location.kind=="folder"`）；TC 走 `WM_USER+50`（1074）查活动侧与左右路径控件句柄 + `WM_GETTEXT`，不把剪贴板或标题作为首选；Directory Opus 从运行进程目录定位 `dopusrt.exe /info <xml>,paths`，按目标 Lister 匹配 `lister` 并取 `tab_state="1"` 的可见活动标签的 `path` 元素文本（不取 `display_path`），字段语义仍须真机确认（TC 与 Opus 待安装实测）。一期不做设置页、下载/安装入口、热重载或自动下载（放入/修改配置后重启生效），仍只加载用户主动放置的受信配置。`DropTargetDetector` 与 `OverlayController` 只共用引擎门面，不把三个程序名加进 switch；Explorer/桌面/#32770 既有行为不变。
+- **测试与工时**：新增配置校验/原语/三份内置配置契约/合成第四份配置扩展性/两入口一致性测试；真机验收 Arke（已真机只读验证）与待安装的 TC、Directory Opus，失败项按规则 21 登记 `KNOWN_ISSUES.md`。粗估 **26–40h**（配置模型 2–3、Win32 原语 4–6、命令/临时文件 2–3、解析/变换 3–5、门面/TTL 2–3、三配置 5–7、单测/回归 4–6、真机验收 3–5、收尾 1–2），比写死解析器 14–22h 多出约 12–18h 一次性引擎成本；后续能用现有原语表达的新适配器约 1–3h/个。
+- **同步与边界**：`docs/PLAN.md` 当前排期、v0.5.11 后续任务说明、进行中表格行改为通用适配器引擎 + 三份配置适配器；仅文档改动，未改版本号与产品代码；`-Task check` 通过，文档无 BOM、CRLF、控制字符 0。
+
 **2026-12-29** — 拖入解压后续任务追加 Directory Opus：总粗估上调至 14–22h
 
 - **计划**：在 `.omo/plans/进行中/drag-drop-direct-extract.md` 的「后续任务：第三方文件管理器目标路径识别（Arke / Total Commander / Directory Opus）」中补入 Directory Opus（本机未安装，仅官方文档/论坛核实，待真机验证）：`dopusrt.exe /info <xml>,paths` 查所有 Lister 路径，按目标祖先 HWND 匹配 `lister`，取该 Lister 的 `tab_state=1` 可见活动标签的 `path` 元素文本；拒绝 `coll://`/FTP/搜索/压缩包等虚拟路径，空/失败/超时/提权不一致均 Warning 回退设置窗；唯一临时 XML、隐藏子进程、串行化、TTL 缓存且松手强制重查。
