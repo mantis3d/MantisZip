@@ -6,6 +6,12 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-29** — 拖入解压后续任务追加 Directory Opus：总粗估上调至 14–22h
+
+- **计划**：在 `.omo/plans/进行中/drag-drop-direct-extract.md` 的「后续任务：第三方文件管理器目标路径识别（Arke / Total Commander / Directory Opus）」中补入 Directory Opus（本机未安装，仅官方文档/论坛核实，待真机验证）：`dopusrt.exe /info <xml>,paths` 查所有 Lister 路径，按目标祖先 HWND 匹配 `lister`，取该 Lister 的 `tab_state=1` 可见活动标签的 `path` 元素文本；拒绝 `coll://`/FTP/搜索/压缩包等虚拟路径，空/失败/超时/提权不一致均 Warning 回退设置窗；唯一临时 XML、隐藏子进程、串行化、TTL 缓存且松手强制重查。
+- **同步与工时**：范围/背景/公共接线/测试验收改为三个解析器；在原 Arke 4–6h + TC 3–5h 上增加 Directory Opus 4–6h，加三入口接线/缓存/回归 2–3h 与三程序验收 1–2h，合计 **14–22h**；`docs/PLAN.md` 当前排期、v0.5.11 之后说明与进行中表格行同步补 Directory Opus。
+- **边界与校验**：仅文档改动（计划文档与 `docs/PLAN.md`、本文件），**未改版本号、未改 `src/` / `tests/`**；`-Task check` 通过，文档无 BOM、CRLF、控制字符 0。
+
 **2026-12-29** — 拖入解压计划补记后续任务：第三方文件管理器目标路径识别（Arke / Total Commander）
 
 - **计划**：在 `.omo/plans/进行中/drag-drop-direct-extract.md` 文末新增「后续任务：第三方文件管理器目标路径识别（Arke / Total Commander）」；不改 Task 1–8，**不属于 v0.5.11 验收**，版本号待排期确认。范围仅拖入路径读取，不做拖出、不写通用 UIA 适配、不改变 Explorer/桌面/#32770 既有行为。

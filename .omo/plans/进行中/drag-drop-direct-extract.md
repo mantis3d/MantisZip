@@ -1542,19 +1542,19 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 
 ---
 
-## 后续任务：第三方文件管理器目标路径识别（Arke / Total Commander）
+## 后续任务：第三方文件管理器目标路径识别（Arke / Total Commander / Directory Opus）
 
 > **状态**: 📋 待排（2026-12-29 按用户确认补入本计划；**不属于 v0.5.11 验收**，Task 1–8 的范围与完成口径不变；排期时再定版本号）。
 >
-> **用户决策**: 2026-12-29 用户确认把 Arke（已真机只读验证）与 Total Commander（待实机验证）作为拖入路径识别的后续适配对象。拖入识别与 v0.5.13「拖出给第三方」是两件不同的事。
+> **用户决策**: 2026-12-29 用户确认把 Arke（已真机只读验证）、Total Commander（待实机验证）与 Directory Opus（待实机验证；同日追加确认）作为拖入路径识别的后续适配对象。拖入识别与 v0.5.13「拖出给第三方」是两件不同的事。
 >
-> **范围**: 只给现有「拖入直接解压」增加两个文件管理器的**当前活动文件夹**读取器。不写通用 UIA 适配框架、不做拖出、不向对方程序发送会改变状态的命令、不改变 Explorer/桌面/#32770 的既有路径与回退。
+> **范围**: 只给现有「拖入直接解压」增加三个文件管理器的**当前活动文件夹**读取器。不写通用 UIA 适配框架、不做拖出、不向对方程序发送会改变状态的命令、不改变 Explorer/桌面/#32770 的既有路径与回退。
 
 ### 背景与接入点
 
 - 当前 `Services/DropTargetDetector.cs` 的 `FindRecognizedAncestor` 只认 `CabinetWClass` / `#32770` / `Progman` / `WorkerW`，`TryGetExplorerPath` 按类名分派；`OverlayController.ClassifyWindow` 有同构但独立的一套分派（`ClassifyCabinetWindow` / `ClassifyDialogWindow`）。两个入口必须给同一结果：前者供松手后的 `DragDropService.ExecuteAfterDropAsync` 拿最终路径，后者供拖拽中的覆盖层显示与状态着色。
-- 现在把文件拖到 `ArkeWindow` / `TTOTAL_CMD` 上：`FindRecognizedAncestor` 返回 null → 覆盖层 `None`（只画红框、不画面板）→ 松手 `targetDir` 为空 → 回退自定义解压设置窗。适配后目标为 `Success` 时走现有直接解压路径；识别为该类窗口但取不到可用文件夹时返回 `Warning`（`targetValid=false`，红框，松手仍回退解压设置窗，不静默失败）。
-- Windows 没有统一的「文件管理器当前目录」API；本任务逐个适配，能力不同。建议各做一个小解析器（例如 `Services/ArkeTargetResolver.cs` / `Services/TotalCommanderTargetResolver.cs`），共用 `DropTargetStatus` 返回约定，不引入插件体系或设置开关。
+- 现在把文件拖到 `ArkeWindow` / `TTOTAL_CMD` / Directory Opus 的 Lister 上（三者当前都不认识）：`FindRecognizedAncestor` 返回 null → 覆盖层 `None`（只画红框、不画面板）→ 松手 `targetDir` 为空 → 回退自定义解压设置窗。适配后目标为 `Success` 时走现有直接解压路径；识别为该类窗口但取不到可用文件夹时返回 `Warning`（`targetValid=false`，红框，松手仍回退解压设置窗，不静默失败）。
+- Windows 没有统一的「文件管理器当前目录」API；本任务逐个适配，能力不同。建议各做一个小解析器（例如 `Services/ArkeTargetResolver.cs` / `Services/TotalCommanderTargetResolver.cs` / `Services/DirectoryOpusTargetResolver.cs`），共用 `DropTargetStatus` 返回约定，不引入插件体系或设置开关。
 
 ### Arke：官方 Integration API（已真机只读验证）
 
@@ -1584,30 +1584,41 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 - **失败/降级**：同一套 `Success` / `Warning` 语义。消息返回 0/无效句柄、窗口/控件不存在、`WM_GETTEXT` 为空、不是现有本地文件系统目录（如归档/插件虚拟路径、FTP 等特殊面板）→ `Warning`；仍走解压设置窗。不要把解析窗口标题当主路径（用户可关/改标题，虚拟目录和标签会误判）。
 - 社区 Wiki 明说 TC 本身不提供脚本，外部程序靠这些私有消息控制；这不是像 Arke 那样有版本化契约的正式 API，需把对 TC 版本变化的兼容失败收敛到 Warning。
 
+### Directory Opus：DOpusRT `/info ...,paths`（仅文档/论坛核实，未本机实测）
+
+- 本机未安装 Directory Opus：没有 `opus.exe` / `dopusrt.exe` 进程，常见安装目录与注册表卸载项均不存在；以下来自官方 [DOpusRT 参考](https://docs.dopus.com/doku.php?id=reference:dopusrt_reference)、[Retrieving File and Folder Information](https://docs.dopus.com/doku.php?id=reference:dopusrt_reference:retrieving_file_and_folder_information) 与官方论坛的 [XML 字段示例](https://resource.dopus.com/t/how-to-get-the-current-destination-path-selected-item-via-dopusrt/44561) / [字段讨论](https://resource.dopus.com/t/parsing-the-content-of-filelist-txt/19162)，**实施前必须在真机安装 Directory Opus 并验证**。
+- 查询入口：`dopusrt.exe /info <临时输出XML路径>,paths`（官方语法 `/info <输出文件>,<命令>[,参数]`；`paths` 无参数，列出所有 Lister 的路径）。`dopusrt.exe` 位于 Directory Opus 主程序目录；运行中的 `dopus.exe` 路径/安装位置可查，不能只写死 `C:\Program Files\...`。外部调用用隐藏进程（`UseShellExecute=false`、`CreateNoWindow=true`），等进程退出后再读 XML；每次唯一临时文件、超时上限、`finally` 删除，查询串行化。
+- 回复 XML 示例：`<results command="paths" result="1"><path active_lister="1" active_tab="1" lister="0x404c8" side="1" tab="0x1404e4" tab_state="2">C:\Users\...\Documents</path>...</results>`。`path` 元素文本是目录；论坛实测的属性语义：`lister` = 该 Lister 的窗口 ID，`active_lister` = 当前前台 Lister，`tab` = 标签句柄，`side` = 1 左/上、2 右/下，`tab_state` = 1 源/活动侧、2 目标/非活动侧，`active_tab` 出现在当前显示侧可见标签上（隐藏标签没有 `tab_state` / `active_tab`）。**`lister` 是否等于顶层 Win32 HWND、`active_tab` 与 `tab_state` 在单/双窗格与隐藏标签下的精确定义，都需真机确认**；不要用 `display_path`（论坛示例可能被省略号截断），取元素文本。
+- **接入算法**：只在拖拽命中 Directory Opus 窗口时查询（不主动启动 Opus；未运行则维持 None）。**真机确认 Lister 的顶层窗口类名**后加入 `FindRecognizedAncestor` 的类名集合；查询 `paths` → 按目标祖先 HWND 匹配 `lister`（以数值/不区分大小写十六进制比较；若实测该字段不是 HWND，则真机确认匹配方式并在本计划回填）→ 在该 lister 的 `path` 元素中选 `tab_state="1"` 且带 `active_tab` 的可见活动标签 → 取元素文本，XML 解码后必须是已存在的本地盘符/UNC 目录才 `Success`，否则 `Warning`。不要用前台 `active_lister` 限定目标：拖拽目标可以是非前台 Lister。
+- **能力边界与降级**：只拿「活动 Lister 当前显示的活动侧当前标签页」的目录；目标侧标签不是落点。集合（`coll://`）、FTP/网络虚拟目录、搜索、压缩包/插件虚拟路径等即使有文本也不当作本地目录（按现有 `Directory.Exists`/路径判定口径）→ `Warning` → 红框 → 松手回退解压设置窗。调用者与 Opus 提权状态不一致时可能查询失败（官方论坛 54131），同样按 `Warning`，不自动提权。`dopusrt` 不在、进程超时/非零退出、临时文件缺失/坏 XML、`result!="1"`、找不到对应 `lister` 或活动标签 → `Warning`。不解析窗口标题，不把内部 `.oll` 状态文件当 API。
+- **性能边界**：`dopusrt.exe` 子进程 + 临时 XML 的开销需实测（预计明显高于 Arke 的 1ms 窗口消息）；不要按覆盖层约 10Hz 的节奏每帧启动。只在目标窗口变化或短 TTL 到期时重查，松手时强制重查，覆盖层显示用最近一次结果；进程超时不能卡住 OLE 拖拽/UI 线程。
+
 ### 公共接线与一致性
 
-- `DropTargetDetector.FindRecognizedAncestor` 的类名集合加 `ArkeWindow`、`TTOTAL_CMD`；`TryGetExplorerPath` 分派调用两个解析器。`OverlayController.ClassifyWindow` 的 switch 同步加分支，直接调用同一解析器拿 `Status` 和 `DisplayPath`（成功时显示真实路径，Warning 时显示已有本地化文案，如 `DragOverlay_NoPath` 或新的三语 key；不新增英文硬编码）。**禁止**在覆盖层与松手入口各写一份解析/判定。
-- 查询节奏：覆盖层追踪线程约 10Hz 调 `ClassifyWindow`，每次 `WM_COPYDATA`/窗口消息都是跨进程同步消息；需要按目标窗口做短 TTL 缓存（例如 150–250ms）或仅在目标窗口/类名变化时重查，并在**松手时强制重查**，避免用过期的标签/面板路径解压。切换 Arke 标签或 TC 面板后，覆盖层最多滞后一个 TTL 就应更新。
+- `DropTargetDetector.FindRecognizedAncestor` 的类名集合加 `ArkeWindow`、`TTOTAL_CMD`，并在真机确认后加入 Directory Opus Lister 的顶层窗口类名；`TryGetExplorerPath` 分派调用三个解析器。`OverlayController.ClassifyWindow` 的 switch 同步加分支，直接调用同一解析器拿 `Status` 和 `DisplayPath`（成功时显示真实路径，Warning 时显示已有本地化文案，如 `DragOverlay_NoPath` 或新的三语 key；不新增英文硬编码）。**禁止**在覆盖层与松手入口各写一份解析/判定。
+- 查询节奏：覆盖层追踪线程约 10Hz 调 `ClassifyWindow`；Arke/TC 的 `WM_COPYDATA`/窗口消息是跨进程同步消息，Directory Opus 还要启动 `dopusrt.exe` 并写临时 XML。需要按目标窗口做短 TTL 缓存（Arke/TC 例如 150–250ms）或仅在目标窗口/类名变化时重查（Directory Opus 尤其不要 10Hz 轮询，TTL 按实测查询耗时定），并在**松手时强制重查**，避免用过期的标签/面板路径解压。切换 Arke 标签、TC 面板或 Opus 活动侧/标签后，覆盖层应在下一个刷新点/不超过对应 TTL 更新。
 - 成功路径用于 `OverlayController` 的 `displayPath` 与 `DragDropService` 的 `targetDir`；已知类窗口取不到合法文件夹时返回 `Warning` 而不是 `None`，保持「识别到但无法取得路径 → 红框 → 松手回退设置窗」的现有可解释行为，不静默丢。
 - 网络路径可能暂时不可达：沿用现有 `Directory.Exists` / 路径判定口径（与 Explorer 分支一致）；不要把不可验证的路径当 Success 直接解压失败。若因网络慢误判为 Warning，回退设置窗由用户处理，可接受。
-- 不改变 `OverlayController` 的交互模型（整窗框 + 主从式投放区 + 遮挡避让）、不新增设置项、不新增权限清单、不弹额外窗口；不引入对 Arke/TC 的安装检测，只有拖拽命中对应窗口类时才查询。
+- 不改变 `OverlayController` 的交互模型（整窗框 + 主从式投放区 + 遮挡避让）、不新增设置项、不新增权限清单、不弹额外窗口；不主动启动 Arke/TC/Directory Opus，也不为其做额外安装探测；只有拖拽命中对应窗口类时才查询。
 
 ### 测试与验收
 
 - **纯函数单测（无头）**：
   - Arke 解析器：官方样例（活动 tab 的 active pane 为 `folder`）；多个窗口时按目标 `hwnd` 命中而非取第一个；`tabs`/`panes` 中仅非 active 项被忽略、`beside:true` 的非 active 标签不选中；`remote` / `search` / `archive`（即使带 `path`）/ `home` / `recycle_bin` / `other` 均不返回路径；未知 kind、未知字段、缺失 `panes`/`active`、空 path、非 1 版本/坏 JSON/截断回复 → 失败；带盘符/UNC/中文/空格路径的 JSON 转义；`selection:false` 请求字段与响应中不要求 selection。
   - TC 解析：活动面板数字（1/2）映射到左/右控件句柄；0/未知面板、无效句柄、空文本、非目录路径映射为 Warning；`WM_GETTEXT` 读取文本可抽象成可注入的 `Func` 测试。
-  - 分派与一致性：用抽象/fake 的解析器结果验证 `DropTargetDetector` 和 `OverlayController` 对 `ArkeWindow`、`TTOTAL_CMD` 的 Success/Warning 输出相同；既有 Explorer/桌面/#32770 用例继续全绿。
-- **真机手工验收（需用户环境/TC 安装）**：
+  - Directory Opus 解析：多 Lister / 多标签 XML 中按目标 `lister` 匹配而非取 `active_lister` 或第一条；只选 `tab_state="1"` 的可见活动标签，忽略 `tab_state="2"` 与缺 `tab_state` 的隐藏标签；多个活动标签/缺失 → 失败；元素文本优先于 `display_path`；`coll://`、FTP、搜索、压缩包虚拟路径、空路径、非目录 → Warning；XML 转义（`&amp;`、盘符、UNC、中文、空格）、坏/截断 XML、`result!="1"`、空输出、`lister` 十六进制大小写 → 正确失败或匹配；进程运行器可注入，超时/非零退出/临时文件清理可单测（不依赖本机安装 Opus）。
+  - 分派与一致性：用抽象/fake 的解析器结果验证 `DropTargetDetector` 和 `OverlayController` 对 `ArkeWindow`、`TTOTAL_CMD` 与 Directory Opus Lister 窗口类（真机确认后的类名）的 Success/Warning 输出相同；既有 Explorer/桌面/#32770 用例继续全绿。
+- **真机手工验收（需用户环境；TC 与 Directory Opus 待安装后实测）**：
   - Arke（已确认路径可用）：分别在两个 Arke 窗口、多标签、双窗格（标签在侧边与在顶部两种布局）下把压缩包拖到窗口，覆盖层应显示当前活动窗格目录；切换活动标签/窗格后覆盖层随 TTL 刷新；切到 Home/搜索/压缩包内部/回收站时只红框、松手进解压设置窗；最终解压到覆盖层显示的目录且无重复/遗漏；Esc/取消不落盘；Arke 以管理员运行、MantisZip 非管理员时降级不崩。
   - TC（待安装后实测）：左右面板各多标签，切换活动面板与标签，确认路径显示控件文本与覆盖层/实际解压目录一致；对归档/插件/FTP/虚拟面板、空路径、无活动窗口等降级；关闭 TC 或忙时不得卡住拖拽超过超时。
-  - 两程序都测浅/深主题、100%/150% DPI（覆盖层只读通知，不改变布局，但需冒烟确认无标题/路径裁切异常）；对 Explorer/桌面回归一次。
+  - Directory Opus（需安装试用版/正版后实测）：单窗格、双窗格、多标签（含隐藏标签）、多个 Lister 与非前台 Lister，确认 `lister` 与 HWND 的对应、`active_tab`/`tab_state` 语义及覆盖层/实际解压目录一致；验证 `dopusrt.exe` 路径（自定义安装位置）、启动/临时 XML 耗时与路径转义（中文/空格/UNC）；切到集合/FTP/搜索/压缩包内部等虚拟目录、关闭 Lister、查询超时、提权状态不一致时只红框并回退设置窗；拖拽过程不得因启动 `dopusrt` 卡顿。
+  - 三个程序都测浅/深主题、100%/150% DPI（覆盖层只读通知，不改变布局，但需冒烟确认无标题/路径裁切异常）；对 Explorer/桌面回归一次。
 - **构建/自检**：实现阶段按规则 12 跑 `-Task build -Target avalonia` 与 `-Task test -Target ui-tests`；若新增 i18n key 跑 `-Task i18n`；文档阶段只跑 `-Task check` 与文本完整性。
 
 ### 粗估与顺序
 
-- 粗估 **10–16h**（Arke 传输/解析/单测 4–6h；TC 实机验证+适配 3–5h；双入口接线+TTL 缓存+回归 2–3h；两程序真机验收/收尾 1–2h）。TC 的实机结果决定是否上调；若 TC 控件路径不可行则先只交付 Arke，并在 `docs/KNOWN_ISSUES.md` 按规则 21 登记 TC 的阻塞与复评条件，不硬编码窗口标题。
-- 建议落地顺序：先 Arke（已验证 API，可完全测试/验收）→ TC 真机验证 → 双入口统一接线。排期时按规则 2 先确认版本号，再开工。
+- 粗估 **14–22h**（Arke 传输/解析/单测 4–6h；TC 实机验证+适配 3–5h；Directory Opus 真机验证/解析/进程调用+适配 4–6h；三入口接线+TTL 缓存+回归 2–3h；三程序真机验收/收尾 1–2h）。TC / Directory Opus 的实机结果决定是否上调；若某一项不可行则先交付其余已验证项，并在 `docs/KNOWN_ISSUES.md` 按规则 21 登记阻塞与复评条件，不硬编码窗口标题。
+- 建议落地顺序：先 Arke（已验证 API，可完全测试/验收）→ TC 真机验证 → Directory Opus 真机验证与适配 → 三入口统一接线。排期时按规则 2 先确认版本号，再开工。
 
 ---
 

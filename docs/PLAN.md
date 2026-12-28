@@ -57,7 +57,7 @@
 > 2. 阶段完成 = 发版（打 tag）→ 计划归档 → 与用户讨论下一阶段从 B 档补什么（规则 1 的计划归档同一动作里做）。
 > 3. 阶段工时只做参考；超了不追加，直接砍尾部或把剩余项退回 B 档。
 > 4. 实现阶段时**尽量拆成多个子代理并行**（用户 2026-10-28 起的固定要求）：按任务边界分派、每个子代理只碰约定文件、构建与测试由父 agent 统一跑（避免 `obj/bin` 互锁）。
-> 5. **当前排期（2026-12-29 更新，以各阶段标题为准）**：v0.5.10 输入控件与碎片（已完成并归档）→ **v0.5.11 拖拽收尾（已基本完成，即将进入调试）** → **待排：第三方文件管理器目标路径识别（Arke / Total Commander，已定在 v0.5.11 之后；版本号待排期确认，见 [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) 文末「后续任务」）** → **v0.5.12 启动性能二期：选择性 R2R + 打开压缩包懒加载（issue #99）** → v0.5.13 拖出给第三方 → **v0.5.14 条目信息列（按格式自动隐藏 + 加密方式/压缩方法等五列）** → v0.5.15 压缩任务队列 → **v0.5.16 网页类内容预览** → **v0.5.17 新功能与债务**。2026-12-25 用户拍板：新增 v0.5.12 启动性能阶段，原 v0.5.12 及以后阶段依次顺延一位。标题以外那些「2026-x-x 排期变更」注记记的是**当时**的编号，可能已被后续重排取代，读之前先看这一行。
+> 5. **当前排期（2026-12-29 更新，以各阶段标题为准）**：v0.5.10 输入控件与碎片（已完成并归档）→ **v0.5.11 拖拽收尾（已基本完成，即将进入调试）** → **待排：第三方文件管理器目标路径识别（Arke / Total Commander / Directory Opus，已定在 v0.5.11 之后；版本号待排期确认，见 [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) 文末「后续任务」）** → **v0.5.12 启动性能二期：选择性 R2R + 打开压缩包懒加载（issue #99）** → v0.5.13 拖出给第三方 → **v0.5.14 条目信息列（按格式自动隐藏 + 加密方式/压缩方法等五列）** → v0.5.15 压缩任务队列 → **v0.5.16 网页类内容预览** → **v0.5.17 新功能与债务**。2026-12-25 用户拍板：新增 v0.5.12 启动性能阶段，原 v0.5.12 及以后阶段依次顺延一位。标题以外那些「2026-x-x 排期变更」注记记的是**当时**的编号，可能已被后续重排取代，读之前先看这一行。
 >
 > **为什么这样切**：同一批文件只开一次刀。v0.5.5 三项都动 `CustomFilePickerDialog` / `QuickPathPicker` / 三处地址栏，一次跑完省一次全量回归；编辑器（重命名 + 暂存区）已降 B 档，等它被选中时再与 `ZipBinaryRewriter` 同批做。
 
@@ -189,7 +189,7 @@
 
 > **明确不做**：临时落盘再走 `CF_HDROP` 的退路、RAR / tar / gz 的虚拟文件、拖出给第三方（那是 v0.5.13）、改整窗覆层的刷新率（它 1440p 上 25ms/帧是既有状况，本阶段不动）。
 >
-> **后续任务（不属于本阶段验收）**：v0.5.11 之后的第三方文件管理器目标路径识别（Arke / Total Commander）已登记在同计划文末「后续任务：第三方文件管理器目标路径识别（Arke / Total Commander）」（版本号待排期确认）。它不改变本阶段的验收口径与「明确不做」，也不等同于 v0.5.13 的「拖出给第三方」。
+> **后续任务（不属于本阶段验收）**：v0.5.11 之后的第三方文件管理器目标路径识别（Arke / Total Commander / Directory Opus）已登记在同计划文末「后续任务：第三方文件管理器目标路径识别（Arke / Total Commander / Directory Opus）」（版本号待排期确认）。它不改变本阶段的验收口径与「明确不做」，也不等同于 v0.5.13 的「拖出给第三方」。
 
 ### 阶段 v0.5.12 —— 启动性能二期：选择性 ReadyToRun + 打开压缩包懒加载（约 24-36h）
 
@@ -371,7 +371,7 @@
 
 | 功能 | 设计文档 | 已做 | 剩余 | 我的建议 |
 |---|---|---|---|---|
-| 拖拽直接解压 · 视觉层收尾 | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 主体 Task 1–6 ✅（自实现 OLE 拖拽 `CustomOleDragDrop` + `OverlayController` 三色覆盖层 + 落点检测 + 拖拽后统一走 `ExtractFlow`）；**Task 7 视觉层 ✅ 2026-12-16/17**（`DragConflictPreview` 一层冲突判定 + 投放区几何/文字布局，`OverlayController` 逐行渲染 + 主从式多投放区 + 三档降级 + 悬停判定，`DragDropChoice` 透传，`ExtractFlow` 加 `rootMode` 形参，i18n 8 个新 key，4 个测试文件；顺带删除 0 调用者的 `DragPreviewBitmapBuilder.cs` 与 `Drag_FileCount`）；**7.8 稳定定位 + 遮挡避让（方案 D）✅ 2026-12-21**（`OverlayOcclusion` 最大空矩形 / 锁定沿用 / 档位 > 面积 > 靠上 > 靠左重选，整窗绿边 + 蒙层 + 遮挡压暗与标签 + Bare 单行提示，三语 3 个新 key，`OverlayOcclusionTests` 20 例） | **仅剩 Task 8 手工验收**（真机 Win32 分层窗口三档布局 / 悬停判定 / 长宽比换边 / 遮挡避让） | **已排入 v0.5.11**：收尾只剩真机手工验收。**后续任务（v0.5.11 之后，版本号待定，不属于本阶段验收）**：第三方文件管理器目标路径识别——Arke（官方 Integration API，已真机只读验证）/ Total Commander（窗口消息，待实机验证），登记在同计划文末「后续任务」章节 |
+| 拖拽直接解压 · 视觉层收尾 | [drag-drop-direct-extract.md](.omo/plans/进行中/drag-drop-direct-extract.md) | 主体 Task 1–6 ✅（自实现 OLE 拖拽 `CustomOleDragDrop` + `OverlayController` 三色覆盖层 + 落点检测 + 拖拽后统一走 `ExtractFlow`）；**Task 7 视觉层 ✅ 2026-12-16/17**（`DragConflictPreview` 一层冲突判定 + 投放区几何/文字布局，`OverlayController` 逐行渲染 + 主从式多投放区 + 三档降级 + 悬停判定，`DragDropChoice` 透传，`ExtractFlow` 加 `rootMode` 形参，i18n 8 个新 key，4 个测试文件；顺带删除 0 调用者的 `DragPreviewBitmapBuilder.cs` 与 `Drag_FileCount`）；**7.8 稳定定位 + 遮挡避让（方案 D）✅ 2026-12-21**（`OverlayOcclusion` 最大空矩形 / 锁定沿用 / 档位 > 面积 > 靠上 > 靠左重选，整窗绿边 + 蒙层 + 遮挡压暗与标签 + Bare 单行提示，三语 3 个新 key，`OverlayOcclusionTests` 20 例） | **仅剩 Task 8 手工验收**（真机 Win32 分层窗口三档布局 / 悬停判定 / 长宽比换边 / 遮挡避让） | **已排入 v0.5.11**：收尾只剩真机手工验收。**后续任务（v0.5.11 之后，版本号待定，不属于本阶段验收）**：第三方文件管理器目标路径识别——Arke（官方 Integration API，已真机只读验证）/ Total Commander（窗口消息，待实机验证）/ Directory Opus（DOpusRT /info，待实机验证），登记在同计划文末「后续任务」章节 |
 | 压缩加速三开关 UI 收敛 + 魔数检测/自适应规则 | [adaptive-compress-ui-convergence.md](.omo/plans/进行中/adaptive-compress-ui-convergence.md) | Phase 1 ✅ / Phase 2 主体 ✅（Task 9-11；SSOT 统一到 `ZipEntryClassifier`、`AdaptiveRuleMatcher.ResolveLevel` 唯一决策入口、仅存储格式并入规则、MT 提示、CLI 开关） | Task 12 本机基准测试 UI、Task 13 组数定标 | **收尾**（1-2h）：不补就是文档里长期留个「P1 完成但没做完」，可搭 v0.5.9 碎片清仓 |
 | 新增压缩格式（BZip2/XZ/Zstd/Brotli + 7z.dll 只读） | [new-format-support.md](.omo/plans/进行中/new-format-support.md) | Core 侧 TAR 裸格式 / GZip 单文件压缩 + 文件关联已就绪 | UI 压缩格式下拉未放开；BZip2→XZ→Zstd→Brotli；7z.dll 只读格式 | **只做前半**：UI 下拉放开 + 7z.dll 只读解锁（读取做稳）；BZip2/XZ/Zstd **创建**无限期延后。待排（估 6-8h），不急 |
 
