@@ -6,6 +6,13 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-29** — 拖入解压计划补记后续任务：第三方文件管理器目标路径识别（Arke / Total Commander）
+
+- **计划**：在 `.omo/plans/进行中/drag-drop-direct-extract.md` 文末新增「后续任务：第三方文件管理器目标路径识别（Arke / Total Commander）」；不改 Task 1–8，**不属于 v0.5.11 验收**，版本号待排期确认。范围仅拖入路径读取，不做拖出、不写通用 UIA 适配、不改变 Explorer/桌面/#32770 既有行为。
+- **Arke（已真机只读验证 0.15.2）**：官方 Integration API v1 `state`（`selection:false`），向 `ArkeWindow` 主窗 `WM_COPYDATA`（`dwData=0x454B5241`）约 1ms（CLI 子进程约 90ms）；按目标 `hwnd` 找窗口 → active tab → active pane，仅 `location.kind=="folder"` 取 path；隐藏接收窗 + STA 消息循环、串行化/超时、UIPI 降级。`remote`/`search`/`archive`/`home`/`recycle_bin`/`other` 视为无文件夹。
+- **Total Commander（仅文档核实，待真机）**：`TTOTAL_CMD`；`WM_USER+50`（1074）`wParam=1000` 取活动面板（1/2）、`wParam=9/10` 取左右路径控件句柄后 `WM_GETTEXT`；只覆盖活动面板当前标签页的当前目录，隐藏标签/另一面板其余标签不可枚举；不默认用剪贴板命令 2029（会改写用户剪贴板）。实机不可行则先交付 Arke 并按规则 21 登记。
+- **接线与验证**：`DropTargetDetector.FindRecognizedAncestor`/`TryGetExplorerPath` 与 `OverlayController.ClassifyWindow` 共用解析器；成功 = 现有直接解压，已知窗口取不到合法文件夹 = Warning → 红框 → 松手回退解压设置窗；按目标窗口短 TTL 缓存、松手强制重查；粗估 10–16h。纯函数单测覆盖 hwnd/active/beside/各非 folder kind/坏 JSON，真机覆盖多窗/多标签/双窗格/降级；`docs/PLAN.md` 当前排期、v0.5.11 后说明与进行中表同步（仅登记为待排，不改 v0.5.12~v0.5.17 编号，**未改版本号、未改代码**）。
+
 **2026-12-25** — 阶段排期新增：v0.5.12 启动性能二期（issue #99），原 v0.5.12 及以后阶段依次顺延
 
 - **拍板与映射**：2026-12-25 用户明确 v0.5.11 已基本完成、即将进入调试；新增本计划占下一版本 **v0.5.12**，不改 v0.5.11 排期。原 v0.5.12 拖出给第三方 → **v0.5.13**、v0.5.13 条目信息列 → **v0.5.14**、v0.5.14 压缩任务队列 → **v0.5.15**、v0.5.15 网页类内容预览 → **v0.5.16**、v0.5.16 新功能与债务 → **v0.5.17**。

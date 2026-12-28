@@ -1542,6 +1542,75 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 
 ---
 
+## 后续任务：第三方文件管理器目标路径识别（Arke / Total Commander）
+
+> **状态**: 📋 待排（2026-12-29 按用户确认补入本计划；**不属于 v0.5.11 验收**，Task 1–8 的范围与完成口径不变；排期时再定版本号）。
+>
+> **用户决策**: 2026-12-29 用户确认把 Arke（已真机只读验证）与 Total Commander（待实机验证）作为拖入路径识别的后续适配对象。拖入识别与 v0.5.13「拖出给第三方」是两件不同的事。
+>
+> **范围**: 只给现有「拖入直接解压」增加两个文件管理器的**当前活动文件夹**读取器。不写通用 UIA 适配框架、不做拖出、不向对方程序发送会改变状态的命令、不改变 Explorer/桌面/#32770 的既有路径与回退。
+
+### 背景与接入点
+
+- 当前 `Services/DropTargetDetector.cs` 的 `FindRecognizedAncestor` 只认 `CabinetWClass` / `#32770` / `Progman` / `WorkerW`，`TryGetExplorerPath` 按类名分派；`OverlayController.ClassifyWindow` 有同构但独立的一套分派（`ClassifyCabinetWindow` / `ClassifyDialogWindow`）。两个入口必须给同一结果：前者供松手后的 `DragDropService.ExecuteAfterDropAsync` 拿最终路径，后者供拖拽中的覆盖层显示与状态着色。
+- 现在把文件拖到 `ArkeWindow` / `TTOTAL_CMD` 上：`FindRecognizedAncestor` 返回 null → 覆盖层 `None`（只画红框、不画面板）→ 松手 `targetDir` 为空 → 回退自定义解压设置窗。适配后目标为 `Success` 时走现有直接解压路径；识别为该类窗口但取不到可用文件夹时返回 `Warning`（`targetValid=false`，红框，松手仍回退解压设置窗，不静默失败）。
+- Windows 没有统一的「文件管理器当前目录」API；本任务逐个适配，能力不同。建议各做一个小解析器（例如 `Services/ArkeTargetResolver.cs` / `Services/TotalCommanderTargetResolver.cs`），共用 `DropTargetStatus` 返回约定，不引入插件体系或设置开关。
+
+### Arke：官方 Integration API（已真机只读验证）
+
+**验证方式**：Arke 0.15.2（2026-12-28 发布）已在本机运行；我阅读了官方 `docs/integration.md`（v1）与实现，并用 PowerShell 探针只读查询了正在运行的 Arke 窗口，没有改动 Arke 的文件或界面。验证记录：
+
+- `arke.exe --api -` 输入 `{"v":1,"cmd":"state","selection":false}` 可拿到窗口、标签、窗格与 `location`，一次约 90ms（子进程启动成本）。
+- 直接向 Arke 主窗发 `WM_COPYDATA`（`dwData=0x454B5241`）同一请求，一次往返约 1ms；官方文档明确这是给对话框/热键用的快速通道。
+- 官方协议要点：
+  - 主窗类名 `ArkeWindow`（菜单/提示是 `ArkeWindow.Popup`，查找主窗时不会误中）。
+  - 请求：向 Arke 主窗 `WM_COPYDATA`，`wParam` = 自己接收回复的窗口，`COPYDATASTRUCT.dwData = 0x454B5241`，`lpData/cbData` = UTF-8 JSON `{"v":1,"cmd":"state","selection":false}`（末尾 NUL 可选）。Arke 在处理时向 `wParam` 回送一个 `WM_COPYDATA`（同 `dwData`，UTF-8 JSON 无 NUL），返回 `TRUE`。文档要求用 `SendMessageTimeout(..., SMTO_ABORTIFHUNG)`，对方忙时不挂住调用方。
+  - `state` 回复：`{"v":1,"windows":[{"hwnd":"0x...","active":true,"tabs":[{"active":true,"panes":[{"active":true,"location":{"kind":"folder","path":"E:\\"}}]}]}]}`。`windows` 按 Z 序前到后；每个窗口含全部 tabs，每个 tab 含全部 panes（`selection` 默认返回选中项，**请求时置 `false`**，避免选中几千项时回包到几 MB 并阻塞 Arke 窗口线程）。每个层级恰有一个 `active:true`；带上方面板时另一侧显示的标签为 `beside:true`（且非 active），跟随 active 即可。
+  - `location.kind`：只有 `"folder"` 带可用的文件夹 `path`（含盘符、UNC 共享）；`remote`（url）、`search`（结果）、`archive`（内部文件夹无外部可打开路径）、`home`、`recycle_bin`、`other` 均**不是**可用文件夹，按无文件夹处理。官方明确「需要‘一个可用的文件夹路径’的工具，取 active pane 且 `kind == "folder"` 的 path，其余视为没有」。
+  - 协议保证 v1 只增字段/命令/`location.kind` 不删改，未知字段应忽略；但未来新增的 kind 仍按「非 folder 即无文件夹」。
+- **接入算法**：从目标窗口句柄（`FindRecognizedAncestor` 得到的 `ArkeWindow`）发 `state, selection:false` → 在 `windows` 里按 `hwnd` 十六进制（大小写不敏感、以数值比较最稳）找到对应窗口 → 找该窗口 `tabs` 中 `active:true` 的标签（若没有则 Warning）→ 找其 `panes` 中 `active:true` 的窗格（若没有则 Warning）→ `location.kind=="folder"` 且 `location.path` 非空、是存在目录时 `Success`，否则 Warning。**不要**用「选中项」或鼠标下条目当目标：拖拽落点就是活动窗格当前文件夹。
+- **传输实现注意**：回复是 Arke 发给请求里 `wParam` 的窗口消息，所以不能只发完就在无消息泵的线程上阻塞等。需要一个长期存在、**独占 STA 线程**（`Application.Start` 风格消息循环）创建的隐藏顶层窗口作为接收端（message-only window 的探针没有成功；用隐藏顶层窗口可）。协议没有请求 id，同一接收窗口必须**串行化**查询：一次只允许一个未完成请求，收到回复/超时后释放；建议整体加锁并限定等待上限（如 100–250ms 级别的 `SendMessageTimeout` + 等回包超时），超时/对端不响应/非 Arke 一律 Warning，不抛到 UI 线程。进程退出时关闭隐藏窗并退出该线程。所有 `WM_COPYDATA` 回复数据拷贝出来再解码，不持有对端指针。**不要**为了省事在每次检测都启动 `arke.exe --api` 子进程（90ms 级 + 进程开销）。
+- **权限**：文档说明 Windows 的 UIPI 禁止非提权程序向提权程序发 `WM_COPYDATA`；Arke 以管理员运行而 MantisZip 没有时查询会失败，按 Warning 回退解压设置窗即可，不为本任务自动提权。
+- **纯函数优先**：JSON 解析与 `active -> folder` 判定做成无 P/Invoke 的纯函数，用官方文档样例和自造样例单测；传输层与隐藏窗口只做薄封装。
+
+### Total Commander：窗口消息（仅文档核实，未本机实测）
+
+- 本机未安装 TC，以下来自社区 Wiki 的 [WM_USER](https://www.ghisler.ch/wiki/index.php?title=WM_USER) 与 [读取活动路径示例](https://www.ghisler.ch/wiki/index.php?title=AutoHotkey:_Paste_TC%27s_active_path_anywhere)，**实施前必须在真机 TC 上验证**（最新 11.58，页面显示 2026-12-28 发布，安装包已确认可下载但未执行安装）。
+- 主窗口类名 `TTOTAL_CMD`；TC 9.0（2016-06-08）起支持向主窗发私有消息 `WM_USER+50`（十进制 `1074`）查询：
+  - `wParam=1000`：返回活动面板（`1`=左、`2`=右）。
+  - `wParam=9/10`：返回左/右路径显示控件的窗口句柄（`lParam=0`，用 `SendMessage` 类调用）；对返回的控件句柄 `WM_GETTEXT` 读出路径文本，再按活动面板取左/右。界面上「当前路径」控件是否随标签页切换自动显示活动标签页当前目录、`WM_GETTEXT` 是否得到未截断的完整路径，是首个实机验证点。
+  - `WM_USER+51`（`1075`）+ `wParam=2029`（`cm_CopySrcPathToClip`）可把活动路径复制到剪贴板，但会改写用户剪贴板且依赖消息时序，**不作为首选/默认回退**；只有实机证明路径控件方案不可行且用户明确接受剪贴板副作用时才评估。
+- **能力边界**：只能拿「活动面板的当前标签页」的当前目录；TC 的隐藏标签页/另一面板的其他标签没有对应查询消息（通过切换标签去读会造成界面闪动并破坏用户状态，不做）。这已足够作为拖拽落点。
+- **失败/降级**：同一套 `Success` / `Warning` 语义。消息返回 0/无效句柄、窗口/控件不存在、`WM_GETTEXT` 为空、不是现有本地文件系统目录（如归档/插件虚拟路径、FTP 等特殊面板）→ `Warning`；仍走解压设置窗。不要把解析窗口标题当主路径（用户可关/改标题，虚拟目录和标签会误判）。
+- 社区 Wiki 明说 TC 本身不提供脚本，外部程序靠这些私有消息控制；这不是像 Arke 那样有版本化契约的正式 API，需把对 TC 版本变化的兼容失败收敛到 Warning。
+
+### 公共接线与一致性
+
+- `DropTargetDetector.FindRecognizedAncestor` 的类名集合加 `ArkeWindow`、`TTOTAL_CMD`；`TryGetExplorerPath` 分派调用两个解析器。`OverlayController.ClassifyWindow` 的 switch 同步加分支，直接调用同一解析器拿 `Status` 和 `DisplayPath`（成功时显示真实路径，Warning 时显示已有本地化文案，如 `DragOverlay_NoPath` 或新的三语 key；不新增英文硬编码）。**禁止**在覆盖层与松手入口各写一份解析/判定。
+- 查询节奏：覆盖层追踪线程约 10Hz 调 `ClassifyWindow`，每次 `WM_COPYDATA`/窗口消息都是跨进程同步消息；需要按目标窗口做短 TTL 缓存（例如 150–250ms）或仅在目标窗口/类名变化时重查，并在**松手时强制重查**，避免用过期的标签/面板路径解压。切换 Arke 标签或 TC 面板后，覆盖层最多滞后一个 TTL 就应更新。
+- 成功路径用于 `OverlayController` 的 `displayPath` 与 `DragDropService` 的 `targetDir`；已知类窗口取不到合法文件夹时返回 `Warning` 而不是 `None`，保持「识别到但无法取得路径 → 红框 → 松手回退设置窗」的现有可解释行为，不静默丢。
+- 网络路径可能暂时不可达：沿用现有 `Directory.Exists` / 路径判定口径（与 Explorer 分支一致）；不要把不可验证的路径当 Success 直接解压失败。若因网络慢误判为 Warning，回退设置窗由用户处理，可接受。
+- 不改变 `OverlayController` 的交互模型（整窗框 + 主从式投放区 + 遮挡避让）、不新增设置项、不新增权限清单、不弹额外窗口；不引入对 Arke/TC 的安装检测，只有拖拽命中对应窗口类时才查询。
+
+### 测试与验收
+
+- **纯函数单测（无头）**：
+  - Arke 解析器：官方样例（活动 tab 的 active pane 为 `folder`）；多个窗口时按目标 `hwnd` 命中而非取第一个；`tabs`/`panes` 中仅非 active 项被忽略、`beside:true` 的非 active 标签不选中；`remote` / `search` / `archive`（即使带 `path`）/ `home` / `recycle_bin` / `other` 均不返回路径；未知 kind、未知字段、缺失 `panes`/`active`、空 path、非 1 版本/坏 JSON/截断回复 → 失败；带盘符/UNC/中文/空格路径的 JSON 转义；`selection:false` 请求字段与响应中不要求 selection。
+  - TC 解析：活动面板数字（1/2）映射到左/右控件句柄；0/未知面板、无效句柄、空文本、非目录路径映射为 Warning；`WM_GETTEXT` 读取文本可抽象成可注入的 `Func` 测试。
+  - 分派与一致性：用抽象/fake 的解析器结果验证 `DropTargetDetector` 和 `OverlayController` 对 `ArkeWindow`、`TTOTAL_CMD` 的 Success/Warning 输出相同；既有 Explorer/桌面/#32770 用例继续全绿。
+- **真机手工验收（需用户环境/TC 安装）**：
+  - Arke（已确认路径可用）：分别在两个 Arke 窗口、多标签、双窗格（标签在侧边与在顶部两种布局）下把压缩包拖到窗口，覆盖层应显示当前活动窗格目录；切换活动标签/窗格后覆盖层随 TTL 刷新；切到 Home/搜索/压缩包内部/回收站时只红框、松手进解压设置窗；最终解压到覆盖层显示的目录且无重复/遗漏；Esc/取消不落盘；Arke 以管理员运行、MantisZip 非管理员时降级不崩。
+  - TC（待安装后实测）：左右面板各多标签，切换活动面板与标签，确认路径显示控件文本与覆盖层/实际解压目录一致；对归档/插件/FTP/虚拟面板、空路径、无活动窗口等降级；关闭 TC 或忙时不得卡住拖拽超过超时。
+  - 两程序都测浅/深主题、100%/150% DPI（覆盖层只读通知，不改变布局，但需冒烟确认无标题/路径裁切异常）；对 Explorer/桌面回归一次。
+- **构建/自检**：实现阶段按规则 12 跑 `-Task build -Target avalonia` 与 `-Task test -Target ui-tests`；若新增 i18n key 跑 `-Task i18n`；文档阶段只跑 `-Task check` 与文本完整性。
+
+### 粗估与顺序
+
+- 粗估 **10–16h**（Arke 传输/解析/单测 4–6h；TC 实机验证+适配 3–5h；双入口接线+TTL 缓存+回归 2–3h；两程序真机验收/收尾 1–2h）。TC 的实机结果决定是否上调；若 TC 控件路径不可行则先只交付 Arke，并在 `docs/KNOWN_ISSUES.md` 按规则 21 登记 TC 的阻塞与复评条件，不硬编码窗口标题。
+- 建议落地顺序：先 Arke（已验证 API，可完全测试/验收）→ TC 真机验证 → 双入口统一接线。排期时按规则 2 先确认版本号，再开工。
+
+---
+
 ## 已废弃设计（存档）
 
 以下三节于 2026-08-06 / 2026-10-30 定稿、**2026-11-27 被上方「主从式覆盖层」取代**。内容保留供追溯，**不要照此实施**。
