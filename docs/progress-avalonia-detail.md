@@ -6,6 +6,12 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-29** — 拖拽参数格「保留完整路径」「扁平解压」固定 `RootMode=Original`，移除「与默认相同」标题后缀
+
+- **问题**：`DragZoneCatalog.Build` 的「保留完整路径」格只固定 `PreserveFullPath=true`、`RootMode` 仍沿用默认根策略，「扁平解压」格同样沿用默认根策略；默认 `SmartWrap` 下散装包选「保留完整路径」会多包一层包名根，默认 `SmartStrip` 下唯一根包反而被剥根，格名与实际落点不符。另 `OverlayController.BuildCells` 会把「与默认相同」拼进格标题（` · ` 后缀），格子宽度不足时被省略号截断，真正格名看不清。
+- **修复**：`Services/DragConflictPreview.cs` 的 `DragZoneCatalog.Build` 让两个格固定 `RootMode=Original`（保留完整路径 `PreserveFullPath=true`、扁平解压 `PreserveFullPath=false`），`IsDefault` 同时要求默认根策略为 `Original`；`Services/OverlayController.cs` 的 `BuildCells` 不再拼接标题后缀（`SameAsDefault` 字段保留用于结果去重，常规档目标路径示例已能反映是否与默认相同）；三份 `strings.*.json` 删除不再使用的 `DragZone_SameAsDefault` key（三语同步，1603 key）。
+- **测试与校验**：`tests/MantisZip.UI.Avalonia.Tests/DragConflictPreviewTests.cs` 更新扁平格断言、新增「四种默认根策略下保留/扁平两格落点不变」用例与「标题不追加后缀」用例；`-Task build -Target avalonia` 通过（0 警告），ui-tests 全量通过，i18n 三语 1602 key、`-Task check`、`-Task guards` 全部通过；同步计划文档与 `docs/PLAN.md`、`docs/ARCHITECTURE.md`；未改版本号与 `RELEASE_NOTES.md`。
+
 **2026-12-29** — 拖拽覆盖层参数条带改为四边贴边（较远边优先 + 鼠标首次进入点判平手）
 
 - **规则**：用户确认保留既有的 1.75 宽高比阈值决定横向（上/下）或纵向（左/右）条带，不按严格长短边取代；具体贴边先比投放区两条候选边到目标窗口中心的距离取更远者，平手时比到「本次拖拽首次进入该目标窗口时的鼠标位置」取更远者，仍平手横向上边、纵向右边；鼠标进入点在停留期间固定，窗口切换或移出再进入时更新。

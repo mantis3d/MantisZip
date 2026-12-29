@@ -1400,8 +1400,8 @@ struct FILEDESCRIPTORW
 
 | # | 标题 | 参数 | 说明 |
 |---|---|---|---|
-| 1 | 保留完整路径 | `preserveFullPath = true` | 与设置项同名（复用 `Settings_Extract_PreserveFullPath`） |
-| 2 | 扁平解压 | `preserveFullPath = false` | 新 key `DragZone_Flat` |
+| 1 | 保留完整路径 | `preserveFullPath = true`，`RootMode = Original` | 与设置项同名（复用 `Settings_Extract_PreserveFullPath`）；固定不改包内根结构 |
+| 2 | 扁平解压 | `preserveFullPath = false`，`RootMode = Original` | 新 key `DragZone_Flat`；只裁当前浏览目录前缀，不跟随默认根策略加根/剥根 |
 | 3 | 始终加根 | `RootMode = AlwaysWrap` | 新 key `DragZone_AlwaysWrap` |
 | — | （分隔线） | — | 视觉上把「参数格」与「动作格」分开 |
 | 4 | 打开解压窗口… | 不走解压 | 新 key `DragZone_OpenDialog`；被悬停时主区域只写一行说明 |
@@ -1409,7 +1409,7 @@ struct FILEDESCRIPTORW
 **格子的取舍（按结果去重）**：
 
 `preserveFullPath` 与 `RootMode` 是**不同的参数**，第一版把它们**并列成三个独立的格**（等价于「选了哪个格就只用那个参数」），不叠加成 2×3 网格——叠加会产生 6 个格子且语义交叉。
-仍然需要去重：若 `currentFolder` 为空（从压缩包根目录拖出），`preserveFullPath` 不影响任何路径 ⇒ 去掉「扁平解压」格。若某些格算出的顶层项集合与「默认」完全相同 ⇒ 该格灰显并标注「与默认相同」（不隐藏，避免格子宽度跳变）。
+仍然需要去重：若 `currentFolder` 为空（从压缩包根目录拖出），`preserveFullPath` 不影响任何路径 ⇒ 去掉「扁平解压」格。若某些格算出的顶层项集合与「默认」完全相同 ⇒ 内部标 `SameAsDefault`（不隐藏，避免格子宽度跳变）；**2026-12-29 起不再把「与默认相同」拼进格标题**（长标题会被省略号截断，真正格名看不清），常规档下方的目标路径示例已能表达结果是否相同。
 
 ### 条带方向与贴边（长宽比阈值 + 较远边规则）
 
@@ -1506,7 +1506,7 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
    - `choice == null`（未进入任何格）⇒ 沿用设置的默认值
 5. **`src/MantisZip.UI.Avalonia/Views/MainWindow.Thumbnails.cs`**：拖拽入口把「展开后的条目 + `currentFolder` + 目标窗口尺寸」交给 controller；松手后把 `controller.HoveredZone` 传给 `DragDropService`。
 6. **i18n**（三份 json）：
-   - 新 key：`DragZone_Flat`（扁平解压 / Flat）、`DragZone_AlwaysWrap`（始终加根 / Always add root）、`DragZone_OpenDialog`（打开解压窗口… / Open Extract dialog…）、`DragZone_OpenDialogHint`（在窗口里选择位置 / Choose the location in the dialog）、`DragZone_SameAsDefault`（与默认相同 / Same as default）、`DragOverlay_Checking`（正在检查… / Checking…）、`DragOverlay_MoreItems`（…另 {0} 项 / …and {0} more）
+   - 新 key：`DragZone_Flat`（扁平解压 / Flat）、`DragZone_AlwaysWrap`（始终加根 / Always add root）、`DragZone_OpenDialog`（打开解压窗口… / Open Extract dialog…）、`DragZone_OpenDialogHint`（在窗口里选择位置 / Choose the location in the dialog）、`DragOverlay_Checking`（正在检查… / Checking…）、`DragOverlay_MoreItems`（…另 {0} 项 / …and {0} more）（`DragZone_SameAsDefault` 已于 2026-12-29 随标题后缀一起从三语删除）
    - 复用既有：`Settings_Extract_PreserveFullPath`、`DragOverlay_TargetPath`
    - `LocalizedStrings` 白名单（若相关 VM 有）与三语同步
 7. **测试**：

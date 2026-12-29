@@ -10,7 +10,6 @@
   "DragZone_AlwaysWrap": "Always add root",
   "DragZone_OpenDialog": "Open Extract dialog…",
   "DragZone_OpenDialogHint": "Choose the location in the dialog",
-  "DragZone_SameAsDefault": "Same as default",
   "DragOverlay_Checking": "Checking…",
   "DragOverlay_MoreItems": "…and {0} more",
   "Tree_ArchiveCommentNode": "Comment",

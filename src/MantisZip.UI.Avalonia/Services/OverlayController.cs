@@ -744,7 +744,7 @@ internal class OverlayController : IDisposable
         }
     }
 
-    private static List<ZoneCell> BuildCells(
+    internal static List<ZoneCell> BuildCells(
         IReadOnlyList<OverlayZone> displayZones,
         OverlayTier tier,
         bool targetValid,
@@ -757,9 +757,9 @@ internal class OverlayController : IDisposable
         foreach (var zone in displayZones)
         {
             bool enabled = IsZoneSelectable(zone, targetValid);
+            // 标题保持短格名：SameAsDefault 不再拼进标题（会挤到省略号截断）。
+            // 常规档下方的目标路径示例已经能反映结果是否与默认相同。
             string title = zone.Title;
-            if (zone.SameAsDefault && tier != OverlayTier.Minimal)
-                title = title + " · " + LocalizationManager.T("DragZone_SameAsDefault");
 
             string? detail = null;
             if (tier == OverlayTier.Normal && !zone.IsAction && targetValid)

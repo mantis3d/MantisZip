@@ -10,7 +10,6 @@
   "DragZone_AlwaysWrap": "始终加根",
   "DragZone_OpenDialog": "打开解压窗口…",
   "DragZone_OpenDialogHint": "在窗口里选择位置",
-  "DragZone_SameAsDefault": "与默认相同",
   "DragOverlay_Checking": "正在检查…",
   "DragOverlay_MoreItems": "…另 {0} 项",
   "Tree_ArchiveCommentNode": "注释",

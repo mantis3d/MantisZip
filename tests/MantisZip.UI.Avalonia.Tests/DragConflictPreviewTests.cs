@@ -246,16 +246,18 @@ public class DragConflictPreviewTests
         Assert.Equal(4, zones.Count);
         Assert.Equal(LocalizationManager.T("DragZone_Flat"), zones[1].Title);
         Assert.False(zones[1].PreserveFullPath);
-        Assert.Equal(RootDirectoryMode.SmartWrap, zones[1].RootMode);
+        Assert.Equal(RootDirectoryMode.Original, zones[1].RootMode);
+        Assert.Equal(RootDirectoryMode.Original, zones[0].RootMode);
     }
 
     [Fact]
     public void Build_ZoneWithSameTopLevelsAsDefault_IsMarkedSameAsDefault()
     {
-        // defaultPreserveFullPath=false + currentFolder 为空 ⇒ 保留完整路径格与默认结果相同
+        // defaultPreserveFullPath=false + defaultRootMode=Original + currentFolder 为空
+        // ⇒ 保留完整路径格与默认结果相同
         var zones = DragZoneCatalog.Build(
             defaultPreserveFullPath: false,
-            defaultRootMode: RootDirectoryMode.AlwaysWrap,
+            defaultRootMode: RootDirectoryMode.Original,
             currentFolder: "",
             LooseEntries(), ArchivePath);
 
@@ -264,8 +266,62 @@ public class DragConflictPreviewTests
         Assert.True(preserveZone.SameAsDefault);
 
         var alwaysWrapZone = zones[1];
-        Assert.True(alwaysWrapZone.IsDefault);
+        Assert.False(alwaysWrapZone.IsDefault);
         Assert.False(alwaysWrapZone.SameAsDefault);
+    }
+
+    [Theory]
+    [InlineData(RootDirectoryMode.Original)]
+    [InlineData(RootDirectoryMode.SmartWrap)]
+    [InlineData(RootDirectoryMode.SmartStrip)]
+    [InlineData(RootDirectoryMode.AlwaysWrap)]
+    public void Build_PreserveAndFlatZones_IgnoreDefaultRootMode(RootDirectoryMode defaultRootMode)
+    {
+        var expanded = new List<ArchiveItem>
+        {
+            File("docs/a.txt"),
+            File("docs/inner/b.txt"),
+        };
+
+        var zones = DragZoneCatalog.Build(
+            defaultPreserveFullPath: false,
+            defaultRootMode: defaultRootMode,
+            currentFolder: "docs",
+            expanded,
+            ArchivePath);
+
+        var preserve = zones[0];
+        Assert.True(preserve.PreserveFullPath);
+        Assert.Equal(RootDirectoryMode.Original, preserve.RootMode);
+        Assert.Equal(["docs"], DragConflictPreview.ResolveTopLevels(
+            expanded, "docs", preserve.PreserveFullPath, preserve.RootMode, ArchivePath));
+
+        var flat = zones[1];
+        Assert.False(flat.PreserveFullPath);
+        Assert.Equal(RootDirectoryMode.Original, flat.RootMode);
+        Assert.Equal(["a.txt", "inner"], DragConflictPreview.ResolveTopLevels(
+            expanded, "docs", flat.PreserveFullPath, flat.RootMode, ArchivePath));
+    }
+
+    [Fact]
+    public void BuildCells_SameAsDefaultZone_DoesNotAppendSuffixToTitle()
+    {
+        var expanded = LooseEntries();
+        var zones = DragZoneCatalog.Build(
+            defaultPreserveFullPath: false,
+            defaultRootMode: RootDirectoryMode.Original,
+            currentFolder: "",
+            expanded,
+            ArchivePath);
+        Assert.True(zones[0].SameAsDefault);
+
+        var cells = OverlayController.BuildCells(
+            zones, OverlayTier.Normal, targetValid: true, displayPath: @"D:\out",
+            expanded: expanded, currentFolder: "", archivePath: ArchivePath);
+
+        Assert.Equal(LocalizationManager.T("Settings_Extract_PreserveFullPath"), cells[0].Title);
+        Assert.DoesNotContain("·", cells[0].Title);
+        Assert.NotNull(cells[0].Detail);
     }
 
     [Fact]

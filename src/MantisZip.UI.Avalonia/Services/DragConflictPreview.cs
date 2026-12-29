@@ -763,17 +763,22 @@ public static class DragZoneCatalog
         var defaultTop = DragConflictPreview.ResolveTopLevels(
             expanded, currentFolder, defaultPreserveFullPath, defaultRootMode, archivePath);
 
+        // 「保留完整路径」与「扁平解压」都固定 TopLevelRootMode=Original：
+        // 它们只表达是否裁剪当前浏览目录前缀，不跟随设置里的默认根策略，
+        // 否则同一格的实际落点会随默认根策略变化，格名与结果不符。
         var zones = new List<OverlayZone>
         {
             MakeZone(LocalizationManager.T("Settings_Extract_PreserveFullPath"),
-                preserveFullPath: true, rootMode: defaultRootMode, isDefault: defaultPreserveFullPath,
+                preserveFullPath: true, rootMode: RootDirectoryMode.Original,
+                isDefault: defaultPreserveFullPath && defaultRootMode == RootDirectoryMode.Original,
                 defaultTop, expanded, currentFolder, archivePath),
         };
 
         if (!string.IsNullOrEmpty(currentFolder))
         {
             zones.Add(MakeZone(LocalizationManager.T("DragZone_Flat"),
-                preserveFullPath: false, rootMode: defaultRootMode, isDefault: !defaultPreserveFullPath,
+                preserveFullPath: false, rootMode: RootDirectoryMode.Original,
+                isDefault: !defaultPreserveFullPath && defaultRootMode == RootDirectoryMode.Original,
                 defaultTop, expanded, currentFolder, archivePath));
         }
 
