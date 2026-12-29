@@ -6,6 +6,26 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-29** — Arke 双栏口径确认：只认当前活动窗格（不判鼠标落栏，登记 KI-032）
+
+- **问题与实测**：用户问 Arke 能否像 Directory Opus 一样用子窗口矩形判断双栏。核对 Arke 官方 Integration API v1 文档：`state` 只返回窗口/标签/窗格的 `active` 标记、`beside` 与 `location`，没有窗格屏幕矩形、分隔线位置或光标命中查询；本机 Arke 0.15.2 主窗口 `529244` 枚举子窗口数为 0（GPUI 单 HWND 自绘），无法复用 Opus 的 `dopus.filedisplaycontainer` 子窗口矩形命中。因此 API 只能告诉当前活动窗格，不能告诉鼠标落在哪一栏。
+- **用户决策**：用户选择「只认当前活动窗格」——拖到 Arke 窗口任意位置（含非活动窗格）都以当前活动窗格目录为目标，不猜左右/分隔线，不等待上游 API。已在计划 §Arke 配置说明、契约测试、手工验收、已知限制与修订记录写明；`docs/PLAN.md` 当前排期、v0.5.11 后续任务、B 档表行、进行中表行 4 处同步。
+- **已知问题登记**：`docs/KNOWN_ISSUES.md` 新增 **KI-032**（拖入 Arke 只认当前活动窗格，拖到非活动窗格也解压到活动窗格；阻塞类型「等上游」；复评条件：Arke Integration API v1 新增窗格屏幕矩形或光标命中字段/命令，或用户要求必须支持非活动窗格）。
+- **范围与校验**：仅文档改动，未改版本号/产品代码/RELEASE_NOTES；`-Task check` 通过，文档无 BOM、CRLF、控制字符 0。
+
+**2026-12-29** — Directory Opus 真机只读验证：修正目标目录判定口径（active_tab = 窗格号、光标命中窗格），C 期新增通用子窗口几何/光标命中原语（粗估 26–41h）
+
+- **实机环境**：本机已装 Directory Opus 13.23.3（`D:\Program Files\GPSoftware\Directory Opus\`，非默认盘符）；Lister 顶层窗口类 `dopus.lister`，helper `dopusrt.exe` 与 `dopus.exe` 同目录（后台另有 dopusrt 崩溃处理进程），路径须从命中进程目录解析。`dopusrt.exe /info <唯一临时XML>,paths` 实测退出 0、输出 UTF-8 XML 且 `result="1"`；10 次耗时 57–583ms（多数 57–125ms，1 次 583ms），确认必须 TTL 缓存、松手强制重查、禁止按 10Hz 启动。
+- **XML 语义修正**：`lister` 是 Lister HWND 的十六进制值（实测 `0x61d2a` = 400682，按数值比较）；`active_tab` 只出现在当前可见/活动标签上，值 1=左/上窗格、2=右/下窗格（不是布尔）；`tab_state` 1=源窗格、2=目标窗格，与“是否活动/可见”无关（`Set SOURCE=right` 后左右值互换）；`active_lister` 只标记最近活动 Lister（非活动 Lister 仍列出，不用于筛选）；`display_path` 可能本地化（实测 `C:\用户\Admin\...`），必须取 `path` 元素文本；XML 转义 `&`→`&amp;`，中文/空格正常。原计划按 `tab_state="1"` 筛选只会取源窗格，拖到右侧窗格会取错目录，已改为按目标 Lister + 目标窗格 `active_tab` 选路径。
+- **目标窗格判定**：`/info` 不提供光标位置；实测每个 Lister 的每个文件窗格有直接子窗口 `dopus.filedisplaycontainer`（屏幕矩形互不重叠，内嵌 `dopus.filedisplay` / `dopus.tabctrl`），文件夹树是独立的 `dopus folder tree`。用保存的光标屏幕坐标做容器矩形命中：双栏左容器=1、右容器=2；单栏取该 Lister 唯一活动标签（单栏本次未实测）。不用 `WindowFromPoint`（会被覆盖层/其他窗口遮挡，实测返回了别的窗口）。计划在 C 期新增通用原语「窗口几何/光标命中」（子窗口类名/屏幕矩形/可见性 + 点命中），`match` 用 `dopus.lister` / `dopus.exe`，不写 Opus 专用 C#。
+- **验证边界**：已实测多标签（隐藏标签无 `active_tab`/`tab_state`）、多 Lister 与非活动 Lister、`coll://` 虚拟目录（返回 `coll://...` 文本但 `Directory.Exists=false` → Warning）、XML 转义；两端当前均非提权（elevation 0），提权不一致未测。非文件窗格区域（工具栏/状态栏/文件夹树/分隔处）建议按“不命中文件窗格 → Warning”，**仍待用户确认**，计划中已标注待确认。测试用的临时标签、第二 Lister、集合与临时目录已清理，Opus 恢复原状。
+- **工时与同步**：C 期粗估 6–11h → 8–14h（新增通用子窗口几何/命中原语），合计 24–38h → 26–41h；同步 `.omo/plans/未开始/external-file-manager-target-adapters.md`（用户决策/原语集/Opus 段/测试验收/分期工时/修订记录）与 `docs/PLAN.md`（当前排期、v0.5.11 后续任务说明、B 档表行、进行中表行）；仅文档改动，未改版本号/产品代码/RELEASE_NOTES；`-Task check` 通过，文档无 BOM、CRLF、控制字符 0。
+
+**2026-12-29** — 第三方文件管理器路径识别拆为独立计划，收敛为内嵌三份配置（不做用户适配器，粗估 24–38h）
+
+- **用户决策（2026-12-29）**：用户同意按讨论建议修订（「按照你的建议，把文档修一下」）：①只做三份**内嵌只读**配置，**不做用户适配器**——去掉 SHA-256 授权记录、能力组与强制检查、设置窗「适配器」区及对应测试（保留配置引擎结构，授权层等有真实需求再加）；②Arke 先走官方 `arke.exe --api -` 子进程（`exec` 原语加 stdin，只在目标变化/TTL/松手时查），`copyDataRequest` 原语暂缓，等确认 90ms 不可接受再加；③分三期交付：A 引擎 + Arke → B Total Commander → C Directory Opus，B/C 先真机验证再承诺；④执行只用启动时校验好的内存快照；⑤适配器查询在独立后台线程单飞执行，不阻塞约 10Hz 覆盖层追踪线程，代次丢弃过期结果；⑥附配置 schema 文档与示例；⑦计划从 `drag-drop-direct-extract.md` 拆到 `.omo/plans/未开始/external-file-manager-target-adapters.md`（规则 1），原处留指针。
+- **工时**：粗估从 32–48h 调整为 **24–38h**（A 14–20h / B 4–7h / C 6–11h）。
+- **同步与边界**：更新 `.omo/plans/进行中/drag-drop-direct-extract.md`（删除后续任务长节，留独立计划指针）、`docs/PLAN.md`（当前排期、v0.5.11 后续任务说明、进行中表行、B 档新增一行）；仅文档改动，未改版本号/产品代码/RELEASE_NOTES；`-Task check` 通过，文档无 BOM、CRLF、控制字符 0。
 **2026-12-29** — 适配器安全模型收紧：内置只读内嵌 + 用户适配器默认禁用并逐个授权（粗估 32–48h）
 
 - **用户决策（2026-12-29）**：用户指出“用户恶意修改配置”的安全风险，并在确认收紧方案后要求修改计划（「改吧」）。原方案允许用户目录同 `id` 覆盖内置且启动自动扫描，配置又能发窗口消息或执行外部程序，等于自动加载未审查插件；改为内置只读、用户适配器默认禁用、显式授权、最小权限。同用户权限的恶意进程（可任意执行）不在应用防御范围；主要防未授权配置静默执行、覆盖内置适配器或把拖给内置程序的内容重定向到别处。
