@@ -48,6 +48,7 @@ public class OverlayZoneTests
         // 高 420：420×8% = 33 ⇒ 取 64
         var thin = OverlayLayout.Compute(1000, 420, 2, false);
         Assert.True(thin.HorizontalStrip);
+        Assert.Equal(OverlayStripEdge.Bottom, thin.StripEdge);
         Assert.Equal(64, thin.StripThickness);
         Assert.Equal(420 - 64, thin.ZoneRects[0].Y);
         Assert.Equal(64, thin.ZoneRects[0].Height);
@@ -64,6 +65,7 @@ public class OverlayZoneTests
         // 宽 800：800×12% = 96 ⇒ 取 150
         var thin = OverlayLayout.Compute(800, 900, 2, false);
         Assert.False(thin.HorizontalStrip);
+        Assert.Equal(OverlayStripEdge.Right, thin.StripEdge);
         Assert.Equal(150, thin.StripThickness);
         Assert.Equal(800 - 150, thin.ZoneRects[0].X);
         Assert.Equal(150, thin.ZoneRects[0].Width);
@@ -140,6 +142,105 @@ public class OverlayZoneTests
         Assert.Equal(new ZoneRect(650, 0, 150, 450), layout.ZoneRects[0]);
         Assert.Equal(new ZoneRect(650, 450, 150, 450), layout.ZoneRects[1]);
         Assert.Null(layout.SeparatorRect);
+    }
+
+    // ── 条带贴边：较长边对 → 距目标窗口中心更远 → 距鼠标进入点更远 → 上/右 ──
+
+    [Fact]
+    public void ChooseStripEdge_Horizontal_PrefersFartherFromTargetCenter()
+    {
+        var target = new OverlayRect(0, 0, 1000, 1000);
+
+        // 面板在目标窗口上半部：上边距中心 500、下边距中心 200 → 贴上边
+        Assert.Equal(
+            OverlayStripEdge.Top,
+            OverlayLayout.ChooseStripEdge(new OverlayRect(0, 0, 550, 300), target, entryX: 275, entryY: 10));
+
+        // 面板在目标窗口下半部：下边距中心 400、上边距中心 100 → 贴下边
+        Assert.Equal(
+            OverlayStripEdge.Bottom,
+            OverlayLayout.ChooseStripEdge(new OverlayRect(0, 600, 550, 300), target, entryX: 275, entryY: 10));
+    }
+
+    [Fact]
+    public void ChooseStripEdge_Vertical_PrefersFartherFromTargetCenter()
+    {
+        var target = new OverlayRect(0, 0, 1000, 1000);
+
+        // 300x700 宽高比 0.43 < 1.75，走左/右竖条带
+        Assert.Equal(
+            OverlayStripEdge.Left,
+            OverlayLayout.ChooseStripEdge(new OverlayRect(0, 0, 300, 700), target, entryX: 10, entryY: 350));
+        Assert.Equal(
+            OverlayStripEdge.Right,
+            OverlayLayout.ChooseStripEdge(new OverlayRect(600, 0, 300, 700), target, entryX: 10, entryY: 350));
+    }
+
+    [Fact]
+    public void ChooseStripEdge_HorizontalTie_UsesMouseEntryThenTop()
+    {
+        var target = new OverlayRect(0, 0, 1750, 1000);
+        var full = new OverlayRect(0, 0, 1750, 1000);
+
+        // 上/下到窗口中心等距；进入点在顶部 → 下边离进入点更远 → 贴下边
+        Assert.Equal(OverlayStripEdge.Bottom, OverlayLayout.ChooseStripEdge(full, target, 875, 50));
+        // 进入点在底部 → 上边离进入点更远 → 贴上边
+        Assert.Equal(OverlayStripEdge.Top, OverlayLayout.ChooseStripEdge(full, target, 875, 950));
+        // 进入点也在中线 → 仍平手 → 贴上边
+        Assert.Equal(OverlayStripEdge.Top, OverlayLayout.ChooseStripEdge(full, target, 875, 500));
+    }
+
+    [Fact]
+    public void ChooseStripEdge_VerticalTie_UsesMouseEntryThenRight()
+    {
+        var target = new OverlayRect(0, 0, 1000, 1000);
+        var centered = new OverlayRect(350, 0, 300, 1000);
+
+        // 左/右到窗口中心等距；进入点在左侧 → 右边离进入点更远 → 贴右边
+        Assert.Equal(OverlayStripEdge.Right, OverlayLayout.ChooseStripEdge(centered, target, 50, 500));
+        // 进入点在右侧 → 左边离进入点更远 → 贴左边
+        Assert.Equal(OverlayStripEdge.Left, OverlayLayout.ChooseStripEdge(centered, target, 950, 500));
+        // 进入点也在中线 → 仍平手 → 贴右边
+        Assert.Equal(OverlayStripEdge.Right, OverlayLayout.ChooseStripEdge(centered, target, 500, 500));
+    }
+
+    [Fact]
+    public void Compute_TopEdge_PlacesStripAtTopAndSeparatorAligned()
+    {
+        var layout = OverlayLayout.Compute(
+            1000, 420, zoneCount: 3, hasAction: true, stripEdge: OverlayStripEdge.Top);
+
+        Assert.True(layout.HorizontalStrip);
+        Assert.Equal(OverlayStripEdge.Top, layout.StripEdge);
+        Assert.Equal(new ZoneRect(0, 0, 266, 64), layout.ZoneRects[0]);
+        Assert.Equal(new ZoneRect(266, 0, 400, 64), layout.ZoneRects[1]);
+        Assert.Equal(new ZoneRect(666, 0, 2, 64), layout.SeparatorRect);
+        Assert.Equal(new ZoneRect(668, 0, 332, 64), layout.ZoneRects[2]);
+    }
+
+    [Fact]
+    public void Compute_LeftEdge_PlacesStripAtLeftAndSeparatorAligned()
+    {
+        var layout = OverlayLayout.Compute(
+            800, 900, zoneCount: 4, hasAction: true, stripEdge: OverlayStripEdge.Left);
+
+        Assert.False(layout.HorizontalStrip);
+        Assert.Equal(OverlayStripEdge.Left, layout.StripEdge);
+        Assert.Equal(new ZoneRect(0, 0, 150, 239), layout.ZoneRects[0]);
+        Assert.Equal(new ZoneRect(0, 239, 150, 180), layout.ZoneRects[1]);
+        Assert.Equal(new ZoneRect(0, 419, 150, 180), layout.ZoneRects[2]);
+        Assert.Equal(new ZoneRect(0, 599, 150, 2), layout.SeparatorRect);
+        Assert.Equal(new ZoneRect(0, 601, 150, 299), layout.ZoneRects[3]);
+    }
+
+    [Fact]
+    public void Compute_MismatchedEdge_FallsBackToDefaultEdge()
+    {
+        var horizontal = OverlayLayout.Compute(1000, 420, 2, false, OverlayStripEdge.Left);
+        Assert.Equal(OverlayStripEdge.Bottom, horizontal.StripEdge);
+
+        var vertical = OverlayLayout.Compute(800, 900, 2, false, OverlayStripEdge.Top);
+        Assert.Equal(OverlayStripEdge.Right, vertical.StripEdge);
     }
 
     // ── 边界 / 退化输入 ──

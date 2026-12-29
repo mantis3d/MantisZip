@@ -1,7 +1,7 @@
 # 拖拽直接解压 — 放弃 CF_HDROP，Drop 后检测目标窗口路径直接提取
 
-> **状态**: 🟡 进行中 —— 拖拽编排主体已完成（Task 1–6，2026-07-23）；视觉反馈层（Task 7：7.1–7.7）已于 2026-12-16 落地并通过构建与自动化测试；**7.8「稳定定位 + 遮挡避让（方案 D）」2026-12-21 落地**；**仅剩手工验收（Task 8）未做**。
-> **阶段**: [■■■■■■■■■□] (9/10) — Task 7 的 7.1–7.8 全部落地（`DragConflictPreview.cs`、`OverlayController.cs` 逐行渲染/多投放区/三档降级、`DragDropChoice` 透传、`ExtractFlow` 的 `rootMode` 形参、i18n 8 个新 key、`DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs`；7.8 `OverlayOcclusion` + `OverlayOcclusionTests.cs`）。
+> **状态**: 🟡 进行中 —— 拖拽编排主体已完成（Task 1–6，2026-07-23）；视觉反馈层（Task 7：7.1–7.7）已于 2026-12-16 落地并通过构建与自动化测试；**7.8「稳定定位 + 遮挡避让（方案 D）」2026-12-21 落地**；**7.9「条带四边贴边选择」2026-12-29 落地**；**仅剩手工验收（Task 8）未做**。
+> **阶段**: [■■■■■■■■■□] (9/10) — Task 7 的 7.1–7.9 全部落地（`DragConflictPreview.cs`、`OverlayController.cs` 逐行渲染/多投放区/三档降级、`DragDropChoice` 透传、`ExtractFlow` 的 `rootMode` 形参、i18n 8 个新 key、`DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs`；7.8 `OverlayOcclusion` + `OverlayOcclusionTests.cs`；7.9 条带贴边 `ChooseStripEdge` + 进入点记录 + `OverlayZoneTests` 新增 7 例）。
 > **分支**: `alpha` / `beta`（代码改动按规则 19 落地；`plans` 只写文档）
 > **2026-11-27 重写**: 视觉反馈层的设计**整体换成「主从式多投放区」** —— 覆盖层 = 一个主区域（目标目录 + 预览树）+ 一条参数条带，鼠标移到某个格子，主区域立即按该格参数重算。**2026-08-06 的「独立 Win32 预览弹窗」方案已废弃**（用户 2026-10-30 与 2026-11-27 两次确认不做弹窗），2026-10-30 的「落点冲突预览」与「双投放区」两节也已废弃。现设计见文末「落点冲突预览与多投放区 —— 主从式覆盖层」，废弃内容见「已废弃设计（存档）」。
 > **硬约束**: 拖拽期间 UI 线程被 OLE `DoDragDrop` 同步阻塞（`Services/CustomOleDragDrop.cs:387` 调 `NativeMethods.DoDragDrop`），树与冲突标记必须在拖拽启动前算好，拖拽中只能做 GDI 绘制与内存查表。
@@ -93,7 +93,7 @@ MainWindow.axaml.cs（UI 线程）
     │    └─ Win32 独立线程 (OverlayController)
     │       ├─ 实时跟踪鼠标位置
     │       ├─ 覆盖层：高亮目标窗口 (绿/红/灰)
-    │       └─ 覆盖层主区域：目标目录 + 预览树；底部/右侧参数条带
+    │       └─ 覆盖层主区域：目标目录 + 预览树；上/下/左/右四边参数条带（按较远边规则选边）
     └─ 用户松手 → DoDragDropAsync 返回
     └──────────────────────────────────────────────┐
                                                     ▼
@@ -1027,6 +1027,7 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 | 7.6 | i18n 新 key 三语（实际 8 个：含极小档「默认」格 `DragZone_Default`） | 三份 `Localization/strings.*.json` | ✅ |
 | 7.7 | 逻辑测试 + 结构绊线 | 🆕 `tests/MantisZip.UI.Avalonia.Tests/DragConflictPreviewTests.cs` / `OverlayZoneTests.cs` / `DragDropOverlayWiringTests.cs` | ✅ |
 | 7.8 | 稳定定位 + 遮挡避让（方案 D） | 🔧 `Services/DragConflictPreview.cs` / `Services/OverlayController.cs` / `Services/NativeMethods.cs` + 🆕 `tests/MantisZip.UI.Avalonia.Tests/OverlayOcclusionTests.cs` | ✅ |
+| 7.9 | 条带四边贴边选择（较远边优先 + 鼠标进入点平手） | 🔧 `Services/DragConflictPreview.cs` / `Services/OverlayController.cs` + `tests/MantisZip.UI.Avalonia.Tests/OverlayZoneTests.cs` | ✅ |
 
 > **实现差异（2026-12-16）**：① 7.6 实际 8 个新 key（计划列 7 个，缺极小档「默认」格的 `DragZone_Default`，已补）；② AlwaysWrap 单顶层撞上时的「`(N)` 计数」未做文本计数——按实际实现，第二层子项逐行缩进显示并带 `⚠` 标记（`OverlayController.AppendTreeLines` + `ResolveSecondLevelInfos`），测试按此口径断言。
 
@@ -1067,6 +1068,8 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 
 - [ ] **8.2 三档布局**（改目标窗口尺寸后重新拖）
 
+> 下列横长/竖长示例按「条带贴在底/右边」描述默认与常见形态；2026-12-29 起条带可贴上/下/左/右任一边，实际贴边由 8.5 规则决定（同尺寸下取决于投放区相对目标窗口中心的位置与鼠标首次进入点）。
+
 | 目标窗口尺寸 | 预期布局 |
 |---|---|
 | 1600×900（常规档） | 竖长条：条带在右侧，主区域树最多 8 行 + 示例路径全显示 |
@@ -1098,13 +1101,21 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 | 目标检测失败（拖到 Chrome） | 「打开解压窗口…」是**唯一**可选格；松手必弹解压设置窗（不静默丢弃） |
 | 拖拽中目标窗口被关闭 | 覆盖层不再高亮，降级为「检测失败」路径 |
 
-- [ ] **8.5 长宽比换边与回退**
+- [ ] **8.5 条带贴边规则与回退**
 
 | 操作 | 预期 |
 |---|---|
-| 目标窗口 `w/h ≥ 1.75` | 条带在**底部**，厚度 `max(64, h × 8%)` |
-| 目标窗口 `w/h < 1.75` | 条带在**右侧**，厚度 `max(150, w × 12%)` |
-| 拖拽中窗口从宽变窄跨过 1.75 | 条带换边一次，无残影（整块重绘） |
+| 投放区 `w/h ≥ 1.75` | 横向条带（上/下） |
+| 投放区 `w/h < 1.75` | 纵向条带（左/右） |
+| 横向条带：投放区上边离目标窗口中心更远 | 条带在**上边**，厚度 `max(64, h × 8%)` |
+| 横向条带：投放区下边离目标窗口中心更远 | 条带在**下边**，厚度 `max(64, h × 8%)` |
+| 纵向条带：投放区左边离目标窗口中心更远 | 条带在**左边**，厚度 `max(150, w × 12%)` |
+| 纵向条带：投放区右边离目标窗口中心更远 | 条带在**右边**，厚度 `max(150, w × 12%)` |
+| 投放区两边到目标窗口中心等距 | 取离「本次拖拽首次进入该目标窗口时的光标点」更远的一边 |
+| 进入点也在中线（仍平手） | 横向上边、纵向右边 |
+| 拖拽中投放区被遮挡导致换边 | 条带按新投放区重算并在新边绘制，无残影 |
+| 拖拽中窗口从宽变窄跨过 1.75 | 条带方向切换，无残影（整块重绘） |
+| 拖拽中光标移出目标窗口再进入 | 进入点重新记录，条带按新进入点判平手 |
 | 可用格 > 5（将来参数变多） | 只显示前 5 个，其余不渲染 |
 
 - [ ] **8.6 稳定定位 + 遮挡避让（方案 D，7.8 新增）**
@@ -1118,6 +1129,8 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 | 投放区只剩很小一块（< 160×80 / < 320×240） | 按空矩形实际尺寸降档；Bare 档只画投放区单行提示（≥170×20 全提示 / ≥72×18 短提示） |
 | 目标窗口极小或被完全遮挡 | 不提崩溃、不画错位；全遮挡时降级 Bare |
 | 拖拽中目标窗口移动/缩放 | 锁定矩形不在候选内则重选，覆盖层跟随 |
+| 投放区落在窗口上半/左半且尺寸跨阈值 | 条带按较远边规则选到上/左边，主区域文本从该边扣除，不压住条带 |
+| 同一目标窗口锁定投放区后 | 条带边随投放区与首次进入点保持稳定，不随光标在投放区内移动而跳边 |
 
 ## 风险
 
@@ -1218,7 +1231,7 @@ private void CleanupDragDropTemp()  // ⛔ 不再需要
 - [x] `dotnet test tests/MantisZip.Tests/MantisZip.Tests.csproj` 通过
 - [ ] 参数条带三格（保留完整路径 / 扁平解压 / 始终加根）+ 分隔线 + 「打开解压窗口…」格都可用
 - [ ] 悬停格子时主区域立即按该格参数重算（切格 0 次文件 IO，内存查表）
-- [ ] 长宽比 ≥ 1.75 条带在底部、否则在右侧；三档降级（常规 / 紧凑 / 极小）按尺寸生效
+- [ ] 投放区宽高比 ≥ 1.75 条带横向（上/下）、否则纵向（左/右）；具体边按「离目标窗口中心更远 → 离鼠标首次进入点更远 → 横向上边 / 纵向右边」；三档降级（常规 / 紧凑 / 极小）按尺寸生效
 - [ ] 目标检测失败时「打开解压窗口…」是唯一可选格，松手必弹设置窗（不静默丢弃）
 - [ ] `dotnet test tests/MantisZip.UI.Avalonia.Tests/MantisZip.UI.Avalonia.Tests.csproj` 通过（含 `DragConflictPreviewTests`）
 
@@ -1398,14 +1411,18 @@ struct FILEDESCRIPTORW
 `preserveFullPath` 与 `RootMode` 是**不同的参数**，第一版把它们**并列成三个独立的格**（等价于「选了哪个格就只用那个参数」），不叠加成 2×3 网格——叠加会产生 6 个格子且语义交叉。
 仍然需要去重：若 `currentFolder` 为空（从压缩包根目录拖出），`preserveFullPath` 不影响任何路径 ⇒ 去掉「扁平解压」格。若某些格算出的顶层项集合与「默认」完全相同 ⇒ 该格灰显并标注「与默认相同」（不隐藏，避免格子宽度跳变）。
 
-### 长宽比自动切换
+### 条带方向与贴边（长宽比阈值 + 较远边规则）
 
-不新增设置项，纯几何判断（`OverlayController` 已有目标窗口的 `w` / `h`）：
+不新增设置项，纯几何判断（`OverlayController` 已有目标窗口与投放区矩形）：
 
-| 条件 | 条带位置 | 条带厚度 |
+- **方向**仍按投放区宽高比 `w / h ≥ 1.75` → 横向（上/下）条带，否则纵向（左/右）条带；
+- **贴哪一边**（2026-12-29 起）：① 比较投放区两条候选边到目标窗口中心的距离，取更远者（横向比上/下，纵向比左/右）；② 平手时比较到「本次拖拽首次进入该目标窗口时的光标点」的距离，取更远者；③ 仍平手时横向上边、纵向右边；
+- 原「固定底部/右侧」仅作为平手时默认边保留。
+
+| 条件 | 条带方向 | 条带厚度 |
 |---|---|---|
-| `w / h ≥ 1.75` | **底部**横条 | `max(64, h × 8%)` |
-| `w / h < 1.75` | **右侧**竖条 | `max(150, w × 12%)` |
+| 投放区 `w / h ≥ 1.75` | 横条（上边或下边） | `max(64, h × 8%)` |
+| 投放区 `w / h < 1.75` | 竖条（左边或右边） | `max(150, w × 12%)` |
 
 - 格子数 2 时平分；3 时第 1 格占 40%（标题最长），其余平分；含「打开解压窗口」格时该格固定占 1/3 宽度并被分隔线隔开。
 - 超过 5 格不滚动（覆盖层不是真控件），改为只显示前 5 格。
@@ -1496,7 +1513,7 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
    - `tests/MantisZip.Tests/` 或 `MantisZip.UI.Avalonia.Tests/DragConflictPreviewTests.cs`：一层判定（顶层全不存在 ⇒ 无冲突、顶层存在 ⇒ 冲突）、`currentFolder` 非空时的顶层名、`StripRoot` / `AddRoot` 影响、`AlwaysWrap` 只有一个顶层项、按结果去重、`(N)` 计数
    - `OverlayZoneTests`：长宽比阈值命中、三档阈值、格子矩形计算（左右上下各 2 例）
    - 结构级绊线（照仓库既有做法）：`ExtractFlow.RunSelectedItemsExtractionAsync` 必须有 `rootMode` 形参；`DragDropService` 里「打开解压窗口」分支必须调用 `ExtractSettingsWindow.ShowWithPresetSelectionAsync`（钉死「不新增执行路径」）
-8. **手工验收**（Task 8 重写）：三档尺寸各验一遍、四个格子的悬停效果、极小档两格、「打开解压窗口」格、目标检测失败时该格为唯一选项、长宽比跨阈值时条带换边。
+8. **手工验收**（Task 8 重写）：三档尺寸各验一遍、四个格子的悬停效果、极小档两格、「打开解压窗口」格、目标检测失败时该格为唯一选项、长宽比跨阈值时条带换方向、投放区落窗口上/下/左/右时条带贴到较远边且平手按进入点判定。
 
 ### 工时重估（2026-11-27）
 
@@ -1539,6 +1556,12 @@ WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 - **代码**：`Services/DragConflictPreview.cs` 新增 `OverlayRect` / `OverlayOccluder` / `OverlayBlock` / `OverlayPlacementResult` / `OverlayOcclusion`（`Compute` / `Intersect` / `MaximalEmptyRects` / `ChooseStable`）；`Services/OverlayController.cs` 在 `UpdatePosition` 里算 placement 并把 `OverlayPlacementResult` 传进 `RenderFrame`，新增 `CollectOccluders`、`GetWindowLabel`、`BlendRoundedRect`、`BlendRoundedRectBorder`；`Services/NativeMethods.cs` 新增 `GetWindow` / `IsWindowVisible` / `IsIconic` / `DwmGetWindowAttributeInt`（`GW_HWNDPREV` / `DWMWA_CLOAKED`）。
 - **i18n**：三语各 3 个新 key：`DragOverlay_OccludedBy`（被 {0} 遮挡 / Occluded by {0}）、`DragOverlay_BareHintFull` / `DragOverlay_BareHintShort`（极小档单行提示）。
 - **测试**：🆕 `tests/MantisZip.UI.Avalonia.Tests/OverlayOcclusionTests.cs` 20 例（无遮挡/目标外/相切、左右上下遮挡裁剪、档位优先于面积、面积/y/x 稳定排序、锁定沿用与失效重选、最大空矩形不变量与全遮挡、Bare 阈值/布局降级）。
+
+### 条带四边贴边选择（7.9，2026-12-29 落地）
+
+- **规则**：条带方向仍由投放区 `w/h ≥ 1.75` 决定横向（上/下）或纵向（左/右）；具体边按 `OverlayLayout.ChooseStripEdge` 四级判定：① 投放区候选两边到目标窗口中心更远者；② 平手时到本次拖拽首次进入该目标窗口时的鼠标位置更远者；③ 仍平手时横向上边、纵向右边。
+- **实现**：`DragConflictPreview.cs` 新增 `OverlayStripEdge { Top, Right, Bottom, Left }`，`OverlayLayoutResult.StripEdge` 与 `Compute(..., OverlayStripEdge? stripEdge)` 重载（默认仍下/右，方向不符回退默认）；`OverlayController` 记录 `_entryTarget` / `_entryX` / `_entryY`（`SetContent` 重置，目标切换或移出再进时更新，停留期间不随光标移动），`RenderFrame` 主文本区按 `layout.StripEdge` 扣除上/下/左/右条带。
+- **测试**：`OverlayZoneTests` 新增 7 例（横/纵较远边、横/纵平手按进入点与默认边、上/左边布局与分隔线对齐、方向不符回退默认）；构建通过，ui-tests 全量通过。
 
 ---
 

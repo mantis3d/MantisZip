@@ -6,6 +6,12 @@
 
 ## MantisZip.UI.Avalonia（主力版）
 
+**2026-12-29** — 拖拽覆盖层参数条带改为四边贴边（较远边优先 + 鼠标首次进入点判平手）
+
+- **规则**：用户确认保留既有的 1.75 宽高比阈值决定横向（上/下）或纵向（左/右）条带，不按严格长短边取代；具体贴边先比投放区两条候选边到目标窗口中心的距离取更远者，平手时比到「本次拖拽首次进入该目标窗口时的鼠标位置」取更远者，仍平手横向上边、纵向右边；鼠标进入点在停留期间固定，窗口切换或移出再进入时更新。
+- **实现**：`Services/DragConflictPreview.cs` 新增 `OverlayStripEdge { Top, Right, Bottom, Left }`，`OverlayLayoutResult.StripEdge` 与 `Compute(..., OverlayStripEdge? stripEdge)` 重载（默认仍下/右，方向不符回退默认），`ChooseStripEdge` 承载四级规则；`Services/OverlayController.cs` 记录 `_entryTarget` / `_entryX` / `_entryY`（目标切换、离开、`SetContent` 重置），`RenderFrame` 主文本区按 `layout.StripEdge` 扣除上/下/左/右条带。
+- **测试与校验**：`OverlayZoneTests` 新增 7 例（横/纵较远边、横/纵平手按进入点与默认边、上/左边布局与分隔线对齐、方向不符回退默认）；`-Task build -Target avalonia` 通过（0 警告），ui-tests 全量通过；同步计划文档（7.9、8.2/8.5/8.6）、`docs/PLAN.md`、`docs/ARCHITECTURE.md`；未改版本号与 `RELEASE_NOTES.md`。
+
 **2026-12-29** — Arke 双栏口径确认：只认当前活动窗格（不判鼠标落栏，登记 KI-032）
 
 - **问题与实测**：用户问 Arke 能否像 Directory Opus 一样用子窗口矩形判断双栏。核对 Arke 官方 Integration API v1 文档：`state` 只返回窗口/标签/窗格的 `active` 标记、`beside` 与 `location`，没有窗格屏幕矩形、分隔线位置或光标命中查询；本机 Arke 0.15.2 主窗口 `529244` 枚举子窗口数为 0（GPUI 单 HWND 自绘），无法复用 Opus 的 `dopus.filedisplaycontainer` 子窗口矩形命中。因此 API 只能告诉当前活动窗格，不能告诉鼠标落在哪一栏。

@@ -24,7 +24,17 @@ public sealed record OverlayLayoutResult(
     bool HorizontalStrip,
     int StripThickness,
     IReadOnlyList<ZoneRect> ZoneRects,
-    ZoneRect? SeparatorRect);
+    ZoneRect? SeparatorRect,
+    OverlayStripEdge StripEdge);
+
+/// <summary>投放格条带贴着投放面板的哪条边。</summary>
+public enum OverlayStripEdge
+{
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
 
 /// <summary>覆盖层一行文字（逐行渲染用）。</summary>
 public sealed record OverlayLine(string Text, uint Color, bool IsWarning = false, int IndentLevel = 0);
@@ -579,12 +589,31 @@ public static class OverlayLayout
     /// <paramref name="hasAction"/> 表示最后一个格子是「打开解压窗口」（固定占 1/3 并带分隔线）。
     /// </summary>
     public static OverlayLayoutResult Compute(int width, int height, int zoneCount, bool hasAction)
+        => Compute(width, height, zoneCount, hasAction, stripEdge: null);
+
+    /// <summary>
+    /// 计算条带与格子矩形。条带默认贴下边（横向）或右边（纵向）；
+    /// 传入 <paramref name="stripEdge"/> 时按指定边放置（方向必须与当前横向/纵向一致，否则回退默认边）。
+    /// </summary>
+    public static OverlayLayoutResult Compute(
+        int width,
+        int height,
+        int zoneCount,
+        bool hasAction,
+        OverlayStripEdge? stripEdge)
     {
         var tier = GetTier(width, height);
         if (tier == OverlayTier.Bare || width <= 0 || height <= 0 || zoneCount <= 0)
-            return new OverlayLayoutResult(tier, true, 0, Array.Empty<ZoneRect>(), null);
+            return new OverlayLayoutResult(tier, true, 0, Array.Empty<ZoneRect>(), null, OverlayStripEdge.Bottom);
 
         bool horizontal = height > 0 && (double)width / height >= HorizontalRatioThreshold;
+        var edge = stripEdge ?? (horizontal ? OverlayStripEdge.Bottom : OverlayStripEdge.Right);
+        if (horizontal
+            ? edge is not (OverlayStripEdge.Top or OverlayStripEdge.Bottom)
+            : edge is not (OverlayStripEdge.Left or OverlayStripEdge.Right))
+        {
+            edge = horizontal ? OverlayStripEdge.Bottom : OverlayStripEdge.Right;
+        }
         int stripThickness = horizontal
             ? Math.Max(64, (int)(height * 0.08))
             : Math.Max(150, (int)(width * 0.12));
@@ -634,12 +663,15 @@ public static class OverlayLayout
         var rects = new List<ZoneRect>(zoneCount);
         ZoneRect? separatorRect = null;
         int offset = horizontal ? 0 : 0;
+        int stripStart = horizontal
+            ? (edge == OverlayStripEdge.Top ? 0 : height - stripThickness)
+            : (edge == OverlayStripEdge.Left ? 0 : width - stripThickness);
         for (int i = 0; i < zoneCount; i++)
         {
             if (horizontal)
             {
                 int x = offset;
-                int y = height - stripThickness;
+                int y = stripStart;
                 rects.Add(new ZoneRect(x, y, lengths[i], stripThickness));
                 offset += lengths[i];
                 if (action && i == paramCount - 1)
@@ -650,7 +682,7 @@ public static class OverlayLayout
             }
             else
             {
-                int x = width - stripThickness;
+                int x = stripStart;
                 int y = offset;
                 rects.Add(new ZoneRect(x, y, stripThickness, lengths[i]));
                 offset += lengths[i];
@@ -662,7 +694,51 @@ public static class OverlayLayout
             }
         }
 
-        return new OverlayLayoutResult(tier, horizontal, stripThickness, rects, separatorRect);
+        return new OverlayLayoutResult(tier, horizontal, stripThickness, rects, separatorRect, edge);
+    }
+
+    /// <summary>
+    /// 按「较长的一对边 → 到目标窗口中心更远 → 到鼠标进入位置更远 → 上/右」选条带贴边。
+    /// 先按既有 1.75 阈值决定横向（上/下）还是纵向（左/右），不改变方向判定。
+    /// </summary>
+    public static OverlayStripEdge ChooseStripEdge(
+        OverlayRect placement,
+        OverlayRect targetWindow,
+        int entryX,
+        int entryY)
+    {
+        bool horizontal = placement.Height > 0
+            && (double)placement.Width / placement.Height >= HorizontalRatioThreshold;
+        double centerX = targetWindow.X + targetWindow.Width / 2.0;
+        double centerY = targetWindow.Y + targetWindow.Height / 2.0;
+        if (horizontal)
+        {
+            double topCenterDistance = Math.Abs(placement.Y - centerY);
+            double bottomCenterDistance = Math.Abs(placement.Bottom - centerY);
+            if (topCenterDistance != bottomCenterDistance)
+                return topCenterDistance > bottomCenterDistance ? OverlayStripEdge.Top : OverlayStripEdge.Bottom;
+
+            double topEntryDistance = Math.Abs(placement.Y - entryY);
+            double bottomEntryDistance = Math.Abs(placement.Bottom - entryY);
+            if (topEntryDistance != bottomEntryDistance)
+                return topEntryDistance > bottomEntryDistance ? OverlayStripEdge.Top : OverlayStripEdge.Bottom;
+
+            return OverlayStripEdge.Top;
+        }
+        else
+        {
+            double leftCenterDistance = Math.Abs(placement.X - centerX);
+            double rightCenterDistance = Math.Abs(placement.Right - centerX);
+            if (leftCenterDistance != rightCenterDistance)
+                return leftCenterDistance > rightCenterDistance ? OverlayStripEdge.Left : OverlayStripEdge.Right;
+
+            double leftEntryDistance = Math.Abs(placement.X - entryX);
+            double rightEntryDistance = Math.Abs(placement.Right - entryX);
+            if (leftEntryDistance != rightEntryDistance)
+                return leftEntryDistance > rightEntryDistance ? OverlayStripEdge.Left : OverlayStripEdge.Right;
+
+            return OverlayStripEdge.Right;
+        }
     }
 }
 

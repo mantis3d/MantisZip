@@ -130,6 +130,10 @@ internal class OverlayController : IDisposable
 
     // 稳定定位：每个目标窗口上次选定的投放区矩形（仍是候选就沿用）
     private readonly Dictionary<nint, OverlayRect> _lockByWindow = new();
+    // 条带贴边平手判据：本次拖拽首次命中当前目标窗口时的光标位置（目标切换/移出再进入时更新）
+    private nint _entryTarget;
+    private int _entryX;
+    private int _entryY;
 
     private sealed record TargetSnapshot(
         string Dir,
@@ -197,6 +201,9 @@ internal class OverlayController : IDisposable
             _hoveredChoice = null;
             _hoveredZoneIndex = -1;
             _lockByWindow.Clear();
+            _entryTarget = nint.Zero;
+            _entryX = 0;
+            _entryY = 0;
         }
         // 强制重新按新内容去抖枚举
         _candidateDir = null;
@@ -226,6 +233,9 @@ internal class OverlayController : IDisposable
         _cts = null;
         _hwnd = nint.Zero;
         _lockByWindow.Clear();
+        _entryTarget = nint.Zero;
+        _entryX = 0;
+        _entryY = 0;
     }
 
     public void Dispose() => Stop();
@@ -274,6 +284,7 @@ internal class OverlayController : IDisposable
         // (don't fall back to _lastTargetHwnd — that causes position oscillation)
         if (target == nint.Zero || target == _hwnd)
         {
+            _entryTarget = nint.Zero;
             return;
         }
 
@@ -290,6 +301,23 @@ internal class OverlayController : IDisposable
         if (!NativeMethods.GetWindowRect(target, out var rect))
         {
             return;
+        }
+        var targetWindowRect = rect;
+
+        // 记录本次拖拽首次命中该目标窗口的光标位置（仅作贴边平手判据，不随光标移动更新）
+        if (target != _entryTarget)
+        {
+            _entryTarget = target;
+            if (NativeMethods.GetCursorPos(out var entryCursor))
+            {
+                _entryX = entryCursor.X;
+                _entryY = entryCursor.Y;
+            }
+            else
+            {
+                _entryX = (targetWindowRect.Left + targetWindowRect.Right) / 2;
+                _entryY = (targetWindowRect.Top + targetWindowRect.Bottom) / 2;
+            }
         }
 
         // Clip to virtual screen bounds so overlay isn't placed off-screen
@@ -351,10 +379,17 @@ internal class OverlayController : IDisposable
             occluders,
             _lockByWindow.ContainsKey(target) ? lockedRect : null);
         _lockByWindow[target] = placement.Placement;
+        var targetWindow = new OverlayRect(
+            targetWindowRect.Left,
+            targetWindowRect.Top,
+            targetWindowRect.Right - targetWindowRect.Left,
+            targetWindowRect.Bottom - targetWindowRect.Top);
+        var stripEdge = OverlayLayout.ChooseStripEdge(
+            placement.Placement, targetWindow, _entryX, _entryY);
 
         try
         {
-            RenderFrame(rect, w, h, color, status, isOwnApp, displayPath, placement);
+            RenderFrame(rect, w, h, color, status, isOwnApp, displayPath, placement, stripEdge);
         }
         catch (Exception ex)
         {
@@ -460,7 +495,7 @@ internal class OverlayController : IDisposable
 
     private void RenderFrame(NativeMethods.RECT rect, int w, int h, uint color,
         DropTargetDetector.DropTargetStatus status, bool isOwnApp, string displayPath,
-        OverlayPlacementResult placement)
+        OverlayPlacementResult placement, OverlayStripEdge stripEdge)
     {
         IReadOnlyList<OverlayZone> zones;
         IReadOnlyList<ArchiveItem> expanded;
@@ -538,7 +573,7 @@ internal class OverlayController : IDisposable
             _ => zones.Take(5).ToList()
         };
         bool hasAction = displayZones.Count > 0 && displayZones[displayZones.Count - 1].IsAction;
-        var layout = OverlayLayout.Compute(pw, ph, displayZones.Count, hasAction);
+        var layout = OverlayLayout.Compute(pw, ph, displayZones.Count, hasAction, stripEdge);
 
         int hovered = -1;
         if (displayZones.Count > 0 && NativeMethods.GetCursorPos(out var cursor))
@@ -1080,13 +1115,28 @@ internal class OverlayController : IDisposable
                     panelX + sep.X + sep.Width, panelY + sep.Y + sep.Height,
                     200, 200, 200, palette.SeparatorAlpha);
 
-            // ── 主区域行布局（投放区局部坐标；常规档按最长一行紧致定宽 + 整块居中） ──
-            const int textBorder = 8;
-            int mainLeft = textBorder;
-            int mainRight = layout.HorizontalStrip ? pw - textBorder : pw - layout.StripThickness;
-            int mainTop = textBorder + 4;
-            int mainBottom = layout.HorizontalStrip ? ph - layout.StripThickness : ph - textBorder;
-            int tierMainFontSize = OverlayLayout.GetMainFontSize(layout.Tier, pw, ph);
+        // ── 主区域行布局（投放区局部坐标；常规档按最长一行紧致定宽 + 整块居中） ──
+        const int textBorder = 8;
+        int mainLeft = textBorder;
+        int mainRight = pw - textBorder;
+        int mainTop = textBorder + 4;
+        int mainBottom = ph - textBorder;
+        switch (layout.StripEdge)
+        {
+            case OverlayStripEdge.Top:
+                mainTop = layout.StripThickness;
+                break;
+            case OverlayStripEdge.Bottom:
+                mainBottom = ph - layout.StripThickness;
+                break;
+            case OverlayStripEdge.Left:
+                mainLeft = layout.StripThickness;
+                break;
+            case OverlayStripEdge.Right:
+                mainRight = pw - layout.StripThickness;
+                break;
+        }
+        int tierMainFontSize = OverlayLayout.GetMainFontSize(layout.Tier, pw, ph);
             var textLayout = OverlayLayout.ComputeMainText(
                 layout.Tier, pw, ph, mainLeft, mainRight, mainTop, mainBottom,
                 model.Lines, text => MeasureTextWidth(text, tierMainFontSize));
