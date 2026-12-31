@@ -1,4 +1,5 @@
 ﻿{
+  "Settings_ExtractTab_Drag": "拖拽",
   "DragZone_StripRoot": "去根",
   "Settings_Extract_DragOverlayStyle": "拖拽覆盖层样式",
   "Settings_Extract_DragOverlayStyle_Plates": "半透明底板（推荐）",
@@ -1073,7 +1074,9 @@
   "Extract_RootMode_SmartWrap_Tip": "压缩包本来就有唯一根目录时保持不动，只有条目散在顶层时才套一层以压缩包命名的目录。",
   "Extract_RootMode_AlwaysWrap": "始终加根",
   "Extract_RootMode_AlwaysWrap_Tip": "无条件套一层以压缩包命名的目录；原本已有根目录时会变成两层。",
-    "Extract_RootMode_Hint_StripUnavailable": "该压缩包没有可剥的顶层目录（空包、只有目录条目，或条目散在顶层/多个目录），「智能去根」选项已隐藏。",
+    "Extract_RootMode_ExplicitStrip_Label": "去根（{0}）",
+  "Extract_RootMode_ExplicitStrip_Tip": "剥掉「{0}」这一层目录后解压：只把该目录里的内容直接放到目标目录，不再剥掉其他根、也不额外加根，效果与投放区「去根」格一致。「保留完整路径」仍可叠加：先剥掉这一层，再按当前浏览目录裁掉前缀。",
+  "Extract_RootMode_Hint_StripUnavailable": "该压缩包没有可剥的顶层目录（空包、只有目录条目，或条目散在顶层/多个目录），「智能去根」选项已隐藏。",
   "Settings_Compress_RootMode": "包内根目录",
   "Settings_Compress_RootName": "默认根目录名",
   "Settings_Compress_RootName_Hint": "默认 {parent}（单源取上级目录名，多选取公共父目录名）；留空则用压缩包文件名。可填占位符 {name} {parent} {date} {datetime} {archive}，非法的模板会在压缩设置窗里被拦下。",

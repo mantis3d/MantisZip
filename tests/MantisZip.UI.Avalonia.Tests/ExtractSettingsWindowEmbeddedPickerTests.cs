@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -128,6 +130,118 @@ public sealed class ExtractSettingsWindowEmbeddedPickerTests
         {
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
+        }
+    }
+
+    /// <summary>
+    /// 走生产构造入口 <c>initialDestination</c>（启动时即打开的内嵌选择器）：目标存在时，
+    /// 面包屑、选择器当前目录与 <see cref="ExtractSettingsViewModel.DestinationPath"/> 三者必须一致
+    /// （不能被选择器按设置里的默认路径顺序落回别处，出现「面包屑一个目录、确认载荷另一个目录」）。
+    /// </summary>
+    [AvaloniaFact]
+    public void PresetInitialDestination_ExistingDirectory_SyncsBreadcrumbWithViewModel()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mz-preset-" + Guid.NewGuid().ToString("N"));
+        var target = Path.Combine(root, "target");
+        Directory.CreateDirectory(target);
+        var window = BuildWindowWithInitialDestination(target);
+        try
+        {
+            window.Show();
+            Pump(window);
+
+            var picker = window.FindControl<CustomFilePickerControl>("DestinationPicker");
+            Assert.NotNull(picker);
+            Assert.Equal(target, window.ViewModel.DestinationPath, ignoreCase: true);
+            Assert.Equal(target, picker!.PathCrumbs.Path, ignoreCase: true);
+            Assert.Equal(target, picker.CurrentPath, ignoreCase: true);
+        }
+        finally
+        {
+            window.Close();
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// 预设目标不存在时：必须回退到最近存在的父目录，并把回退后的目录**同时**写回 VM 与选择器面包屑，
+    /// 而不是让选择器停在默认定位（如包所在目录）而 VM 仍是不可达预设。
+    /// </summary>
+    [AvaloniaFact]
+    public void PresetInitialDestination_MissingDirectory_FallsBackToNearestExistingParent()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mz-preset-" + Guid.NewGuid().ToString("N"));
+        var existingParent = Path.Combine(root, "existing");
+        var missingNested = Path.Combine(existingParent, "not-created", "deep");
+        Directory.CreateDirectory(existingParent);
+        var window = BuildWindowWithInitialDestination(missingNested);
+        try
+        {
+            window.Show();
+            Pump(window);
+
+            var picker = window.FindControl<CustomFilePickerControl>("DestinationPicker");
+            Assert.NotNull(picker);
+            Assert.Equal(existingParent, window.ViewModel.DestinationPath, ignoreCase: true);
+            Assert.Equal(existingParent, picker!.PathCrumbs.Path, ignoreCase: true);
+            // 选择器确实停在该父目录（文件列表加载的是它），而不是默认定位的别处
+            Assert.Equal(existingParent, picker.CurrentPath, ignoreCase: true);
+        }
+        finally
+        {
+            window.Close();
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static ExtractSettingsWindow BuildWindowWithInitialDestination(string initialDestination)
+    {
+        // 无头构造只需要一个不执行的 session；选择器同步发生在构造函数里，不会进 Execute。
+        var session = new NoopExtractSession();
+        var context = new ExtractRunContext(
+            Owner: null,
+            Presenter: new NullProgressPresenter(),
+            ExitPolicy: ExitPolicy.None);
+        return new ExtractSettingsWindow(
+            session, context, Array.Empty<string>(),
+            hideAddArchivesTab: true,
+            initialDestination: initialDestination);
+    }
+
+    private sealed class NullProgressPresenter : IProgressPresenter
+    {
+        public ProgressWindow? ActiveWindow => null;
+        public Task<bool> RunAsync(ProgressRunRequest request) => Task.FromResult(true);
+    }
+
+    private sealed class NoopExtractSession : IExtractSession
+    {
+        public Task<ExtractOutcome> RunAsync(
+            ExtractSettings settings, ExtractRunContext context, CancellationToken cancellationToken = default)
+            => Task.FromResult(ExtractOutcome.NotStarted("测试不执行"));
+    }
+
+    /// <summary>
+    /// <see cref="CustomFilePickerControl.ResolveNearestExistingDirectory"/> 的边界：存在目录原样返回；
+    /// 多级不存在回退到最近存在的祖先；空白/非法返回 null。
+    /// </summary>
+    [Fact]
+    public void ResolveNearestExistingDirectory_HandlesExistingMissingAndInvalidPaths()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mz-nearest-" + Guid.NewGuid().ToString("N"));
+        var leaf = Path.Combine(root, "a", "b", "c");
+        Directory.CreateDirectory(Path.Combine(root, "a"));
+        try
+        {
+            Assert.Equal(Path.GetTempPath(), CustomFilePickerControl.ResolveNearestExistingDirectory(Path.GetTempPath()), ignoreCase: true) ;
+            Assert.Equal(Path.Combine(root, "a"), CustomFilePickerControl.ResolveNearestExistingDirectory(leaf), ignoreCase: true);
+            Assert.Null(CustomFilePickerControl.ResolveNearestExistingDirectory(""));
+            Assert.Null(CustomFilePickerControl.ResolveNearestExistingDirectory(null));
+            Assert.Null(CustomFilePickerControl.ResolveNearestExistingDirectory("\0bad"));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
 }

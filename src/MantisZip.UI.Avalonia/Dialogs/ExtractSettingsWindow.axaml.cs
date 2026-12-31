@@ -76,7 +76,7 @@ public partial class ExtractSettingsWindow : Window
     /// </summary>
     public ExtractSettingsWindow()
     {
-        ViewModel = Initialize(Array.Empty<string>(), hideAddArchivesTab: false);
+        ViewModel = Initialize(Array.Empty<string>(), hideAddArchivesTab: false, initialDestination: null);
         SubscribeViewModel();
     }
 
@@ -109,14 +109,15 @@ public partial class ExtractSettingsWindow : Window
         IExtractSession session,
         ExtractRunContext context,
         IReadOnlyList<string> archivePaths,
-        bool hideAddArchivesTab = false)
+        bool hideAddArchivesTab = false,
+        string? initialDestination = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(context);
         _session = session;
         _context = context;
 
-        ViewModel = Initialize(archivePaths, hideAddArchivesTab);
+        ViewModel = Initialize(archivePaths, hideAddArchivesTab, initialDestination);
         SubscribeViewModel();
     }
 
@@ -133,6 +134,10 @@ public partial class ExtractSettingsWindow : Window
     /// <param name="entries">整包条目（仅用于预览树与过滤统计）。</param>
     /// <param name="presetSelectedEntries">本次实际解压的条目（写进载荷 SelectedEntries）。</param>
     /// <param name="currentFolder">压缩包内当前目录（写进载荷 CurrentFolder，供路径归属计算）。</param>
+    /// <param name="explicitStripRoot">
+    /// 显式去根路径（投放区去根格 / 右键选中单目录时，该目录在包内的完整路径）；
+    /// 仅当只有一个源压缩包时在下拉里追加「去根（路径）」档且**不默认选中**。
+    /// </param>
     public static async Task<bool> ShowWithPresetSelectionAsync(
         Window owner,
         IExtractSession session,
@@ -142,18 +147,20 @@ public partial class ExtractSettingsWindow : Window
         IReadOnlyList<ArchiveItem> presetSelectedEntries,
         string initialDestination,
         string? currentFolder,
-        string? password)
+        string? password,
+        string? explicitStripRoot = null)
     {
         var dialog = new ExtractSettingsWindow(
             session, context, archivePaths,
-            hideAddArchivesTab: true);
+            hideAddArchivesTab: true,
+            initialDestination: initialDestination);
 
-        if (!string.IsNullOrWhiteSpace(initialDestination))
-            dialog.ViewModel.DestinationPath = initialDestination;
         if (!string.IsNullOrEmpty(password))
             dialog.ViewModel.SetKnownPassword(password);
         dialog.ViewModel.PresetSelectedEntries = presetSelectedEntries;
         dialog.ViewModel.PresetCurrentFolder = currentFolder;
+        if (!string.IsNullOrWhiteSpace(explicitStripRoot))
+            dialog.ViewModel.SetExplicitStripRoot(explicitStripRoot);
         dialog.SetEntries(entries);
 
         var confirmation = await dialog.ShowDialog<ConfirmOutcome<ExtractSettings>>(owner);
@@ -260,16 +267,25 @@ public partial class ExtractSettingsWindow : Window
     /// </summary>
     /// <param name="archivePaths">待解压的压缩包路径（设计时为空）。</param>
     /// <param name="hideAddArchivesTab">是否隐藏「添加压缩包」选项卡。</param>
-    private ExtractSettingsViewModel Initialize(IReadOnlyList<string> archivePaths, bool hideAddArchivesTab)
+    /// <param name="initialDestination">
+    /// 调用方指定的初始目标目录（预设子集入口传入）；非空时在初始化后立即同步给 VM 与输出目录选择器，
+    /// 避免选择器先按默认定位再被覆盖、导致面包屑与目标路径不一致。为空时沿用 VM 默认值。
+    /// </param>
+    private ExtractSettingsViewModel Initialize(
+        IReadOnlyList<string> archivePaths, bool hideAddArchivesTab, string? initialDestination)
     {
         InitializeComponent();
 
         ViewModel = new ExtractSettingsViewModel(archivePaths);
+        if (!string.IsNullOrWhiteSpace(initialDestination))
+            ViewModel.DestinationPath = initialDestination;
 
         DataContext = ViewModel;
 
         // 「添加压缩包」页按场景显隐（拖拽 / 「解压到」等已由入口确定压缩包时隐藏）
         AddArchivesTab.IsVisible = !hideAddArchivesTab;
+        // 「解压后删除原压缩包」只在整包解压时提供：拖拽 / 「解压选中项到」等子集解压隐藏该选项
+        DeleteArchiveAfterCheck.IsVisible = !hideAddArchivesTab;
 
 
         // 恢复上次关闭时保存的窗口尺寸与左侧设置列宽度（2026-10-30）
@@ -312,6 +328,21 @@ public partial class ExtractSettingsWindow : Window
         ViewModel.SourceItems.CollectionChanged += OnSourceItemsChanged;
 
         _pickersReady = true;
+
+        // 预设入口指定的目标目录优先于选择器自身的默认定位（如设置里的默认路径顺序）：
+        // 先把目标归一成「最近存在的目录」（目标本身存在则原样；不存在则沿父级上溯，与预览/确认共用同一路
+        // ViewModel.DestinationPath），再通过导航入口落到该目录；回退后的实际目录写回 VM，保证面包屑/文件列表/
+        // 冲突预览/确认载荷一致。注意不能走 SyncCurrentDirectory：它会跳过不存在的目录，选择器会留在
+        // 默认定位（如包所在目录）而 VM 仍是不可达预设，面包屑与确认载荷再次分叉。
+        if (!string.IsNullOrWhiteSpace(initialDestination))
+        {
+            var fallbackDestination = CustomFilePickerControl.ResolveNearestExistingDirectory(ViewModel.DestinationPath);
+            if (!string.IsNullOrWhiteSpace(fallbackDestination))
+            {
+                ViewModel.DestinationPath = fallbackDestination;
+                DestinationPicker.SyncCurrentDirectory(fallbackDestination);
+            }
+        }
 
         // ── 手动解锁（自动匹配失败后的补救）：复用主流程 PasswordDialog ──
         ViewModel.ShowUnlockDialog = async (archivePath) =>

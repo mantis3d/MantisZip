@@ -97,8 +97,14 @@ public static class ExtractRootPlan
         CancellationToken cancellationToken,
         string? nameEncoding,
         RootDirectoryMode mode,
-        IReadOnlyList<ArchiveItem>? knownEntries = null)
+        IReadOnlyList<ArchiveItem>? knownEntries = null,
+        string? overrideStripRoot = null)
     {
+        // 显式去根（解压设置窗里「去根（路径）」一档，或拖放/右键解压选中项入口）优先于 mode，
+        // 直接以 override 为准（只剥这一层、不加根），不列包、零额外开销。
+        if (!string.IsNullOrWhiteSpace(overrideStripRoot))
+            return Resolve(mode, knownEntries ?? Array.Empty<ArchiveItem>(), archivePath, overrideStripRoot);
+
         if (mode == RootDirectoryMode.Original)
             return (null, null);
 

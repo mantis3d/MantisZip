@@ -1,4 +1,5 @@
 ﻿{
+  "Settings_ExtractTab_Drag": "拖曳",
   "DragZone_StripRoot": "去根",
   "Settings_Extract_DragOverlayStyle": "拖曳覆蓋層樣式",
   "Settings_Extract_DragOverlayStyle_Plates": "半透明底板（推薦）",
@@ -1073,7 +1074,9 @@
   "Extract_RootMode_SmartWrap_Tip": "壓縮包本來就有唯一根目錄時保持不動，只有條目散在頂層時才套一層以壓縮包命名的目錄。",
   "Extract_RootMode_AlwaysWrap": "始終加根",
   "Extract_RootMode_AlwaysWrap_Tip": "無條件套一層以壓縮包命名的目錄；原本已有根目錄時會變成兩層。",
-    "Extract_RootMode_Hint_StripUnavailable": "此壓縮包沒有可剝的頂層目錄（空包、只有目錄項目，或項目散在頂層/多個目錄），「智慧去根」選項已隱藏。",
+    "Extract_RootMode_ExplicitStrip_Label": "去根（{0}）",
+  "Extract_RootMode_ExplicitStrip_Tip": "剝掉「{0}」這一層目錄後解壓：只把該目錄裡的內容直接放到目標目錄，不再剝掉其他根、也不額外加根，效果與投放區「去根」格一致。「保留完整路徑」仍可疊加：先剝掉這一層，再按目前瀏覽目錄裁掉前綴。",
+  "Extract_RootMode_Hint_StripUnavailable": "此壓縮包沒有可剝的頂層目錄（空包、只有目錄項目，或項目散在頂層/多個目錄），「智慧去根」選項已隱藏。",
   "Settings_Compress_RootMode": "包內根目錄",
   "Settings_Compress_RootName": "預設根目錄名",
   "Settings_Compress_RootName_Hint": "預設 {parent}（單源取上層目錄名，多選取共同上層目錄名）；留空則用壓縮包檔名。可填佔位符 {name} {parent} {date} {datetime} {archive}，非法的模板會在壓縮設定窗裡被攔下。",

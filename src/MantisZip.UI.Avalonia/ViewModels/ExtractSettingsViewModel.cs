@@ -59,10 +59,27 @@ public partial class ExtractSettingsViewModel : ObservableObject
 
     /// <summary>
     /// 解压后将原压缩包移入回收站。默认值读取 AppSettings.DeleteArchiveAfterExtract，
-    /// 但勾选状态仅对本次解压生效，不写回全局设置。
+    /// 但勾选状态仅对本次解压生效，不写回全局设置。选中条目子集解压时不提供该选项。
     /// </summary>
     [ObservableProperty]
     private bool _deleteArchiveAfterExtract;
+
+    /// <summary>
+    /// 本次解压是否保留完整路径。初值读取 AppSettings.ExtractPreserveFullPath，
+    /// 只对本次解压生效、不回写全局设置。
+    /// </summary>
+    [ObservableProperty]
+    private bool _preserveFullPath;
+
+    partial void OnPreserveFullPathChanged(bool value)
+    {
+        // 路径裁剪口径变了：冲突高亮与预览树全量失效后重建（含多包子树）
+        _subTreeCache.Clear();
+        RebuildMergedPreview();
+    }
+
+    /// <summary>是否为按子集解压（拖拽 / 解压选中项到等）：子集解压不允许删除原压缩包。</summary>
+    public bool IsPresetSelection => PresetSelectedEntries is { Count: > 0 };
 
     /// <summary>并行解压线程数（1=串行，>1=并行）。默认 = CPU核心数。</summary>
 
@@ -208,6 +225,48 @@ public partial class ExtractSettingsViewModel : ObservableObject
     private RootDirectoryMode _rootMode = RootDirectoryMode.Original;
 
     /// <summary>
+    /// 显式去根档在下拉里的哨兵值（不与任何 <see cref="RootDirectoryMode"/> 枚举名冲突）。
+    /// </summary>
+    public const string ExplicitStripRootOptionValue = "ExplicitStripRoot";
+
+    /// <summary>
+    /// 用户是否在下拉里选中了「去根（路径）」档。默认 <see langword="false"/>：即使入口带了显式去根路径，
+    /// 也仍按设置里的根策略（<see cref="RootMode"/>）起手，不擅自替用户切到去根。
+    /// </summary>
+    [ObservableProperty]
+    private bool _useExplicitStripRoot;
+
+    /// <summary>
+    /// 显式去根路径（原始选中项恰为一个目录时它在包内的完整路径）；<see langword="null"/> = 未提供。
+    /// 仅当只有一个源压缩包且路径非空时，下拉才追加「去根（路径）」一档。
+    /// </summary>
+    public string? ExplicitStripRoot { get; private set; }
+
+    /// <summary>是否提供了显式去根路径。</summary>
+    public bool HasExplicitStripRoot => !string.IsNullOrEmpty(ExplicitStripRoot);
+
+    /// <summary>「去根（路径）」档当前是否可用：只对单包 + 选中项恰为一个目录的入口出现。</summary>
+    public bool HasExplicitStripRootOption => HasExplicitStripRoot && SourceItems.Count == 1;
+
+    /// <summary>
+    /// 入口设置显式去根路径（拖放选中目录 / 右键「解压选中项到」），不改变用户当前选中的策略。
+    /// 传 null/空串表示清除。
+    /// </summary>
+    public void SetExplicitStripRoot(string? root)
+    {
+        var normalized = string.IsNullOrWhiteSpace(root)
+            ? null
+            : ArchivePath.Normalize(root).Trim('/');
+        if (string.IsNullOrEmpty(normalized))
+            normalized = null;
+        if (string.Equals(ExplicitStripRoot, normalized, StringComparison.Ordinal))
+            return;
+
+        ExplicitStripRoot = normalized;
+        NotifyRootModeAvailability();
+    }
+
+    /// <summary>
     /// 「去掉唯一根目录」是否可用：包本身必须有**可剥的**唯一根才谈得上剥。
     /// 判定与执行侧同源（<see cref="ArchiveStructureAnalyzer.HasStrippableRoot"/>），
     /// 否则会出现「窗里能选、跑起来什么都不做」——空包和「只有目录条目」的包正属此类。
@@ -223,22 +282,42 @@ public partial class ExtractSettingsViewModel : ObservableObject
     /// <summary>下拉当前选中项（按枚举名匹配，与设置里存的字符串同形）。</summary>
     public Option? SelectedExtractRootModeOption
     {
-        get => ExtractRootModeOptions.FirstOrDefault(o => o.Value == RootMode.ToString());
+        get => UseExplicitStripRoot && HasExplicitStripRootOption
+            ? ExtractRootModeOptions.FirstOrDefault(o => o.Value == ExplicitStripRootOptionValue)
+            : ExtractRootModeOptions.FirstOrDefault(o => o.Value == RootMode.ToString());
         set
         {
             if (value is null)
                 return;
 
+            if (value.Value == ExplicitStripRootOptionValue)
+            {
+                if (HasExplicitStripRootOption && !UseExplicitStripRoot)
+                {
+                    UseExplicitStripRoot = true;
+                    RefreshRootModePresentation();
+                }
+                return;
+            }
+
             if (Enum.TryParse<RootDirectoryMode>(value.Value, ignoreCase: true, out var parsed)
                 && Enum.IsDefined(parsed))
             {
-                RootMode = parsed;
+                var wasExplicit = UseExplicitStripRoot;
+                if (wasExplicit)
+                    UseExplicitStripRoot = false;
+                if (RootMode != parsed)
+                    RootMode = parsed;
+                else if (wasExplicit)
+                    RefreshRootModePresentation();
             }
         }
     }
 
     /// <summary>当前档位的解释文字（挂在 ComboBox 的 ToolTip 上）。</summary>
-    public string ExtractRootModeDescription => LocalizationManager.T($"Extract_RootMode_{RootMode}_Tip");
+    public string ExtractRootModeDescription => UseExplicitStripRoot && HasExplicitStripRootOption
+        ? LocalizationManager.T("Extract_RootMode_ExplicitStrip_Tip", ExplicitStripRoot!)
+        : LocalizationManager.T($"Extract_RootMode_{RootMode}_Tip");
 
     /// <summary>「为什么下拉里少了『智能去除』」——包本身有唯一根时为空串（该行不显示）。</summary>
     public string ExtractRootModeHint => CanStripRoot
@@ -250,6 +329,17 @@ public partial class ExtractSettingsViewModel : ObservableObject
 
     /// <summary>模式变化 → 下拉选中项、说明文字与预览树都要跟着变。</summary>
     partial void OnRootModeChanged(RootDirectoryMode value)
+    {
+        RefreshRootModePresentation();
+    }
+
+    partial void OnUseExplicitStripRootChanged(bool value)
+    {
+        RefreshRootModePresentation();
+    }
+
+    /// <summary>根策略表现变化 → 下拉选中项、说明文字与预览树一起刷新。</summary>
+    private void RefreshRootModePresentation()
     {
         OnPropertyChanged(nameof(SelectedExtractRootModeOption));
         OnPropertyChanged(nameof(ExtractRootModeDescription));
@@ -266,7 +356,9 @@ public partial class ExtractSettingsViewModel : ObservableObject
     /// </summary>
     private (string? StripRoot, string? AddRoot) ResolveRootPlan(
         IReadOnlyList<ArchiveItem>? entries, string? archivePath)
-        => ExtractRootPlan.Resolve(RootMode, entries, archivePath);
+        => ExtractRootPlan.Resolve(
+            RootMode, entries, archivePath,
+            UseExplicitStripRoot && HasExplicitStripRootOption ? ExplicitStripRoot : null);
 
     /// <summary>
     /// 首包条目变了 ⇒ 「能不能剥根」的结论可能翻转：重建下拉项，并把失效的选择静默退回原样，
@@ -280,9 +372,14 @@ public partial class ExtractSettingsViewModel : ObservableObject
 
         RebuildExtractRootModeOptions();
 
+        // 显式去根档失去条件（多包 / 路径被清除）时静默退回设置里的根策略。
+        if (UseExplicitStripRoot && !HasExplicitStripRootOption)
+            UseExplicitStripRoot = false;
+
         if (RootMode == RootDirectoryMode.SmartStrip && !CanStripRoot)
             RootMode = RootDirectoryMode.Original;
 
+        OnPropertyChanged(nameof(ExtractRootModeDescription));
         OnPropertyChanged(nameof(SelectedExtractRootModeOption));
     }
 
@@ -303,6 +400,13 @@ public partial class ExtractSettingsViewModel : ObservableObject
             LocalizationManager.T("Extract_RootMode_SmartWrap"), nameof(RootDirectoryMode.SmartWrap)));
         ExtractRootModeOptions.Add(new Option(
             LocalizationManager.T("Extract_RootMode_AlwaysWrap"), nameof(RootDirectoryMode.AlwaysWrap)));
+
+        if (HasExplicitStripRootOption)
+        {
+            ExtractRootModeOptions.Add(new Option(
+                LocalizationManager.T("Extract_RootMode_ExplicitStrip_Label", ExplicitStripRoot!),
+                ExplicitStripRootOptionValue));
+        }
     }
 
     /// <summary>条目列表正在后台读取（驱动预览树 ⏳ 占位；区别于树构建的 IsPreviewBuilding）。</summary>
@@ -399,6 +503,8 @@ public partial class ExtractSettingsViewModel : ObservableObject
         OpenFolderAfterExtract = settings.OpenFolderAfterExtract;
         // 解压后将原压缩包移入回收站：读取全局设置作为默认，勾选仅本次解压生效（不写回 AppSettings）
         DeleteArchiveAfterExtract = settings.DeleteArchiveAfterExtract;
+        // 保留完整路径：初值读取全局设置，勾选仅本次解压生效（不写回 AppSettings）
+        PreserveFullPath = settings.ExtractPreserveFullPath;
         // 顶层目录四态默认值（越界值回退原样——枚举从 JSON 来，可能被手改）
         if (Enum.IsDefined(settings.ExtractRootMode))
             RootMode = settings.ExtractRootMode;
@@ -432,6 +538,8 @@ public partial class ExtractSettingsViewModel : ObservableObject
             "Extract_Conflict_Rename",
             "Extract_Conflict_Skip",
             "Extract_OpenFolder",
+            // 「保留完整路径」勾选框标签：XAML 绑定 LocalizedStrings[Settings_Extract_PreserveFullPath]，漏登记会显示空白
+            "Settings_Extract_PreserveFullPath",
             "Settings_Extract_DeleteArchiveAfterExtract",
             "Extract_Start",
             "Extract_Cancel",
@@ -515,6 +623,8 @@ public partial class ExtractSettingsViewModel : ObservableObject
         IsListingPending = true;
         OnPropertyChanged(nameof(HasMultipleArchives));
         OnPropertyChanged(nameof(HasNoSourceArchives));
+        // 从 1 个包变成多包时「去根（路径）」档要隐藏；反向（首包迟到）也要及时出现。
+        NotifyRootModeAvailability();
         RebuildMergedPreview();
     }
 
@@ -553,8 +663,12 @@ public partial class ExtractSettingsViewModel : ObservableObject
                 && _entriesCache.TryGetValue(SourceItems[0].Path, out var newFirstEntries)
                     ? newFirstEntries
                     : null;
-            NotifyRootModeAvailability();
         }
+
+        // 增删任何一行都可能改变「去根（路径）」档的可用性与可剥根结论：
+        // 首包被移除 → 条目源换成新首包；非首包被移除（多包 → 单包）→ 显式去根档重新出现；
+        // 显式档已不可用时由 Notify 内部静默退回原根策略并重建下拉项。
+        NotifyRootModeAvailability();
 
         SyncSelectedPaths();
         if (SelectedSourceItem is null || !SourceItems.Contains(SelectedSourceItem))
@@ -934,7 +1048,19 @@ public partial class ExtractSettingsViewModel : ObservableObject
                 IsBuildPending = false;
                 return;
             }
-            await BuildAndAssignSingleAsync(onlyEntries, destDir, filter, sources[0].Path);
+            // 预览必须按「实际会解压的条目子集」计算：子集解压（拖拽 / 解压选择文件）时只展示
+            // PresetSelectedEntries 的落点，而不是整包条目；根策略仍基于整包条目判定，
+            // 路径裁剪锚点取当前浏览目录，保留完整路径取本次窗口勾选值，与执行侧 ExtractSession 同口径。
+            var isSubset = PresetSelectedEntries is { Count: > 0 };
+            var previewEntries = isSubset ? PresetSelectedEntries! : onlyEntries;
+            await BuildAndAssignSingleAsync(
+                previewEntries,
+                destDir,
+                filter,
+                sources[0].Path,
+                preserveFullPath: PreserveFullPath,
+                currentFolder: isSubset ? PresetCurrentFolder ?? string.Empty : string.Empty,
+                rootPlanEntries: isSubset ? onlyEntries : null);
             return;
         }
 
@@ -1082,7 +1208,10 @@ public partial class ExtractSettingsViewModel : ObservableObject
     /// 冲突检测分两阶段：depth 2 快速上屏 → 全量后台补全。</summary>
     private async Task BuildAndAssignSingleAsync(
         IReadOnlyList<ArchiveItem> entries, string destDir, FileFilterCriteria? filter,
-        string? archivePath = null)
+        string? archivePath = null,
+        bool? preserveFullPath = null,
+        string currentFolder = "",
+        IReadOnlyList<ArchiveItem>? rootPlanEntries = null)
     {
         // 取消前一轮冲突扫描（目标路径变化时快速终止无用 I/O）
         _conflictCts?.Cancel();
@@ -1099,9 +1228,12 @@ public partial class ExtractSettingsViewModel : ObservableObject
         {
             // Phase 1：构建树（不含冲突检测）+ 250ms 防闪烁
             // 顶层目录四态：层级必须与执行侧同源，否则预览与实际解压对不上（本功能验收口径之一）。
-            var (stripRoot, addRoot) = ResolveRootPlan(entries, archivePath);
+            // 根策略判据用整包条目（子集解压时不能按子集判「包是否唯一根」，否则剥根行为与执行侧不一致）
+            var (stripRoot, addRoot) = ResolveRootPlan(rootPlanEntries ?? entries, archivePath);
+            var effectivePreserveFullPath = preserveFullPath ?? PreserveFullPath;
             var buildTask = Task.Run(() => ResultPreviewService.BuildExtractPreview(
                 entries, destDir, checkExists: false, filter: filter, progress: progress,
+                preserveFullPath: effectivePreserveFullPath, currentFolder: currentFolder,
                 stripRoot: stripRoot, addRoot: addRoot));
 
             var delayTask = Task.Delay(250);
@@ -1350,12 +1482,17 @@ public partial class ExtractSettingsViewModel : ObservableObject
             // 取密策略由入口注入：主窗口只复用对话框内已校验的密码，CLI 入口才回退密码库。
             PasswordPolicy = _passwordPolicy,
             OpenFolderAfterExtract = OpenFolderAfterExtract,
-            DeleteArchiveAfterExtract = DeleteArchiveAfterExtract,
-            // 路径契约的执行输入：路径归属由 ExtractPathResolver 决定，这里只记录当前设置值。
-            // 路径契约的执行输入：路径归属由 ExtractPathResolver 决定，这里只记录当前设置值。
-            PreserveFullPath = appSettings.ExtractPreserveFullPath,
+            // 只有整包解压才允许删除原始压缩包：子集（拖拽 / 解压选择文件等）统一不删除原包，
+            // 即使窗口初值是从全局设置镜像来的，也在这里强制关闭。
+            DeleteArchiveAfterExtract = !IsPresetSelection && DeleteArchiveAfterExtract,
+            // 路径契约的执行输入：路径归属由 ExtractPathResolver 决定，这里记录本次窗口勾选值
+            // （初值取自设置，窗口内修改只对本次解压生效，不回写 AppSettings）。
+            PreserveFullPath = PreserveFullPath,
             // 顶层目录四态：本次选择随载荷走，解析成 strip/add 由执行侧统一做
             RootMode = RootMode,
+            // 显式去根：仅当用户在下拉里选了「去根（路径）」档且条件仍成立时随载荷走；
+            // 默认仍按设置的根策略（不默认选中）。
+            StripRoot = UseExplicitStripRoot && HasExplicitStripRootOption ? ExplicitStripRoot : null,
             // 预览用的那份条目随载荷一起冻结：根目录四态要判「包是否确有唯一根」，执行段若自己
             // 再列一遍，TAR/GZ 会白扫一次全流，编码/密码差异还可能列出不同的名字（剥根静默失效）。
             // 只放校验成功的包；空字典 = 没取到任何条目，执行器按引入本字段前的方式自行列包。

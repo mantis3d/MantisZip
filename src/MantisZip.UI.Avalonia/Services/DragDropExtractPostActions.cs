@@ -4,7 +4,7 @@ namespace MantisZip.UI.Avalonia.Services;
 
 /// <summary>
 /// 拖拽解压的收尾动作：打开目录照常，但**绝不删原包**（spec §11.2 D18：拖拽入口不显示「移入回收站」）。
-/// 与 ExtractFlow 的 allowDeleteArchive:false 同一语义，改成 postActions 后由唯一执行器表达。
+/// 与 ExtractFlow.RunSelectedItemsExtractionAsync 的 deleteArchive:false 同一语义，由唯一执行器表达。
 /// </summary>
 internal sealed class DragDropExtractPostActions : IExtractPostActions
 {

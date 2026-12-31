@@ -1345,6 +1345,7 @@ public partial class SettingsWindowViewModel : ObservableObject
 
     // Parallel Extract strings
     public string ExtractTabGeneralHeader => LocalizationManager.T("Settings_ExtractTab_General");
+    public string ExtractTabDragHeader => LocalizationManager.T("Settings_ExtractTab_Drag");
     public string ExtractTabParallelHeader => LocalizationManager.T("Settings_ExtractTab_Parallel");
     public string ExtractParallelExtractTitle => LocalizationManager.T("Settings_ParallelExtractTitle");
     public string EnableParallelExtractText => LocalizationManager.T("Settings_EnableParallelExtract");
@@ -2186,6 +2187,7 @@ public partial class SettingsWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ExtractDoubleClickActionText));
         OnPropertyChanged(nameof(ExtractDoubleClickThresholdText));
         OnPropertyChanged(nameof(ExtractTabGeneralHeader));
+        OnPropertyChanged(nameof(ExtractTabDragHeader));
         OnPropertyChanged(nameof(ExtractTabParallelHeader));
         OnPropertyChanged(nameof(ExtractParallelExtractTitle));
         OnPropertyChanged(nameof(EnableParallelExtractText));

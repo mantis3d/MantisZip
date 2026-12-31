@@ -71,6 +71,7 @@ public class ExtractSettingsSeamTests
             ConflictAction = "rename",
             OpenFolderAfterExtract = true,
             DeleteArchiveAfterExtract = true,
+            PreserveFullPath = !AppSettings.Load().ExtractPreserveFullPath,
             EnableParallelExtract = true,
             SmartParallelDegree = false,
             SmartSsdDegree = 9,
@@ -90,8 +91,8 @@ public class ExtractSettingsSeamTests
         Assert.True(settings.OpenFolderAfterExtract);
         Assert.True(settings.DeleteArchiveAfterExtract);
         Assert.Equal("seam-pw", settings.Password);
-        // 路径契约：保留完整路径取自全局设置（解压会话不另读设置，避免两处口径分叉）
-        Assert.Equal(AppSettings.Load().ExtractPreserveFullPath, settings.PreserveFullPath);
+        // 路径契约：保留完整路径取本次窗口的勾选值（初值镜像全局设置，窗口内修改只对本次生效、不回写）
+        Assert.Equal(!AppSettings.Load().ExtractPreserveFullPath, settings.PreserveFullPath);
 
         var parallel = Assert.IsType<ParallelExtractSettings>(settings.ParallelOverride);
         Assert.True(parallel.EnableParallel);

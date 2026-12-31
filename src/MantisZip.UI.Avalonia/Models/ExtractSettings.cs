@@ -145,6 +145,17 @@ public sealed record ExtractSettings
     public MantisZip.Core.Utils.RootDirectoryMode RootMode { get; init; } = MantisZip.Core.Utils.RootDirectoryMode.Original;
 
     /// <summary>
+    /// 显式去根的路径（该目录在包内的完整路径，规范化后不含首尾斜杠）；<c>null</c> = 未使用显式去根。
+    /// <para>
+    /// 语义来源：投放区「去根」格 / 右键「解压选中项到」把原始选中项（恰为一个目录）在包内的路径
+    /// 交给解压设置窗，用户在下拉里选中「去根（路径）」后才写入。设置窗默认仍按 <see cref="RootMode"/>
+    /// （不默认选中）。执行侧 <see cref="RootDirectoryMode"/> 让位于本字段：只剥这一层、不加根；
+    /// 「保留完整路径」仍在其后独立叠加（先剥根，再裁 currentFolder 前缀）。
+    /// </para>
+    /// </summary>
+    public string? StripRoot { get; init; }
+
+    /// <summary>
     /// 确认那一刻用户实际看到的整包条目（压缩包路径 → 条目，大小写不敏感）。
     /// <para>
     /// 为什么「解析结果」这次可以进载荷：根目录四态要判「包是否确有唯一根」，而这份判定必须是

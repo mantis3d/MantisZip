@@ -414,6 +414,57 @@ public partial class CustomFilePickerControl : UserControl
         return true;
     }
 
+    /// <summary>
+    /// 静默同步选择器当前显示的目录（不记录历史、不触发导航事件、不清空累积选择、不写盘）：
+    /// 仅供宿主在「ViewModel 的目标路径已被外部改定」时把面包屑与文件列表对齐过去，
+    /// 避免初始化后的默认定位覆盖外部传入的目标。
+    /// </summary>
+    public void SyncCurrentDirectory(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var dir = path.Trim();
+        if (!Directory.Exists(dir)) return;
+        _currentDir = dir;
+        PathCrumbs.Path = dir;
+        LoadDirectory(dir);
+        QuickPath.SetCurrentPath(dir);
+        UpdateFavoriteButtonState();
+    }
+
+    /// <summary>
+    /// 把一个可能是「尚不存在的目标」的路径归一成最近存在的祖先目录（自身存在则原样返回）：
+    /// 沿父级逐级上溯直到 <see cref="Directory.Exists(string)"/> 为真；空白、非法路径或整条父链
+    /// 都不存在（如未挂载的盘符）时返回 <see langword="null"/>。
+    /// <para>
+    /// 为什么不复用 <c>ResolveContextPath</c>：那个方法只查一级父目录，且供「默认路径顺序」链使用，
+    /// 找不到会把落点交给后面的候选或桌面；宿主同步预设目标时需要的是「确定回退到哪个目录」并
+    /// 把它写回同一个 <c>DestinationPath</c>，所以单独给一个纯函数，供面包屑、列表、预览、确认载荷共用。
+    /// </para>
+    /// </summary>
+    public static string? ResolveNearestExistingDirectory(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+
+        try
+        {
+            var current = Environment.ExpandEnvironmentVariables(path.Trim());
+            if (Directory.Exists(current)) return current;
+
+            while (true)
+            {
+                var parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (Directory.Exists(parent)) return parent;
+                current = parent;
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>强制控制参数区整区显隐（规则 6：隐藏而非禁用）。</summary>
     public void SetOptionsVisible(bool visible) => OptionsRow.IsVisible = visible;
 

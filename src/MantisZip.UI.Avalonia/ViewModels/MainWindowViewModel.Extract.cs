@@ -157,6 +157,13 @@ public partial class MainWindowViewModel : ObservableObject
         if (!EnsureArchiveAvailable()) return;
         if (SelectedEntries.Count == 0 && SelectedEntry == null) return;
 
+        // 显式去根路径取自「原始选中项」（展开目录前）：只有恰选一个目录时才有值。
+        // 展开后 items 里已是该目录下的文件，无法再分辨选的是目录自己还是目录里的散装文件。
+        var rawSelected = SelectedEntries.Count > 0
+            ? SelectedEntries.Select(i => i.ToCoreItem()).ToList()
+            : new List<ArchiveItem> { SelectedEntry!.ToCoreItem() };
+        var explicitStripRoot = DragZoneCatalog.SingleSelectedDirectoryRoot(rawSelected);
+
         var entries = GetSelectedEntriesForExtract();
         if (entries.Count == 0) return;
 
@@ -176,7 +183,7 @@ public partial class MainWindowViewModel : ObservableObject
             : null;
         // 整包条目给预览/过滤统计，真正解压的是本次选中的子集
         var allEntries = _allRawItems ?? entries;
-        var handled = await ShowExtractEntryPicker(allEntries, entries, defaultDest, CurrentFolder ?? "", password);
+        var handled = await ShowExtractEntryPicker(allEntries, entries, defaultDest, CurrentFolder ?? "", password, explicitStripRoot);
         if (handled)
         {
             StatusMessage = LocalizationManager.T("Status_ExtractComplete");
@@ -209,8 +216,7 @@ public partial class MainWindowViewModel : ObservableObject
         {
             case SelectedItemsExtractStatus.Success:
                 StatusMessage = LocalizationManager.T("Status_ExtractComplete");
-                // D19: 开关值来自进度窗口实例（结果记录携带），不再直接读设置
-                App.TryDeleteArchiveAfterExtract(CurrentArchivePath!, result.DeleteArchiveAfterExtract);
+                // 选中条目子集解压统一不删除原压缩包（无论全局设置是否开启“解压后删除”）。
                 if (result.OpenFolderAfterExtract)
                 {
                     await OpenExtractedFolderAsync(destinationPath, CurrentArchivePath!, password);

@@ -92,7 +92,10 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>条目选择入口（右键「解压到」/ 拖拽兜底）：返回 true = 已确认并执行，false = 用户取消。</summary>
     /// <param name="allEntries">整包条目（预览树与过滤统计用）。</param>
     /// <param name="presetEntries">本次实际解压的条目子集（写进载荷 SelectedEntries）。</param>
-    public Func<IReadOnlyList<ArchiveItem>, IReadOnlyList<ArchiveItem>, string?, string, string?, Task<bool>>? ShowExtractEntryPicker { get; set; }
+    /// <param name="explicitStripRoot">
+    /// 原始选中项恰为一个目录时它在包内的完整路径（下拉「去根（路径）」档的路径，不默认选中）；否则 null。
+    /// </param>
+    public Func<IReadOnlyList<ArchiveItem>, IReadOnlyList<ArchiveItem>, string?, string, string?, string?, Task<bool>>? ShowExtractEntryPicker { get; set; }
 
     /// <summary>
     /// 压缩设置对话框回调。参数为预填的源路径；确认后的执行由回调内部完成

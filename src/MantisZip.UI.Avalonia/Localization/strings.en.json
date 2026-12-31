@@ -1,4 +1,5 @@
 ﻿{
+  "Settings_ExtractTab_Drag": "Drag & Drop",
   "DragZone_StripRoot": "Strip root",
   "Settings_Extract_DragOverlayStyle": "Drag overlay style",
   "Settings_Extract_DragOverlayStyle_Plates": "Translucent panel (recommended)",
@@ -1073,7 +1074,9 @@
   "Extract_RootMode_SmartWrap_Tip": "Archives that already have one top folder are left alone; a folder named after the archive is only added when entries sit loose at the top level.",
   "Extract_RootMode_AlwaysWrap": "Always wrap",
   "Extract_RootMode_AlwaysWrap_Tip": "Unconditionally add one folder named after the archive; an archive that already has one ends up nested two levels deep.",
-    "Extract_RootMode_Hint_StripUnavailable": "This archive has no top folder that can be stripped (empty archive, folders only, or files spread across the top level or several folders), so smart strip is hidden here.",
+    "Extract_RootMode_ExplicitStrip_Label": "Strip root ({0})",
+  "Extract_RootMode_ExplicitStrip_Tip": "Strips the \"{0}\" folder itself and puts its contents directly into the destination, without stripping any other root or adding a wrapper folder; this matches the \"Strip root\" drop zone. \"Preserve full path\" can still be combined with it: this folder is stripped first, then the current browsing-folder prefix is trimmed.",
+  "Extract_RootMode_Hint_StripUnavailable": "This archive has no top folder that can be stripped (empty archive, folders only, or files spread across the top level or several folders), so smart strip is hidden here.",
   "Settings_Compress_RootMode": "Root folder in archive",
   "Settings_Compress_RootName": "Default root folder name",
   "Settings_Compress_RootName_Hint": "Defaults to {parent} (the source's parent folder, or the common parent folder when several items are selected); leave it empty to use the archive file name. Placeholders {name} {parent} {date} {datetime} {archive} are supported; an invalid template is rejected in the compress settings dialog.",

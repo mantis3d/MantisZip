@@ -10,8 +10,30 @@ MantisZip-0.5.11-Setup-WebSetup.exe requires internet during installation. Manti
 
 **新增 / Features**
 
-- **拖拽覆盖层样式可选** — 在「设置 → 解压 → 通用」的选项卡片里可在「半透明底板」与「加深蒙层」之间切换拖拽覆盖层的样式，默认半透明底板，下次拖拽即按新样式显示。
-- **Selectable drag overlay style** — In Settings → Extract → General you can switch the drag overlay between "semi-transparent plates" and "deepened mask"; the default is semi-transparent plates and the next drag uses the new style.
+- **拖拽解压覆盖层支持多投放区与冲突预览** — 拖压缩包到窗口时，覆盖层主区域会显示目标目录与预览树，参数条带提供「保留完整路径」「扁平解压」「始终加根」「打开解压窗口…」等投放格，悬停某格即可预览对应落点。拖拽压缩包内单个目录时还提供「去根」格，直接把该目录里的内容放到目标位置。
+- **Drag-to-extract overlay with multiple drop zones and conflict preview** — while dragging an archive over a window, the main area shows the target folder and a preview tree, while a strip offers "Preserve full path", "Flat", "Always wrap" and "Open Extract dialog…" zones; hovering a zone previews its result, and dragging a single directory also gets a "Strip root" zone that places its contents directly at the destination.
+
+- **拖拽覆盖层可换样式，设置里新增「拖拽」子页签** — 在「设置 → 解压 → 拖拽」里可选择「半透明底板（推荐）」或「加深蒙层」，并集中管理开启拖拽解压与默认保留完整路径。
+- **Selectable drag overlay style and a dedicated Drag & Drop settings tab** — under Settings → Extract → Drag & Drop you can choose "Translucent panel (recommended)" or "Darker tint", plus toggle drag extraction and the default Preserve full path.
+
+- **解压设置窗新增「保留完整路径」勾选，子集解压不再提供删原包** — 解压设置页可直接勾选本次解压是否保留完整路径（默认取全局设置、仅本次生效）；拖拽或右键选中条目解压时不再显示「解压后移入回收站」，也不会删除原压缩包。
+- **Extract dialog adds Preserve full path and hides archive deletion for subset extracts** — the Extract settings tab now lets you choose whether to keep the full in-archive path for this run (seeded from settings, not written back); extracting selected entries or a drag-and-drop subset no longer offers "move original archive to Recycle Bin" and never deletes the source archive.
+
+- **选中单个目录可在解压窗口按该目录去根** — 拖拽或右键「解压选中项到」选中压缩包内一个目录时，解压窗口的包内根目录下拉会多出「去根（目录名）」一档，效果与拖拽覆盖层的「去根」格一致。
+- **Strip a selected directory from the Extract dialog** — when a single in-archive folder is dragged or extracted via "Extract selected items to", the root-folder dropdown gains a "Strip root (folder name)" option that matches the overlay's "Strip root" zone.
+
+**界面 / UI**
+
+- **拖拽覆盖层显示更干净** — 覆盖层文字改用 Skia 抗锯齿绘制，边缘更平滑；遮挡区域改为直接透出上层窗口，不再压暗标注；无效落点隐藏整块面板；参数条带自动贴向距离目标较远的一边。
+- **Cleaner drag overlay rendering** — overlay text is now drawn with Skia anti-aliasing, occluded areas become fully transparent holes instead of dark blocks, invalid drop targets hide the whole panel, and the parameter strip snaps to the farther edge of the target window.
+
+**修复 / Fixes**
+
+- **输入框下拉菜单状态色补齐** — 下拉框在悬停、按下与禁用状态下改用与输入框一致的主题底色和边框，深色与浅色主题下都能分辨当前状态。
+- **ComboBox state colors now follow the input theme** — hover, pressed and disabled states of combo boxes use the same theme colors and borders as input fields in both light and dark themes.
+
+- **解压设置窗的预设目标路径与面包屑同步** — 拖拽兜底或右键选中项打开解压窗口时，面包屑与目录列表会跟随预设的目标路径，目标尚不存在时回退到最近存在的上级目录。
+- **Preset destination stays in sync with the breadcrumb in the Extract dialog** — when the Extract dialog opens from a drag-and-drop fallback or "Extract selected items to", the breadcrumb and folder list follow the preset destination, and a destination that does not exist yet falls back to its nearest existing parent folder.
 
 ## v0.5.10
 

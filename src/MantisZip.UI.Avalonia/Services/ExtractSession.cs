@@ -151,11 +151,12 @@ public sealed class ExtractSession : IExtractSession
                     ConfigureWindow = window =>
                     {
                         // 解压后置开关：能力位 + 初值（必须在 Show 前，窗口据此决定两个复选框是否可见）。
+                        // 只有整包解压才提供「删原包」选项：选中条目子集解压时该开关隐藏且初值固定 false。
                         window.SetExtractPostActions(
                             openFolder: _postActions.SupportsOpenFolder,
-                            deleteArchive: true,
+                            deleteArchive: !useSelectedEntries,
                             openFolderSeed: settings.OpenFolderAfterExtract,
-                            deleteArchiveSeed: settings.DeleteArchiveAfterExtract);
+                            deleteArchiveSeed: useSelectedEntries ? false : settings.DeleteArchiveAfterExtract);
 
                         // 「冲突时:」能力位 + 初值（初值取本次设置；运行中改写不影响设置）。
                         // 与下方 Operation 里传给执行层的 liveConflictPolicy 同源 —— 只有接了实时策略才显示，
@@ -207,7 +208,8 @@ public sealed class ExtractSession : IExtractSession
                             // 载荷里没有（如 CLI 直连）才自行列包兜底。
                             var (selectedStripRoot, selectedAddRoot) = await ExtractRootPlan.ResolveAsync(
                                 _getEngine(firstArchive), firstArchive, firstPassword, ct, nameEncoding: null,
-                                settings.RootMode, settings.GetKnownEntries(firstArchive));
+                                settings.RootMode, settings.GetKnownEntries(firstArchive),
+                                overrideStripRoot: settings.StripRoot);
 
                             await new SelectedItemsExtractService().ExtractEntriesAsync(
                                 firstArchive,
@@ -340,10 +342,12 @@ public sealed class ExtractSession : IExtractSession
                 return ExtractOutcome.Cancelled;
 
             // ⑫ 完成侧动作（顺序与现状一致：先删包，再打开目录）。
+            // 只有整包解压才允许删除原压缩包：选中条目子集解压无论如何都不删原包。
+            var deleteArchive = !useSelectedEntries && (finalDeleteArchive ?? settings.DeleteArchiveAfterExtract);
             await RunCompletionActionsAsync(
                 settings,
                 succeededArchives,
-                finalDeleteArchive ?? settings.DeleteArchiveAfterExtract,
+                deleteArchive,
                 finalOpenFolder ?? settings.OpenFolderAfterExtract,
                 firstArchive,
                 firstPassword);

@@ -691,24 +691,6 @@
                 <TextBlock Text="{Binding CompressOptionsText}" FontWeight="SemiBold" />
                 <CheckBox Content="{Binding ExtractOpenFolderAfterText}"
                           IsChecked="{Binding OpenFolderAfterExtract}" />
-                <CheckBox Content="{Binding ExtractEnableDragText}"
-                          IsChecked="{Binding EnableDragExtract}" />
-                <!-- 拖拽覆盖层样式（二选一）：半透明底板（默认） / 加深蒙层 -->
-                <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpacingXs}">
-                  <TextBlock Text="{Binding ExtractDragOverlayStyleText}"
-                             VerticalAlignment="Center" />
-                  <ComboBox ItemsSource="{Binding DragOverlayStyleOptions}"
-                            SelectedItem="{Binding SelectedDragOverlayStyleOption}"
-                            Width="240" HorizontalAlignment="Left">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate>
-                        <TextBlock Text="{Binding Display}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                </StackPanel>
-                <CheckBox Content="{Binding ExtractPreserveFullPathText}"
-                          IsChecked="{Binding ExtractPreserveFullPath}" />
                 <CheckBox Content="{Binding ExtractDeleteAfterExtractText}"
                           IsChecked="{Binding DeleteArchiveAfterExtract}" />
               </StackPanel>
@@ -779,7 +761,41 @@
               </ScrollViewer>
             </TabItem>
 
-            <!-- 子选项卡 2：加速（并行解压：全局开关 / 智能 / 手动线程数 / SSD / HDD / 大包预测试 + 帮助） -->
+            <!-- 子选项卡 2：拖拽（开启拖拽解压 / 拖拽覆盖层样式 / 保留完整路径）——后续拖拽相关设置继续收进这里 -->
+            <TabItem Header="{Binding ExtractTabDragHeader}" Classes="compactTab"
+              controls:TabItemExtensions.TabIcon="IconArrowMove">
+              <ScrollViewer Background="{DynamicResource ThemeWindowBgBrush}">
+                <StackPanel Spacing="{DynamicResource SpacingSm}" Margin="{DynamicResource SpacingSmThk}">
+                  <Border BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                          CornerRadius="{DynamicResource BorderRadius}" Padding="{DynamicResource SpacingSmThk}" Background="{DynamicResource ThemeSurfaceBgBrush}">
+                    <StackPanel Spacing="{DynamicResource SpacingXs}">
+                      <!-- 拖拽解压总开关：关闭后拖入压缩包只按普通文件处理 -->
+                      <CheckBox Content="{Binding ExtractEnableDragText}"
+                                IsChecked="{Binding EnableDragExtract}" />
+                      <!-- 拖拽覆盖层样式（二选一）：半透明底板（默认） / 加深蒙层 -->
+                      <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpacingXs}">
+                        <TextBlock Text="{Binding ExtractDragOverlayStyleText}"
+                                   VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding DragOverlayStyleOptions}"
+                                  SelectedItem="{Binding SelectedDragOverlayStyleOption}"
+                                  Width="240" HorizontalAlignment="Left">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                              <TextBlock Text="{Binding Display}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                      </StackPanel>
+                      <!-- 保留完整路径：拖拽解压的默认路径策略（解压窗口可单次改写，不回写这里） -->
+                      <CheckBox Content="{Binding ExtractPreserveFullPathText}"
+                                IsChecked="{Binding ExtractPreserveFullPath}" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </ScrollViewer>
+            </TabItem>
+
+            <!-- 子选项卡 3：加速（并行解压：全局开关 / 智能 / 手动线程数 / SSD / HDD / 大包预测试 + 帮助） -->
             <TabItem Header="{Binding ExtractTabParallelHeader}" Classes="compactTab"
               controls:TabItemExtensions.TabIcon="IconLightning">
               <ScrollViewer Background="{DynamicResource ThemeWindowBgBrush}">

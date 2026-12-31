@@ -27,8 +27,7 @@ public enum SelectedItemsExtractStatus
 public sealed record SelectedItemsExtractResult(
     SelectedItemsExtractStatus Status,
     string? ErrorMessage,
-    bool OpenFolderAfterExtract = false,
-    bool DeleteArchiveAfterExtract = false);
+    bool OpenFolderAfterExtract = false);
 
 /// <summary>
 /// 解压流程公共逻辑（主窗口与 CLI 右键菜单共用，消除两套实现漂移）。
@@ -69,7 +68,6 @@ public static class ExtractFlow
     /// <param name="conflictAction">冲突策略字符串（AppSettings.FileConflictAction 值）。</param>
     /// <param name="conflictDialog">Ask 冲突弹窗回调（null 时 Ask 降级为引擎默认处理）。</param>
     /// <param name="progressTitle">进度窗口标题（拖拽 = Status_DragExtractingTo，右键 = Status_Extracting）。</param>
-    /// <param name="allowDeleteArchive">是否显示「解压后移入回收站」开关（拖拽解压传 false 隐藏，spec §11.2 D18）。</param>
     /// <param name="nameEncoding">文件名代码页（null = 自动检测）。</param>
     /// <param name="rootMode">
     /// 包内根目录四态（拖拽覆盖层投放格传入；null/默认 = 原样）。
@@ -88,15 +86,14 @@ public static class ExtractFlow
         string conflictAction,
         Func<FileConflictInfo, Task<(FileConflictAction Action, bool ApplyToAll)>>? conflictDialog,
         string progressTitle,
-        bool allowDeleteArchive = true,
         string? nameEncoding = null,
         RootDirectoryMode rootMode = RootDirectoryMode.Original,
         string? overrideStripRoot = null)
     {
         var pw = new ProgressWindow(progressTitle);
         pw.InitCancellation();
-        // spec §11.2: 选中条目解压 → 两开关可见（拖拽流程 allowDeleteArchive=false 隐藏删包开关）；初值镜像设置
-        pw.SetExtractPostActions(openFolder: true, deleteArchive: allowDeleteArchive, openFolderSeed: null);
+        // 选中条目子集解压统一不提供「删原包」开关：只保留打开目录开关，删包能力位恒关、初值恒 false。
+        pw.SetExtractPostActions(openFolder: true, deleteArchive: false, openFolderSeed: null, deleteArchiveSeed: false);
         // 「冲突时:」能力位 + 初值：与下方传给 ExtractEntriesAsync 的实时策略同源，
         // 只有接了实时策略才显示（否则就是点了没反应的死开关）。
         pw.SetConflictPolicyControl(ConflictPolicyFlow.Extract, conflictAction);
@@ -208,7 +205,8 @@ public static class ExtractFlow
             pw.Close();   // D13：取消不是错误，立即关闭
         }
 
-        return new SelectedItemsExtractResult(status, errorMessage, pw.OpenFolderAfterExtractValue, pw.DeleteArchiveAfterExtractValue);
+        // 子集解压不返回删包标记：调用方永远不会删除原始压缩包。
+        return new SelectedItemsExtractResult(status, errorMessage, pw.OpenFolderAfterExtractValue);
     }
     /// <summary>
     /// 执行一次解压（单压缩包）。目标目录、冲突策略、过滤条件、密码均已解析完毕。

@@ -105,7 +105,8 @@ internal class DragDropService
             await ExtractSettingsWindow.ShowWithPresetSelectionAsync(
                 _ownerWindow, session, context, new[] { _archivePath },
                 allItems, itemsToExtract,
-                initialPath, _currentFolder, _password);
+                initialPath, _currentFolder, _password,
+                explicitStripRoot: DragZoneCatalog.SingleSelectedDirectoryRoot(selectedItems));
             return;
         }
 
@@ -122,7 +123,6 @@ internal class DragDropService
             _currentFolder, preserveFullPath, _settings.FileConflictAction,
             vm?.ShowExtractFileConflictDialogAsync,
             LocalizationManager.T("Status_DragExtractingTo", folderName),
-            allowDeleteArchive: false,   // D18: 拖拽解压不显示「删原包」开关
             nameEncoding: vm?.NameEncodingRequestKey,   // 与文件列表用同一代码页，否则解出的名字会乱码
             rootMode: rootMode,
             overrideStripRoot: choice is { IsAction: false } ? choice.StripRoot : null);

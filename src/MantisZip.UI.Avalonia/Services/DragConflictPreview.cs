@@ -812,8 +812,9 @@ public static class DragZoneCatalog
 
     /// <summary>
     /// 选中项恰为一个目录时返回它在包内的规范化路径（要剥的根）；多选、选文件或路径为空返回 null。
+    /// 投放区「去根」格、解压设置窗的「去根（路径）」档、右键「解压选中项到」三处共用本判据。
     /// </summary>
-    private static string? SingleSelectedDirectoryRoot(IReadOnlyList<ArchiveItem>? selectedItems)
+    public static string? SingleSelectedDirectoryRoot(IReadOnlyList<ArchiveItem>? selectedItems)
     {
         if (selectedItems is not { Count: 1 } || !selectedItems[0].IsDirectory)
             return null;

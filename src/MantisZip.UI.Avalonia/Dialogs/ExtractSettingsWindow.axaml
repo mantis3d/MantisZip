@@ -213,6 +213,13 @@
                           SelectedItem="{Binding SelectedConflictActionOption}"
                           DisplayMemberBinding="{Binding Display}"
                           HorizontalAlignment="Stretch" />
+                <!-- 保留完整路径：初值取设置同名项，仅本次解压生效、不回写全局设置；切换后预览与落盘同口径重建 -->
+                <CheckBox x:Name="PreserveFullPathCheck"
+                          Margin="0,4,0,0"
+                          IsChecked="{Binding PreserveFullPath}">
+                  <TextBlock Text="{Binding LocalizedStrings[Settings_Extract_PreserveFullPath]}"
+                             TextWrapping="Wrap" />
+                </CheckBox>
                 <!-- 完成后行为：解压成功后自动打开目标目录 -->
                 <CheckBox x:Name="OpenFolderAfterCheck"
                           Margin="0,4,0,0"
@@ -220,7 +227,7 @@
                   <TextBlock Text="{Binding LocalizedStrings[Extract_OpenFolder]}"
                              TextWrapping="Wrap" />
                 </CheckBox>
-                <!-- 解压后将原压缩包移入回收站：默认值取自设置窗口同名选项，勾选仅本次解压生效，不写回全局设置 -->
+                <!-- 解压后将原压缩包移入回收站：仅整包解压可用（子集解压时隐藏，见窗口 Initialize），勾选仅本次生效不回写 -->
                 <CheckBox x:Name="DeleteArchiveAfterCheck"
                           IsChecked="{Binding DeleteArchiveAfterExtract}">
                   <TextBlock Text="{Binding LocalizedStrings[Settings_Extract_DeleteArchiveAfterExtract]}"
